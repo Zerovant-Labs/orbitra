@@ -63,16 +63,17 @@ Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merg
 | `AUD-21` | - | Fixed (`e0f08f7`) | Status page reports only observed health. |
 | `AUD-32` | Medium | Fixed (`0430f82`, `cd4939e`) | Unreadable values error instead of binding zero; a missing reference deposit address fails closed. |
 | `AUD-11` | Medium | Open | Rail receipt type has no finality, state or event ID. |
-| `AUD-13` | Medium | Open | `propose_plan` has its own planner without pause, window or daily checks. |
-| `AUD-17` | Medium | Open | In-flight status sets differ between two handlers. |
+| `AUD-13` | Medium | Partly fixed (`8391a1e`) | Agent proposals need an active policy that allows them (pause, window, limits, beneficiary). The planner still computes the deficit from the source balance. |
+| `AUD-17` | Medium | Fixed (`8391a1e`) | Balances and the planner share one in-flight set; the planner also counts held reservations and `RetryPending`. |
 | `AUD-18` | Medium | Partly fixed (`cd4939e`) | A stale or unreadable balance observation denies with `BALANCE_STALE`. A missing observation still passes, because nothing in production writes observations. |
-| `AUD-29`, `AUD-30` | Medium | Fixed (`cd4939e`) | CCTP and OFT outbound minimums are in 6-decimal message units; a preparation whose digest differs from the approved one returns 409. Policies and intents stored with 7-decimal minimums must be created again. Inbound CCTP funding units are not verified. Not run against a deployed contract. |
-| `AUD-34` | Medium | Open | One admin approves funding, with no threshold or amount binding. |
+| `AUD-29`, `AUD-30` | Medium | Fixed (`cd4939e`) | CCTP and OFT outbound minimums are in 6-decimal message units; a preparation whose digest differs from the approved one returns 409. Policies and intents stored with 7-decimal minimums must be created again. The inbound CCTP quote minimum is now in 7-decimal Stellar units (`e4b2096`); it was 10x too weak. Inbound quotes and intents stored with the old minimum keep the weak guard and must be created again. The new-policy form still labels `minimum` as 6-decimal for every route. Not run against a deployed contract. |
+| `AUD-34` | Medium | Accepted limitation (owner decision) | Funding approval is single-admin, with no threshold or on-chain amount binding. The approval moves no tokens and reserves nothing. |
 | `AUD-42` | Medium | Open | Live proofs still bind to commit `563cc69`. |
 | `AUD-12` | Low | Fixed in the indexer (`9be3b4d`) | One source transaction backs one intent across routes. No database constraint, so writes outside the indexer are not guarded. |
-| `AUD-01`, `AUD-07` | Low | Open | Reconcile runs only in tests; ledger IDs are unsalted. |
+| `AUD-01` | Low | Partly fixed (`8f885df`) | The indexer opens a `LEDGER_UNBALANCED` incident for an overdrawn `held`, `transit`, `fees`, `deposit`, `beneficiary` or `discrepancy` bucket. `free` and `claim` are not checked, and a closed incident does not reopen. Settlement `reconcile()` still runs only in tests. |
+| `AUD-07` | Low | Open | Ledger IDs are unsalted. |
 | `AUD-25` | Low | Fixed (`297e6fd`) | The planner denies a snapshot with no agent identity. |
 | `AUD-24` | Low | Open | Agent leases hold after a restart only if the caller passes the saved proposals. |
-| `AUD-27` | Low | Open | Decision snapshot omits actor, intent, route, asset and observations. |
-| `AUD-31` | Low | Open | Prepare errors are dropped outside strict live mode. |
+| `AUD-27` | Low | Fixed (`8391a1e`) | The decision snapshot binds actor, intent, account, route, asset, action, balance observation, spend totals and reasons. Quote snapshots carry no actor or intent ID. |
+| `AUD-31` | Low | By design | Outside strict live mode a failed preparation falls back to the local simulation; `TESTNET` returns 503 when a preparation yields nothing. |
 | All other IDs | - | No defect found in the static read | Coverage checks were shallow for `AUD-06`, `AUD-10`, `AUD-15`, `AUD-16`, `AUD-23`, `AUD-33` and `AUD-39`. |
