@@ -207,19 +207,34 @@ async fn release_later(tx: sqlx::Transaction<'static, sqlx::Postgres>) {
 #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
 async fn live_pg_hafix_concurrent_instances_do_not_fork_the_audit_chain() {
     let a = env(0xe7).await;
-    let b = env(0xe7).await;
-    let gate = hold_writes(&a, "orb_audit_event").await;
-    let body = |n: &str, e: &Env| json!({"name": n, "ownerId": e.admin.id});
-    let (x, y, ()) = tokio::join!(
-        a.post(&a.admin, "/suppliers", body("Audit A", &a)),
-        b.post(&b.admin, "/suppliers", body("Audit B", &b)),
-        release_later(gate),
-    );
-    assert_eq!((x.0, y.0), (201, 201), "{} {}", x.1, y.1);
-    // The loser's memory must hold the re-chained event, so its next write still persists.
-    for (e, n) in [(&a, "Audit C"), (&b, "Audit D")] {
-        e.ok(&e.admin, "/suppliers", body(n, e)).await;
-    }
+    let body = |n: &str| json!({"name": n, "ownerId": a.admin.id});
+    a.ok(&a.admin, "/suppliers", body("Audit A")).await;
+    // A second process appends under the audit lock. Two `env`s cannot stand in for it: they
+    // share the in-process sync gates, which serialize them before the database is reached.
+    let mut other = crate::b08::tx(&a.backend, &a.org, "t").await.expect("tx");
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
+        .bind(&a.org)
+        .bind(&a.tre)
+        .execute(&mut *other)
+        .await
+        .expect("lock");
+    sqlx::query(
+        "INSERT INTO orb_audit_event (id, org_id, treasury_id, actor, kind, evidence_id, previous, digest, trace_id, occurred_at) \
+         SELECT gen_random_uuid(), org_id, treasury_id, actor, kind, evidence_id, digest, $2, trace_id, occurred_at \
+         FROM orb_audit_event WHERE treasury_id = $1::uuid ORDER BY row_no DESC LIMIT 1",
+    )
+    .bind(&a.tre)
+    .bind(format!("0x{}", "5a".repeat(32)))
+    .execute(&mut *other)
+    .await
+    .expect("append");
+    let (posted, ()) = tokio::join!(a.post(&a.admin, "/suppliers", body("Audit B")), async {
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        other.commit().await.expect("commit");
+    });
+    assert_eq!(posted.0, 201, "{}", posted.1);
+    // Memory must hold the re-chained event, so the next write still persists.
+    a.ok(&a.admin, "/suppliers", body("Audit C")).await;
     let mut tx = crate::b08::tx(&a.backend, &a.org, "t").await.expect("tx");
     let (events, heads): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM orb_audit_event n \
