@@ -224,11 +224,17 @@ export function AppFrame({
 
   useEffect(() => {
     if (!drawerOpen) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const drawer = document.getElementById("sidebar");
+    drawer?.querySelector<HTMLElement>(".workspace-picker")?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setDrawerOpen(false);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (drawer?.contains(document.activeElement)) opener?.focus();
+    };
   }, [drawerOpen]);
 
   const membershipValid =
