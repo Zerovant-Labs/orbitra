@@ -1,7 +1,13 @@
-/** Policy `minimum` is in 6-decimal message units on every route, unlike the other 7-decimal Stellar caps. */
-export const MINIMUM_DECIMALS = 6;
+/**
+ * Policy `minimum` is compared with the quote minimum, which is in destination units: 7-decimal
+ * Stellar units for inbound CCTP, 6-decimal message units on every other route.
+ */
+export function minimumDecimals(routes: readonly string[]): number {
+  return routes.includes("cctp-sepolia-stellar-usdc-v1") ? 7 : 6;
+}
 
-/** Rescales an integer `minimum` to the asset's atomic units so it compares with the caps. */
-export function minimumInAssetUnits(minimum: string, assetDecimals: number): string {
-  return `${minimum.trim()}${"0".repeat(assetDecimals - MINIMUM_DECIMALS)}`;
+/** Rescales an integer asset amount (caps, net) into `minimum` units, flooring, so the two compare. */
+export function inMinimumUnits(amount: string, assetDecimals: number, routes: readonly string[]): string {
+  const shift = minimumDecimals(routes) - assetDecimals;
+  return shift >= 0 ? `${amount.trim()}${"0".repeat(shift)}` : amount.trim().slice(0, shift) || "0";
 }

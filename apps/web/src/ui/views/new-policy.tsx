@@ -1,6 +1,6 @@
 "use client";
 
-import { MINIMUM_DECIMALS, minimumInAssetUnits } from "./policy-minimum";
+import { inMinimumUnits, minimumDecimals } from "./policy-minimum";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { FIXTURE_IDS, useTreasury, type Action, type RouteId } from "../../client";
@@ -273,7 +273,7 @@ export function NewPolicyView() {
     if (allCapsNumeric) {
       if (compareAtomic(perIntent, daily) > 0) errors.push("Per-intent cap cannot exceed the daily cap.");
       if (compareAtomic(daily, exposure) > 0) errors.push("Daily cap cannot exceed the lifetime exposure cap.");
-      if (compareAtomic(minimumInAssetUnits(minimum, activeDecimals), perIntent) > 0) errors.push("Minimum receipt cannot exceed the per-intent cap.");
+      if (compareAtomic(minimum.trim(), inMinimumUnits(perIntent, activeDecimals, [route])) > 0) errors.push("Minimum receipt cannot exceed the per-intent cap.");
     }
 
     const startTrimmed = start.trim();
@@ -308,7 +308,7 @@ export function NewPolicyView() {
       }
     }
     return errors;
-  }, [asset, selectedAssetMeta, selectedRouteMeta, beneficiary, perIntent, daily, exposure, feeCap, nativeCap, minimum, start, end, parsedApprovers, approverCount, threshold]);
+  }, [asset, selectedAssetMeta, selectedRouteMeta, beneficiary, perIntent, daily, exposure, feeCap, nativeCap, minimum, route, start, end, parsedApprovers, approverCount, threshold]);
 
   const dryRunSimulation = useMemo(() => {
     const grossTrimmed = dryRunGross.trim();
@@ -324,9 +324,9 @@ export function NewPolicyView() {
     if (compareAtomic(grossTrimmed, exposure) > 0) reasons.push("EXCEEDS_EXPOSURE_CAP");
     const netAfterFeeCap = subtractAtomic(grossTrimmed, feeCap);
     if (netAfterFeeCap === null) reasons.push("GROSS_BELOW_FEE_CAP");
-    else if (compareAtomic(netAfterFeeCap, minimumInAssetUnits(minimum, activeDecimals)) < 0) reasons.push("NET_BELOW_MINIMUM_RECEIPT");
+    else if (compareAtomic(inMinimumUnits(netAfterFeeCap, activeDecimals, [route]), minimum.trim()) < 0) reasons.push("NET_BELOW_MINIMUM_RECEIPT");
     return { allowed: reasons.length === 0, reasons, estimatedNet: netAfterFeeCap };
-  }, [dryRunGross, validationErrors.length, perIntent, daily, exposure, feeCap, minimum, activeDecimals]);
+  }, [dryRunGross, validationErrors.length, perIntent, daily, exposure, feeCap, minimum, activeDecimals, route]);
 
   function handleAssetChange(nextAsset: string) {
     const match = CANONICAL_ASSETS.find((item) => item.key === nextAsset);
@@ -489,7 +489,7 @@ export function NewPolicyView() {
               </Field>
               <Field label="Minimum destination receipt (atomic units)" htmlFor="np-minimum">
                 <input id="np-minimum" inputMode="numeric" value={minimum} onChange={(e) => setMinimum(e.target.value)} />
-                <p className="small" style={{ marginTop: 4 }}>= {formatAtomicUnits(minimum, MINIMUM_DECIMALS)} {selectedAssetMeta?.shortLabel ?? "units"} (6-decimal message units)</p>
+                <p className="small" style={{ marginTop: 4 }}>= {formatAtomicUnits(minimum, minimumDecimals([route]))} {selectedAssetMeta?.shortLabel ?? "units"} ({minimumDecimals([route])}-decimal destination units)</p>
               </Field>
             </div>
           </Card>
