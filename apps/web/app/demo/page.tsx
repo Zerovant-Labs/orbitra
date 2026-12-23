@@ -68,7 +68,7 @@ export default function DemoPage() {
           {isTestnet ? (
             <AlertBox title="Live testnet mode" tone="success">
               Orbitra is running with ORBITRA_MODE={mode} against Stellar Testnet (stellar:testnet) and Ethereum Sepolia
-              (eip155:11155111). Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS · 4 routes operational (L01-L08).
+              (eip155:11155111). Historical testnet proof L01-L08 covers CCTP V2, OFT V2 and Axelar ITS. See Service status for current health.
             </AlertBox>
           ) : (
             <AlertBox title="Local fixture mode: not live testnet data" tone="warn">
