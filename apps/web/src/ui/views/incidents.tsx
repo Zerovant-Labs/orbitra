@@ -58,6 +58,12 @@ export function IncidentsView() {
         description="Your role cannot read incident records for this treasury."
       />
     );
+  } else if (load.kind === "unserved") {
+    body = (
+      <AlertBox title="Incident records are not served yet" tone="warn" role="alert">
+        This API answered 404 for incidents, so assigning and resolving are unavailable too. Incident status is unknown, not clear. {NOTE}
+      </AlertBox>
+    );
   } else if (load.kind === "error") {
     body = (
       <AlertBox title="Incident feed unavailable" tone="error" role="alert">
@@ -87,7 +93,7 @@ export function IncidentsView() {
   return (
     <AppFrame
       title="Incidents"
-      description="Operational incident records for the active treasury, read through the scoped incidents API."
+      description="Operational incident records for the active treasury. Read only."
     >
       <div className="stack">
         <GuardedNotice guardResult={incGuard} />

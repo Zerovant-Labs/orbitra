@@ -23,4 +23,8 @@ describe("loadIncidents", () => {
     const r = await loadIncidents(src(async () => { throw new Error("down"); }), "t");
     assert.deepEqual(r, { kind: "error", message: "down" });
   });
+  it("reports a missing route as unserved, never as empty", async () => {
+    const r = await loadIncidents(src(async () => { throw Object.assign(new Error("nf"), { status: 404 }); }), "t");
+    assert.equal(r.kind, "unserved");
+  });
 });
