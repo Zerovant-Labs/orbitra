@@ -35,6 +35,7 @@ register(
 );
 
 const {
+  allPages,
   buildReportSnapshot,
   canRoleSatisfyPermission,
   createInitialWorkspaceState,
@@ -390,7 +391,7 @@ describe("T-030 role permissions, wallet guards, and financial validation", () =
     assert.ok(unknownSub.nextStep.includes("Do not sign a replacement"));
   });
 
-  test("enforces canonical copy-deck strings, Rules order, dust detection, and return path sanitization", () => {
+  test("enforces canonical copy-deck strings, Rules order, dust detection, and return path sanitization", async () => {
     const requiredKeys: (keyof typeof SCREEN_STATES)[] = [
       "loading",
       "empty",
@@ -464,6 +465,16 @@ describe("T-030 role permissions, wallet guards, and financial validation", () =
     assert.ok(snapshot.ledger.length >= 3);
     assert.ok(snapshot.audit.length >= 2);
     assert.equal(snapshot.next, "END");
+    const failedLoad = { ...state, load: { status: "ready" as const, failed: ["ledger"], forbidden: [] } };
+    assert.equal(buildReportSnapshot(failedLoad).next, "INCOMPLETE");
+
+    const pages: Record<string, { items: number[]; next: string }> = {
+      start: { items: [1, 2], next: "c1" },
+      c1: { items: [3], next: "END" },
+    };
+    const all = await allPages(async (cursor) => pages[cursor ?? "start"]);
+    assert.deepEqual(all.items, [1, 2, 3]);
+    await assert.rejects(allPages(async () => ({ items: [], next: "stuck" })));
   });
 
   test("E08-B web sources forbid eval, Function, and dangerouslySetInnerHTML", () => {

@@ -182,6 +182,9 @@ pub fn resume_checkpoint(
     })
 }
 
+/// Lag value for an indexer that has no checkpoint: unknown, never zero.
+pub const INDEXER_NEVER_RAN: u64 = u64::MAX;
+
 pub fn evaluate_ready(
     input: &ReadinessInput,
     checked_at: String,
@@ -201,7 +204,10 @@ pub fn evaluate_ready(
         degraded = true;
         reasons.push("indexer_cursor_gap_detected".to_owned());
     }
-    if input.indexer_lag_secs > input.max_allowed_lag_secs {
+    if input.indexer_lag_secs == INDEXER_NEVER_RAN {
+        degraded = true;
+        reasons.push("indexer_never_ran".to_owned());
+    } else if input.indexer_lag_secs > input.max_allowed_lag_secs {
         degraded = true;
         reasons.push(format!(
             "indexer_lag_exceeded:{}s>{}s",
@@ -253,7 +259,12 @@ async fn build_readiness(
                         match pg.indexer_checkpoint_health(&org_ids, now_secs).await {
                             Ok(h) => (
                                 true,
-                                h.lag_secs.unwrap_or(0),
+                                // shortcut: with no organization yet there is nothing to index.
+                                h.lag_secs.unwrap_or(if org_ids.is_empty() {
+                                    0
+                                } else {
+                                    INDEXER_NEVER_RAN
+                                }),
                                 h.cursor_gap_detected,
                                 h.unresolved_dead_letters,
                             ),
@@ -262,6 +273,8 @@ async fn build_readiness(
                     } else {
                         (false, 0, true, 0)
                     }
+                } else if backend.config.rails.mode == "TESTNET" {
+                    (true, INDEXER_NEVER_RAN, false, 0)
                 } else {
                     (true, 0, false, 0)
                 };

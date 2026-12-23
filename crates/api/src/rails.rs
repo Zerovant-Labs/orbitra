@@ -344,7 +344,7 @@ pub async fn resolve_route_capabilities(
         for cap in cctp_caps.into_iter().chain(oft_caps).chain(its_caps) {
             by_route.insert(route_id_str(&cap.route).to_owned(), cap);
         }
-        for cap in static_route_capabilities(cfg, checked_at) {
+        for mut cap in static_route_capabilities(cfg, checked_at) {
             let key = route_id_str(&cap.route);
             if cfg.rails.routes_enabled.contains(key) {
                 if let Some(mut live) = by_route.remove(key) {
@@ -354,6 +354,8 @@ pub async fn resolve_route_capabilities(
                     out.push(live);
                     continue;
                 }
+                cap.available = false;
+                cap.reason = "Live route probe failed".to_owned();
             }
             out.push(cap);
         }
@@ -3325,5 +3327,29 @@ mod tests {
             assert!(!fee.matches(&[]));
         }
         assert!(dispatch_operator_fee(AUTH_ADMIN, AUTH_CONTRACT, &bound, &[], "").is_none());
+    }
+
+    #[test]
+    fn unprobeable_enabled_route_is_never_reported_available() {
+        let mut cfg = BackendConfig::default();
+        cfg.rails.mode = "TESTNET".to_owned();
+        cfg.rails.live_probe_routes = true;
+        cfg.rails.soroban_rpc_url = "not-a-url".to_owned();
+        cfg.rails.sepolia_rpc_url = "not-a-url".to_owned();
+        cfg.rails.iris_base_url = "not-a-url".to_owned();
+        cfg.rails.lz_scan_base_url = "not-a-url".to_owned();
+        cfg.rails.axelarscan_base_url = "not-a-url".to_owned();
+        for route in [
+            "cctp-stellar-sepolia-usdc-v1",
+            "oft-stellar-sepolia-orblz-v1",
+            "its-stellar-sepolia-orbax-v1",
+        ] {
+            cfg.rails.routes_enabled.insert(route.to_owned());
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let caps = rt.block_on(resolve_route_capabilities(&cfg, "2026-12-18T10:00:00Z"));
+        for cap in caps {
+            assert!(!cap.available, "{:?} {}", cap.route, cap.reason);
+        }
     }
 }
