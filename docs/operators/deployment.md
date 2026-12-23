@@ -20,7 +20,7 @@ Public deployment requires signed manifest checksums, separate secret mounts (`0
 3. Apply migrations in order through `0029`. `0029` erases plaintext webhook secrets and disables those endpoints.
 4. Register the disabled webhook endpoints again.
 
-New indexer variables are listed in `planning/operations/configuration.yaml`.
+The indexer reads its chain settings from `ORBITRA_SOROBAN_RPC_URL`, `ORBITRA_SEPOLIA_RPC_URL`, `ORBITRA_IRIS_URL`, `ORBITRA_VAULT_EVM`, `ORBITRA_REFERENCE_DEPOSIT_EVM`, and the `ORBITRA_LZ_*` and `ORBITRA_AXELAR_*` variables.
 
 ## Expected result
 
