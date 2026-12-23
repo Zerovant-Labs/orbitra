@@ -1040,6 +1040,19 @@ impl BackendState {
                 match phase {
                     Phase::Reserve => {
                         if !assisted {
+                            post_ledger(
+                                &mut s,
+                                &org_id,
+                                &treasury_id,
+                                &source_asset,
+                                Bucket::Held,
+                                Bucket::Free,
+                                gross,
+                                &ev_id,
+                                &format!("reserve_hold:{intent_id}"),
+                                &now_str,
+                            )
+                            .map_err(|e| quarantine_refused(&mut s, prep_id, e))?;
                             if let Some(agg) = s.intents.get_mut(&intent_id) {
                                 agg.reservation = Some(Reservation {
                                     id: derive_scoped_uuid(
@@ -1066,18 +1079,6 @@ impl BackendState {
                                 &ev_id,
                                 &now_str,
                             );
-                            let _ = post_ledger(
-                                &mut s,
-                                &org_id,
-                                &treasury_id,
-                                &source_asset,
-                                Bucket::Held,
-                                Bucket::Free,
-                                gross,
-                                &ev_id,
-                                &format!("reserve_hold:{intent_id}"),
-                                &now_str,
-                            );
                         }
                     }
                     Phase::Dispatch => {
@@ -1086,6 +1087,20 @@ impl BackendState {
                             .get(&intent_id)
                             .and_then(|a| a.reservation.as_ref())
                             .is_some_and(|r| r.state == ReservationState::Held);
+                        let from_bucket = if had_hold { Bucket::Held } else { Bucket::Free };
+                        post_ledger(
+                            &mut s,
+                            &org_id,
+                            &treasury_id,
+                            &source_asset,
+                            Bucket::Transit,
+                            from_bucket,
+                            gross,
+                            &ev_id,
+                            &format!("source_transit:{intent_id}"),
+                            &now_str,
+                        )
+                        .map_err(|e| quarantine_refused(&mut s, prep_id, e))?;
                         let route = s.intents.get(&intent_id).unwrap().bound.route;
                         if let Some(agg) = s.intents.get_mut(&intent_id) {
                             if let Some(ref mut r) = agg.reservation {
@@ -1156,19 +1171,6 @@ impl BackendState {
                             &ev_id,
                             &now_str,
                         );
-                        let from_bucket = if had_hold { Bucket::Held } else { Bucket::Free };
-                        let _ = post_ledger(
-                            &mut s,
-                            &org_id,
-                            &treasury_id,
-                            &source_asset,
-                            Bucket::Transit,
-                            from_bucket,
-                            gross,
-                            &ev_id,
-                            &format!("source_transit:{intent_id}"),
-                            &now_str,
-                        );
                         let _ = route;
                     }
                     Phase::Void => {
@@ -1177,6 +1179,21 @@ impl BackendState {
                             .get(&intent_id)
                             .and_then(|a| a.reservation.as_ref())
                             .is_some_and(|r| r.state == ReservationState::Held);
+                        if had_hold {
+                            post_ledger(
+                                &mut s,
+                                &org_id,
+                                &treasury_id,
+                                &source_asset,
+                                Bucket::Free,
+                                Bucket::Held,
+                                gross,
+                                &ev_id,
+                                &format!("reserve_release:{intent_id}"),
+                                &now_str,
+                            )
+                            .map_err(|e| quarantine_refused(&mut s, prep_id, e))?;
+                        }
                         if let Some(agg) = s.intents.get_mut(&intent_id) {
                             if let Some(ref mut r) = agg.reservation {
                                 r.state = ReservationState::Released;
@@ -1193,18 +1210,6 @@ impl BackendState {
                                 "CONTRACT",
                                 "orbitra.reservation.released.v1",
                                 &ev_id,
-                                &now_str,
-                            );
-                            let _ = post_ledger(
-                                &mut s,
-                                &org_id,
-                                &treasury_id,
-                                &source_asset,
-                                Bucket::Free,
-                                Bucket::Held,
-                                gross,
-                                &ev_id,
-                                &format!("reserve_release:{intent_id}"),
                                 &now_str,
                             );
                         }
@@ -1316,6 +1321,21 @@ impl BackendState {
                     }
                     return Err("reclaim exceeds isolated claim balance".to_owned());
                 }
+                if claim_amt > 0 {
+                    post_ledger(
+                        &mut s,
+                        &org_id,
+                        &treasury_id,
+                        &dest_asset,
+                        Bucket::Beneficiary,
+                        Bucket::Claim,
+                        claim_amt,
+                        &ev_id,
+                        &format!("claim_reclaim:{intent_id}"),
+                        &now_str,
+                    )
+                    .map_err(|e| quarantine_refused(&mut s, prep_id, e))?;
+                }
                 if let Some(agg) = s.intents.get_mut(&intent_id) {
                     for c in &mut agg.recovery_claims {
                         c.state = ClaimState::Reclaimed;
@@ -1334,20 +1354,6 @@ impl BackendState {
                     &ev_id,
                     &now_str,
                 );
-                if claim_amt > 0 {
-                    let _ = post_ledger(
-                        &mut s,
-                        &org_id,
-                        &treasury_id,
-                        &dest_asset,
-                        Bucket::Beneficiary,
-                        Bucket::Claim,
-                        claim_amt,
-                        &ev_id,
-                        &format!("claim_reclaim:{intent_id}"),
-                        &now_str,
-                    );
-                }
                 let _ = append_audit(
                     &mut s,
                     &org_id,
@@ -1615,6 +1621,14 @@ pub fn settlement_facts(
 }
 
 pub const LEDGER_IDEMPOTENCY_CONFLICT: &str = "LEDGER_IDEMPOTENCY_CONFLICT";
+
+fn quarantine_refused(s: &mut BackendStore, prep_id: &str, reason: String) -> String {
+    if let Some(p) = s.preparations.get_mut(prep_id) {
+        p.projection_state = "QUARANTINED".to_owned();
+        p.quarantine_reason = Some(reason.clone());
+    }
+    reason
+}
 
 /// Ok(true): identical posting already exists. Ok(false): new. Err: invalid, or the same posting key
 /// already holds different content (never silently replaced). Used to pre-validate a whole unit of work.

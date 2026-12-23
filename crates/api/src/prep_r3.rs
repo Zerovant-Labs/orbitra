@@ -1211,12 +1211,16 @@ pub fn require_authorization_fresh(
     if (valid as u64) < u64::from(pol.policy.rules.threshold) {
         return Err(GuardFailure::Stale("authority"));
     }
+    // Zero is the human case. On Stellar-source routes the contract then needs an admin or operator.
     if b.grant_id == [0u8; 32] {
-        return Err(GuardFailure::NilGrant);
-    }
-    let grant_hex = hex_prefixed(&b.grant_id);
-    let human = derive_scoped_hash(b"ORBITRA/HUMAN_GRANT/1", &[&agg.intent.proposer_id]);
-    if grant_hex != human {
+        if q.quote.route != orbitra_rail_common::RouteId::CctpSepoliaStellarUsdcV1
+            && !t.admins.contains(&b.proposer)
+            && !t.operators.contains(&b.proposer)
+        {
+            return Err(GuardFailure::NilGrant);
+        }
+    } else {
+        let grant_hex = hex_prefixed(&b.grant_id);
         let active = s.delegations.values().any(|d| {
             d.grant_id == grant_hex
                 && d.delegation.treasury_id == agg.intent.treasury_id
@@ -1844,11 +1848,7 @@ mod tests {
                         version: 1,
                         policy_hash: [0x44; 32],
                         proposer: admin_g.clone(),
-                        grant_id: crate::treasury::parse_hex32(&derive_scoped_hash(
-                            b"ORBITRA/HUMAN_GRANT/1",
-                            &[user_id],
-                        ))
-                        .unwrap(),
+                        grant_id: [0; 32],
                         route: 1,
                         chain_id: 11_155_111,
                         source_asset: usdc_xlm.to_owned(),

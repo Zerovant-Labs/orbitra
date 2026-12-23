@@ -810,10 +810,7 @@ mod a62 {
         PayloadExpectation,
     };
     use crate::rails::{encode_bound_intent_scval, encode_evm_json_envelope, encode_sc_address};
-    use crate::treasury::{
-        derive_scoped_hash, parse_hex32, BackendState, DelegationRow, IntentAggregate, QuoteRow,
-        TreasuryRow,
-    };
+    use crate::treasury::{BackendState, DelegationRow, IntentAggregate, QuoteRow, TreasuryRow};
     use axum::http::StatusCode;
     use orbitra_rail_cctp::message::{SEPOLIA_MESSENGER, SEPOLIA_USDC_ERC20};
     use orbitra_rail_cctp::prepare::{encode_deposit_for_burn_with_hook, encode_erc20_approve};
@@ -881,7 +878,7 @@ mod a62 {
             version: 1,
             policy_hash: [0x44; 32],
             proposer: g(1),
-            grant_id: parse_hex32(&derive_scoped_hash(b"ORBITRA/HUMAN_GRANT/1", &[USER])).unwrap(),
+            grant_id: [0; 32],
             route: 2,
             chain_id: 11_155_111,
             source_asset: crate::treasury::SEPOLIA_USDC_ASSET_ID.to_owned(),
@@ -1612,9 +1609,21 @@ mod a62 {
                 }),
             ),
             (
-                "nil grant",
+                "agent without a grant",
                 GuardFailure::NilGrant,
-                Box::new(|s| s.intents.get_mut(INTENT).unwrap().bound.grant_id = [0; 32]),
+                Box::new(|s| {
+                    let out = orbitra_rail_common::RouteId::CctpStellarSepoliaUsdcV1;
+                    let quote_id = s.intents[INTENT].intent.quote_id.clone();
+                    let q = s.quotes.get_mut(&quote_id).unwrap();
+                    q.quote.route = out.clone();
+                    q.quote_hash = crate::intents::compute_quote_hash(&q.quote);
+                    let hash = crate::treasury::parse_hex32(&q.quote_hash).unwrap();
+                    s.policies.get_mut(POLICY).unwrap().policy.rules.routes = vec![out];
+                    let b = &mut s.intents.get_mut(INTENT).unwrap().bound;
+                    b.quote_hash = hash;
+                    b.route = 1;
+                    b.proposer = g(9);
+                }),
             ),
             (
                 "delegated grant with no delegation",
