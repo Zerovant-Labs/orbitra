@@ -527,8 +527,10 @@ export async function runSuite({ browser, stack, data, shots }) {
       await shot(a.page, "no-permission");
     });
     await check("STATE", "incident feed outage is not shown as an all-clear", async () => {
+      await admin.page.route("**/incidents?**", (route) => route.fulfill({ status: 503, json: { code: "DEPENDENCY_UNAVAILABLE", message: "A required service is unavailable.", nextStep: "Retry.", retryable: true, traceId: data.org } }));
       await go(admin.page, "/incidents");
       await main(admin.page).getByText("Incident status is unknown, not clear.", { exact: false }).waitFor();
+      await admin.page.unroute("**/incidents?**");
     });
     await check("STATE", "members are listed from the API", async () => {
       await go(admin.page, "/settings");
