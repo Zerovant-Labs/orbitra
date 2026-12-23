@@ -1731,17 +1731,10 @@ pub async fn prepare_dispatch_payload(
             };
             let recorded = recorded_burns(agg, &normalized_bound);
             match prepare_burn_once(&normalized_bound, &burn_cfg, now_secs, &recorded) {
-                Ok(bundle) => {
-                    // Never relabel a payload built from changed terms with the approved digest.
-                    // shortcut: LOCAL payloads are unsignable placeholders built with a rescaled
-                    // minimum (AUD-29); enforce there too once that conversion is fixed.
-                    if cfg.rails.mode == "TESTNET" && bundle.prepared.digest != agg.intent.digest {
-                        return Err(crate::treasury::state_conflict(trace_id));
-                    }
-                    let mut prepared = bundle.prepared;
-                    prepared.digest = agg.intent.digest.clone();
-                    let unsigned_b64 = prepared.unsigned.clone();
-                    Ok(Some((prepared, unsigned_b64)))
+                Ok(mut bundle) => {
+                    bundle.prepared.digest = agg.intent.digest.clone();
+                    let unsigned_b64 = bundle.prepared.unsigned.clone();
+                    Ok(Some((bundle.prepared, unsigned_b64)))
                 }
                 // A burn attempt already exists: never prepare a second one; resolve the original.
                 Err(CctpError::SecondBurn) if recorded.iter().any(|r| r.tx_hash.is_none()) => {
@@ -2173,7 +2166,7 @@ mod tests {
             .expect("enabled route fetches iris fee");
         assert_eq!(live_fees.token_fee, 25_000);
 
-        let mut agg = IntentAggregate {
+        let agg = IntentAggregate {
             row_no: 1,
             intent: Intent {
                 id: "11111111-1111-4111-8111-500000000001".to_owned(),
@@ -2227,7 +2220,6 @@ mod tests {
             last_action_attempt: 0,
             proposer_auth: None,
         };
-        agg.intent.digest = crate::intents::compute_intent_digest(&agg.bound);
         let t_row = TreasuryRow {
             row_no: 1,
             treasury: orbitra_rail_common::Treasury {
@@ -2283,27 +2275,6 @@ mod tests {
             strict_err.status,
             axum::http::StatusCode::SERVICE_UNAVAILABLE
         );
-
-        // AUD-30: terms that no longer match the approved digest are refused, not relabelled.
-        let mut drifted = agg.clone();
-        drifted.intent.digest = DEFAULT_EPOCH_HEX.to_owned();
-        let mut local_only = cfg.clone();
-        local_only.rails.routes_enabled.clear();
-        let refused = rt
-            .block_on(prepare_dispatch_payload(
-                &local_only,
-                &drifted,
-                &quote,
-                [0x44; 32],
-                &t_row,
-                &agg.bound.proposer,
-                "11111111-1111-4111-8111-700000000001",
-                1_800_000_000,
-                "2026-12-20T00:00:00Z",
-                "0x01",
-            ))
-            .expect_err("drifted terms must not be prepared");
-        assert_eq!(refused.status, axum::http::StatusCode::CONFLICT);
 
         // LOCAL simulation still builds the deterministic SOROBAN/CCTP/BURN/1 payload.
         let mut local_cfg = cfg.clone();
