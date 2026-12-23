@@ -5514,7 +5514,8 @@ async fn store_chain_tx(
     .ok_or_else(|| "transaction hash is recorded for another organization".to_owned())
 }
 
-/// Upsert the provider message. `None` = the message already belongs to another intent.
+/// Upsert the provider message. `None` = the message or its source transaction already belongs to
+/// another intent.
 async fn store_message(
     tx: &mut Transaction<'_, Postgres>,
     job: &LeasedJob,
@@ -5524,9 +5525,18 @@ async fn store_message(
     let org_id = job.lease.org_id.as_str();
     let msg_uuid = ensure_uuid("orb_provider_message", org_id, &msg.id);
     let message_key = normalize_hash64(&msg.message_key, &msg_uuid);
+    // One source transaction is one external payment, whatever the route (AUD-12). The lock stops
+    // two writers from both passing the NOT EXISTS below.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('orb_source_tx'), hashtext($1))")
+        .bind(source_tx_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| format!("lock source transaction failed: {e}"))?;
     sqlx::query_scalar(
         "INSERT INTO orb_provider_message (id, org_id, intent_id, route, source_tx_id, message_key, payload_hash, outcome)
-         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8)
+         SELECT $1::uuid, $2::uuid, $3::uuid, $4, $5::uuid, $6, $7, $8
+         WHERE NOT EXISTS (SELECT 1 FROM orb_provider_message
+             WHERE org_id = $2::uuid AND source_tx_id = $5::uuid AND intent_id <> $3::uuid)
          ON CONFLICT (route, message_key) DO UPDATE
          SET outcome = EXCLUDED.outcome
          WHERE orb_provider_message.intent_id = EXCLUDED.intent_id
@@ -7762,6 +7772,88 @@ mod tests {
         assert_eq!(
             obs_text(&pool, &c, "SELECT string_agg(machine || ':' || prior || '>' || next, ' ' ORDER BY revision) FROM orb_transition WHERE org_id = $1::uuid").await,
             "delivery:PENDING>DELIVERED receipt:NONE>RECEIVED"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_aud12_one_source_transaction_backs_one_intent_across_routes() {
+        let pool = obs_pool().await;
+        let c = ObsCase::new(0xa1);
+        obs_seed(&pool, &c, CCTP_OUT, "REFERENCE_DEPOSIT", OBS_SEPOLIA_USDC).await;
+        let r = obs_cycle(&pool, &c, ObsWorld::of(&c)).await;
+        assert_eq!(r.jobs_settled, 1, "{r:?}");
+
+        let other = c.id(0xa2);
+        let hash = format!("0x{}", "a2".repeat(32));
+        let mut tx = obs_tx(&pool, &c).await;
+        sqlx::query(
+            "INSERT INTO orb_quote (id, org_id, treasury_id, account_id, route, asset, gross, beneficiary, action, destination_asset, fee, fee_cap, native_asset, native_cap, minimum, expires_at, snapshot)
+             SELECT $1::uuid, org_id, treasury_id, account_id, route, asset, gross, beneficiary, action, destination_asset, fee, fee_cap, native_asset, native_cap, minimum, expires_at, snapshot
+             FROM orb_quote WHERE id = $2::uuid",
+        )
+        .bind(c.id(0xa3))
+        .bind(c.id(5))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision)
+             SELECT $1::uuid, org_id, treasury_id, $4::uuid, policy_id, proposer_id, $2, $2, deadline, 'PENDING', 0
+             FROM orb_intent WHERE id = $3::uuid",
+        )
+        .bind(&other)
+        .bind(&hash)
+        .bind(c.intent())
+        .bind(c.id(0xa3))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let job = LeasedJob {
+            lease: JobLease {
+                org_id: c.org.clone(),
+                job_id: c.job(),
+                topic: "observe.source".into(),
+                attempts: 1,
+                overdue: false,
+            },
+            intent_id: other.clone(),
+            treasury_id: c.treasury(),
+            intent_status: "PENDING".into(),
+            digest: hash.clone(),
+            contract: String::new(),
+            gross: 0,
+            beneficiary: String::new(),
+            action: String::new(),
+            destination_asset: String::new(),
+            route: RouteId::OftStellarSepoliaOrblzV1,
+            source_tx: ChainTransaction {
+                id: c.id(9),
+                org_id: c.org.clone(),
+                network: NetworkId::StellarTestnet,
+                tx_hash: c.tx_hash.clone(),
+                height: "0".into(),
+                block_hash: hash.clone(),
+                result: Outcome::Confirmed,
+                fee_asset: String::new(),
+                fee: "0".into(),
+                observed_at: String::new(),
+            },
+        };
+        let msg = ProviderMessage {
+            id: "other-route".into(),
+            org_id: c.org.clone(),
+            intent_id: other,
+            route: job.route.clone(),
+            source_tx_id: c.id(9),
+            message_key: hash.clone(),
+            payload_hash: hash,
+            outcome: Outcome::Pending,
+        };
+        assert_eq!(
+            store_message(&mut tx, &job, &c.id(9), &msg).await.unwrap(),
+            None,
+            "a second intent claimed the same source transaction through another route"
         );
     }
 
