@@ -21,7 +21,7 @@ Two calls use `fetch` directly and were checked by hand:
 | Call | At | Endpoint | Handler |
 |---|---|---|---|
 | `invoiceService.upload` | src/client.ts:4857 | `POST /api/v1/treasuries/{id}/attachments` | crates/api/src/main.rs:2659 |
-| `verifyPublicShare` | src/client.ts:5375 | `POST /api/v1/public/receipts/{id}/verify` | crates/api/src/main.rs:2677 |
+| `verifyPublicShare` (`/app/audit`, src/ui/views/audit.tsx:153) | src/client.ts:5375 | `POST /api/v1/public/receipts/{id}/verify` | crates/api/src/main.rs:2677 |
 
 ## `/app/accounts`
 
