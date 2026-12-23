@@ -97,6 +97,18 @@ impl ApiError {
         )
     }
 
+    pub fn hold_on_chain(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            ErrorCode::StateConflict,
+            "Funds are held on chain for this intent.",
+            "Sign a void with a treasury administrator to release them.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
     pub fn self_approval(trace_id: impl Into<String>) -> Self {
         Self::new(
             StatusCode::FORBIDDEN,

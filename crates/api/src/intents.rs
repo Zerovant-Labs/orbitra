@@ -1259,6 +1259,21 @@ pub async fn approve_intent(
     Ok(json_private_response(StatusCode::OK, &prepared))
 }
 
+/// `void` also covers intents cancelled off-chain whose hold the contract still carries;
+/// simulation refuses it when nothing is left to void.
+fn voidable(agg: &IntentAggregate) -> bool {
+    let released = agg
+        .reservation
+        .as_ref()
+        .is_some_and(|r| r.state == ReservationState::Released);
+    agg.chain_txs.is_empty()
+        && match agg.intent.status {
+            Status::AwaitingApproval | Status::Authorized | Status::Reserved => true,
+            Status::Cancelled => released,
+            _ => false,
+        }
+}
+
 pub async fn prepare_intent(
     auth: &AuthState,
     backend: &BackendState,
@@ -1519,12 +1534,7 @@ pub async fn prepare_intent(
                         if body.digest != agg.intent.digest {
                             return Err(state_conflict(trace_id));
                         }
-                        if !agg.chain_txs.is_empty()
-                            || !matches!(
-                                agg.intent.status,
-                                Status::AwaitingApproval | Status::Authorized | Status::Reserved
-                            )
-                        {
+                        if !voidable(agg) {
                             return Err(state_conflict(trace_id));
                         }
                         let t_row = s
@@ -1591,7 +1601,6 @@ pub async fn prepare_intent(
             status,
             deadline,
             has_hold,
-            has_txs,
             assisted,
             attempt_seq,
         ) = {
@@ -1608,7 +1617,6 @@ pub async fn prepare_intent(
                 agg.intent.status.clone(),
                 agg.intent.deadline.clone(),
                 held,
-                !agg.chain_txs.is_empty(),
                 agg.assisted_funding,
                 (agg.attempts.len() + 1) as u32,
             )
@@ -1676,12 +1684,7 @@ pub async fn prepare_intent(
                 dst_net
             }
             Phase::Void => {
-                if has_txs
-                    || !matches!(
-                        status,
-                        Status::AwaitingApproval | Status::Authorized | Status::Reserved
-                    )
-                {
+                if !s.intents.get(intent_id).is_some_and(voidable) {
                     return Err(state_conflict(trace_id));
                 }
                 NetworkId::StellarTestnet
@@ -2052,6 +2055,11 @@ pub async fn cancel_intent(
             )
         {
             return Err(state_conflict(trace_id));
+        }
+
+        // A reserved hold lives in the contract: only a signed `void` can free it.
+        if had_hold && auth.mode == orbitra_rail_common::Mode::Testnet {
+            return Err(ApiError::hold_on_chain(trace_id));
         }
 
         let ev_id = derive_scoped_hash(b"ORBITRA/CANCEL/1", &[intent_id, &body.reason, &now_str]);
