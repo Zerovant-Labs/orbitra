@@ -1945,17 +1945,6 @@ mod tests {
             .unwrap()
             .to_owned();
 
-        // The signer must not be the proposer, or approve stops at the self-approval 403.
-        backend
-            .store
-            .write()
-            .unwrap()
-            .intents
-            .get_mut(intent_id)
-            .unwrap()
-            .bound
-            .proposer = op_g.clone();
-
         // approve_intent with approve=true and approve=false both fail closed 503 without RPC.
         for (idx, flag) in ["true", "false"].iter().enumerate() {
             let r = client

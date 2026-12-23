@@ -245,6 +245,30 @@ impl ApiError {
         Self::new(status, error, message, next, false, trace_id, None)
     }
 
+    pub fn treasury_unfunded(treasury: &str, trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::PolicyDenied,
+            &format!("The treasury contract holds too little USDC. Send testnet USDC to {treasury}, then request a new quote."),
+            "Fund the treasury contract.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
+    pub fn cctp_rail_missing(treasury: &str, trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::DependencyUnavailable,
+            &format!("This treasury has no working CCTP rail. An administrator must run scripts/testnet/wire-cctp-rail.sh {treasury}."),
+            "Deploy the treasury's CCTP rail, then request a new quote.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
     pub fn not_found(trace_id: impl Into<String>) -> Self {
         Self::new(
             StatusCode::NOT_FOUND,
