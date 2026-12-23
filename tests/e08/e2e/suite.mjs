@@ -576,22 +576,6 @@ export async function runSuite({ browser, stack, data, shots }) {
           }));
         }
         assert(/skip/i.test(seen[0].text), `${url}: first stop is "${seen[0].text}"`);
-        // The theme dial draws its ring on a canvas, so compare pixels instead of CSS.
-        // 25 Tabs can wrap a short mobile page and reach the dial twice, so judge every stop on it.
-        const dials = seen.filter((e) => e.text === "Light theme" && !e.ring);
-        if (dials.length) {
-          const knob = page.getByRole("switch", { name: "Light theme" }).first();
-          const picture = async () => (await knob.locator("xpath=..").screenshot({ animations: "disabled" })).toString("base64");
-          await knob.blur();
-          await page.waitForTimeout(400);
-          const plain = await picture();
-          await page.keyboard.press("Shift+Tab");
-          await page.keyboard.press("Tab");
-          await knob.focus();
-          await page.waitForTimeout(400);
-          const ring = (await picture()) !== plain;
-          for (const d of dials) d.ring = ring;
-        }
         const bad = seen.filter((e) => e.tag !== "BODY" && (!e.ring || e.hidden || e.positive));
         assert(bad.length === 0, `${url}: ${JSON.stringify(bad.slice(0, 3))}`);
         assert(new Set(seen.map((e) => e.tag + e.text)).size > 5, `${url}: focus is trapped`);
