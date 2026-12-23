@@ -80,7 +80,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Review available funds, commitments and exceptions by asset.",
     h1: "Treasury overview",
     lead: "Review available funds, commitments and exceptions by asset.",
-    orderedRegions: ["Balances", "Treasury", "Freshness", "Recent", "Approvals", "Exceptions"],
+    orderedRegions: ["Approvals", "Exceptions", "Recent", "Balances", "Treasury", "Freshness"],
     requiredControls: ["Get started", "New transfer"],
   },
   {

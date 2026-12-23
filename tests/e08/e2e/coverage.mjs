@@ -107,7 +107,7 @@ async function run({ browser, data }) {
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     await go(page, "/app/onboarding");
-    await page.getByTestId("top-left-wallet-picker").click();
+    await page.getByTestId("wallet-picker").click();
     await page.locator("dialog[open] button", { hasText: "Varial" }).first().click();
     const main = page.locator("#main-content");
     await main.getByText("Wallet: stellar:testnet").waitFor();

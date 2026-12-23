@@ -66,7 +66,7 @@ export async function runSuite({ browser, stack, data, shots }) {
       await settle(page);
     };
     const pickWallet = async (page) => {
-      await page.getByTestId("top-left-wallet-picker").click();
+      await page.getByTestId("wallet-picker").click();
       await page.locator("dialog[open] button", { hasText: "Varial" }).first().click();
     };
     const connectWallet = async (page) => {
@@ -611,7 +611,7 @@ export async function runSuite({ browser, stack, data, shots }) {
       assert(bad.length === 0, bad.join(" | "));
     });
     await check("A11Y", "wallet dialog closes with Escape and returns focus", async () => {
-      const trigger = admin.page.getByTestId("top-left-wallet-picker");
+      const trigger = admin.page.getByTestId("wallet-picker");
       await trigger.focus();
       await admin.page.keyboard.press("Enter");
       await admin.page.locator("dialog[open]").waitFor();

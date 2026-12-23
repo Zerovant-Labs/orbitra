@@ -2600,6 +2600,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               }
             ).freighterApi;
             let sig = "";
+            // Right after a page load the saved wallet is still being restored; wait, or there is nothing to sign with.
+            await ensureSharedWalletInitialized();
             const ctrlScope = walletController?.getSnapshot().activeScope;
             if (walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched) {
               const res = await walletController.signStellarXdr(

@@ -40,7 +40,7 @@ export function WalletTopTrigger({
       type="button"
       className={`wallet-top-trigger ${stateCls} ${compact ? "is-compact" : ""}`.trim()}
       onClick={onClick}
-      data-testid="top-left-wallet-picker"
+      data-testid="wallet-picker"
       title={connected && address ? `${address} (${networkId ?? "testnet"})` : "Connect Stellar or Sepolia wallet"}
       aria-label={connected && address ? `Wallet ${shortAddr(address)} ${netLabel}${networkMatched ? "" : ", wrong network"}` : "Connect wallet"}
     >
