@@ -347,6 +347,10 @@ impl LiveCircleRail {
         let body = self
             .send_with_retry(|| self.http.post(&url).json(&payload).send())
             .await?;
+        // The SAC traps #13 for a G account with no trustline: it holds none, which is a known zero.
+        if func == "balance" && is_missing_trustline(&body) {
+            return Ok(0);
+        }
         parse_simulated_u64(&body)
     }
 
@@ -1034,6 +1038,16 @@ fn simulate_envelope(contract: [u8; 32], func: &str, args: Vec<ScVal>) -> Result
     .map_err(e)
 }
 
+fn is_missing_trustline(body: &str) -> bool {
+    serde_json::from_str::<Value>(body).is_ok_and(|v| {
+        v.pointer("/result/error")
+            .and_then(Value::as_str)
+            .is_some_and(|e| {
+                e.contains("Error(Contract, #13)") && e.contains("trustline entry is missing")
+            })
+    })
+}
+
 fn parse_simulated_u64(body: &str) -> Result<u64, String> {
     let v: Value = serde_json::from_str(body).map_err(|e| format!("soroban JSON: {e}"))?;
     let r = v.get("result").ok_or("simulate: no result")?;
@@ -1706,6 +1720,18 @@ mod tests {
             unconfigured.prepare_mint(dummy_msg).await,
             Err(DomainError::Unavailable)
         ));
+    }
+
+    #[test]
+    fn only_a_missing_trustline_reads_as_zero() {
+        let err = |e: &str| serde_json::json!({"result": {"error": e}}).to_string();
+        assert!(is_missing_trustline(&err(
+            "HostError: Error(Contract, #13) ... trustline entry is missing for account"
+        )));
+        assert!(!is_missing_trustline(&err(
+            "HostError: Error(Contract, #13)"
+        )));
+        assert!(!is_missing_trustline(r#"{"result":{"results":[]}}"#));
     }
 
     #[tokio::test]

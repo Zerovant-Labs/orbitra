@@ -42,6 +42,8 @@ const UNRESOLVED_RETRY_SECS: i32 = 900;
 const LIVE_INTENT_STATUSES: &[&str] = &["FINALIZED", "PENDING", "DELAYED", "DELIVERED"];
 const CONSECUTIVE_FAILURE_GAP_THRESHOLD: i32 = 3;
 const MAX_SEPOLIA_REORG_SLACK: i64 = 5;
+/// Ledgers close every ~5s, so consecutive tip polls always skip a few. Only a stall (~10 min) is a gap.
+const STELLAR_TIP_GAP_LEDGERS: u64 = 120;
 /// OrbitraVault `Rejected`, `Applied` and `Reclaimed` event topics.
 const VAULT_REJECTED_TOPIC: &str =
     "0xbcdd031beb4d8df3ac31d5205baae4e1228d63c44ddbb23c33f4f1fdb861df65";
@@ -5100,6 +5102,7 @@ fn classify_tip(org_id: &str, tip: &ChainTip, prior: Option<(u64, String)>) -> T
         );
         if let Some((from, to)) =
             crate::ingest::detect_cursor_gap(&store, org_id, &tip.network, &tip.stream, tip.height)
+                .filter(|(from, to)| to - from >= STELLAR_TIP_GAP_LEDGERS)
         {
             return TipAction::Gap(from, to);
         }
@@ -6870,15 +6873,19 @@ mod tests {
         );
         assert_eq!(
             classify_tip(org, &stellar_tip(150), prior(100)),
-            TipAction::Gap(101, 149)
+            TipAction::Advance
         );
         assert_eq!(
             classify_tip(org, &stellar_tip(99), prior(100)),
             TipAction::Rewind
         );
         assert_eq!(
+            classify_tip(org, &stellar_tip(222), prior(100)),
+            TipAction::Gap(101, 221)
+        );
+        assert_eq!(
             classify_tip(org, &stellar_tip(102), prior(100)),
-            TipAction::Gap(101, 101)
+            TipAction::Advance
         );
         assert_eq!(
             classify_tip(org, &stellar_tip(101), prior(100)),
@@ -7063,7 +7070,7 @@ mod tests {
         assert_eq!((rw, gaps.len()), (1, 0));
         assert_eq!(read(Q).await.0, "4990");
         // gap: jump far ahead, range reported and flag persisted after upsert
-        let tip = stellar_tip(4990 + 10);
+        let tip = stellar_tip(4990 + 200);
         let (rw, gaps) =
             reconcile_org_checkpoints(pg.pool(), &cfg, org_id, std::slice::from_ref(&tip))
                 .await
