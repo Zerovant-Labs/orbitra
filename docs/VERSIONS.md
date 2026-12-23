@@ -15,6 +15,6 @@ As of 2026-12-23. Each column is a separate claim. "Merged" means on `main` at `
 | `TreasuryPolicy` R4, run 2 | `CAMUPS6...`, same WASM | Record on branch, not on `main` | n/a | Yes, policy only | `pin_wasm`, admin pause and unpause, outsider refused at simulation ([record](../evidence/e01/testnet/deployment.md)) | No |
 | Proof matrix | [`evidence/proof-matrix.json`](../evidence/proof-matrix.json) | Yes | `verify` fails: `RELEASE_STOP`, digests predate later changes | n/a | n/a | No |
 
-R4 has no rail contract, no Sepolia deployment, no transfer and no upgrade rehearsal on testnet.
+R4 has no rail contract, no Sepolia deployment and no transfer on testnet. The branch records one [policy upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) with one admin key and no holds or claims.
 
-Pending on branch `work/testnet-completion` (PR 42, not merged): the `/judge` preview, status page health reporting and an audit chain regression test.
+Pending on branch `work/testnet-completion` (PR 42, not merged): the `/judge` preview, `/verify`, status page health reporting, and audit fixes listed in [LIMITATIONS](LIMITATIONS.md#5-audit-finding-dispositions).

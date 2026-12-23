@@ -8,6 +8,11 @@ This guide walks through the ten workflows Orbitra demonstrates on Stellar Testn
 - [Explore the public testnet app](https://orbitra.zerovant-labs.tech/app) and [service status](https://orbitra.zerovant-labs.tech/status). Wallet-gated writes require authorized, funded testnet identities.
 - For a short review, compare [L03](#5-successful-outbound-usdc-settlement-l03) with [L04](#7-recoverable-destination-action-and-authorized-reclaim-l04), then inspect the [policy example](TREASURY_POLICIES.md#example-configuration) and [route matrix](SUPPORTED_ROUTES.md).
 
+On branch `work/testnet-completion` only (PR 42, not yet on the public app):
+
+- `/judge`: Quick Preview. No wallet and no network writes. A guided invoice journey (cap denial, two approvals, capacity rejection, retry or reclaim, replay refusal), all labeled SIMULATED, plus a historical panel with the real L03 and L04 hashes.
+- `/verify`: offline integrity check of an uploaded receipt bundle. It does not prove issuer, transfer or finality.
+
 Verify the archived evidence structure from a checkout (Node.js, no wallet or RPC needed):
 
 ```bash
@@ -31,7 +36,7 @@ Full narrated screen capture (`02:12`, 1080p MP4) against `https://orbitra.zerov
 
 ## Read this first: how the live proofs were produced
 
-- The live transactions below were executed by the **operator harness** (`scripts/testnet/*.sh`, `scripts/testnet/*.mjs`, the `stellar` CLI and `forge`/RPC calls) using funded testnet identities held by the operator.
+- The live transactions below are `HISTORICAL R2.1`. The operator ran them with harness scripts, the `stellar` CLI and `forge`/RPC calls using funded testnet identities held by the operator.
 - Results are recorded in `evidence/lead/live/L01.json` through `L08.json` (each has `result`, `commit`, `specDigest`, `txHashes`, and `limitations`).
 - Judges are expected to **inspect** the evidence and explorer links. Re-executing a flow needs funded Stellar Testnet and Sepolia identities plus `CONFIRM_LIVE_TESTNET=1`; see `scripts/testnet/README.md`.
 - Everything is testnet only, with test assets. Orbitra is an unaudited prototype (see [LIMITATIONS.md](LIMITATIONS.md)).
@@ -80,7 +85,7 @@ Offline structural checks that exist in the repo: `bash scripts/verify-handoff.s
 
 ## 5. Successful outbound USDC settlement (L03)
 
-- Surface: **UI** `/app/transfers/[intentId]` shows the timeline; execution steps beyond approval were run by the **Script** harness (`scripts/testnet/stellar-verify.sh`, `sepolia-verify.sh`).
+- Surface: **UI** `/app/transfers/[intentId]` shows the timeline; execution steps beyond approval were run by **Script** / direct CLI calls. The current `stellar-verify.sh` and `sepolia-verify.sh` cover deployment and readback, not transfers.
 - Route `cctp-stellar-sepolia-usdc-v1`, `1.0000000 USDC`, final status `COMPLETED`:
   1. Stellar dispatch [`fb38c032...`](https://stellar.expert/explorer/testnet/tx/fb38c032bf905e73b6c07c433806005d894e46569c09c37061c1e489fdc81a2a)
   2. Sepolia `receiveCctp` [`0x700ccea5...`](https://sepolia.etherscan.io/tx/0x700ccea5772b02daccd39d231506f4d88503f5b213f416227e6dd835e52eb65e)
