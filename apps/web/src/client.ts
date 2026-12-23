@@ -4823,12 +4823,16 @@ export async function verifyPayeeWithSignature(args: {
   supplier: Supplier | undefined;
   actorId: string | null;
   nowMs?: number;
+  /** A challenge already shown to the payee; without it a fresh one is requested. */
+  proof?: PayeeProof;
   sign: (challenge: string) => Promise<string>;
 }): Promise<{ result: InvoiceRuleResult; payee?: Payee }> {
   const now = args.nowMs ?? Date.now();
   const pre = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, nowMs: now });
   if (!pre.allowed) return { result: pre };
-  const proof = await supplierService.challenge(args.client, args.treasuryId, args.payee.id, args.payee.version);
+  // Both calls take the supplier revision, not the payee version.
+  const revision = args.supplier?.revision ?? args.payee.version;
+  const proof = args.proof ?? await supplierService.challenge(args.client, args.treasuryId, args.payee.id, revision);
   const post = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, proof, nowMs: now });
   if (!post.allowed) return { result: post };
   let signature = "";
@@ -4841,7 +4845,7 @@ export async function verifyPayeeWithSignature(args: {
     return { result: deny("WALLET_REFUSED", "Signature was refused or not provided.", "The payee stays unverified. Obtain the signature and retry.") };
   }
   const payee = await supplierService.verify(args.client, args.treasuryId, args.payee.id, {
-    revision: args.payee.version,
+    revision,
     nonce: proof.nonce,
     signature,
   });
