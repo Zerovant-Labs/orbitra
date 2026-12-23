@@ -3030,10 +3030,11 @@ impl PgStore {
             count += 1;
         }
 
+        // The table is append-only and grows every indexer cycle; the map keeps only the newest row per key.
         let balances = sqlx::query(
-            "SELECT id::text, org_id::text, treasury_id::text, account_id::text, asset, height::text, block_hash, observed::text, \
+            "SELECT DISTINCT ON (account_id, asset) id::text, org_id::text, treasury_id::text, account_id::text, asset, height::text, block_hash, observed::text, \
              to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS observed_at, row_no \
-             FROM orb_balance_observation WHERE org_id = $1::uuid ORDER BY row_no ASC",
+             FROM orb_balance_observation WHERE org_id = $1::uuid ORDER BY account_id, asset, row_no DESC",
         )
         .bind(org_id)
         .fetch_all(&mut **tx)
@@ -5705,6 +5706,70 @@ mod tests {
         assert!(merged >= 1);
         assert!(backend.store.read().unwrap().treasuries.contains_key(tr_id));
         assert!(backend.store.read().unwrap().orgs.contains_key(other_org));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_hydrate_loads_only_newest_balance_observation() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = PgStore::connect(&db_url).await.expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+
+        let org = "00000000-0000-4000-8000-0000000000c1";
+        let tr = "00000000-0000-4000-8000-0000000002c1";
+        let acc = "00000000-0000-4000-8000-0000000003c1";
+        let mut backend = BackendState::empty();
+        backend.pg = Some(pg.clone());
+        backend.seed_org(org, "Org Balance", "2026-12-17T00:00:00Z");
+        backend.seed_treasury(
+            Treasury {
+                id: tr.to_owned(),
+                org_id: org.to_owned(),
+                name: "Balance Treasury".to_owned(),
+                contract: "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ".to_owned(),
+                epoch: format!("0x{}", "c1".repeat(32)),
+                paused: false,
+                created_at: "2026-12-17T00:00:00Z".to_owned(),
+            },
+            vec![],
+            vec![],
+        );
+        backend.seed_account(AccountBinding {
+            id: acc.to_owned(),
+            org_id: org.to_owned(),
+            treasury_id: tr.to_owned(),
+            network: NetworkId::StellarTestnet,
+            address: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ".to_owned(),
+            verified_at: "2026-12-17T00:00:00Z".to_owned(),
+            enabled: true,
+        });
+        pg.sync_from_backend(&backend).await.expect("sync");
+
+        let observe = |height: u32| {
+            sqlx::query(
+                "INSERT INTO orb_balance_observation (id, org_id, treasury_id, account_id, asset, height, block_hash, observed, observed_at) \
+                 VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 'usdc', $4, $5, $4, now())",
+            )
+            .bind(org)
+            .bind(tr)
+            .bind(acc)
+            .bind(i64::from(height))
+            .bind(format!("0x{height:064x}"))
+            .execute(pg.pool())
+        };
+        observe(1).await.expect("insert observation");
+        let one = pg
+            .hydrate_store(&BackendState::empty())
+            .await
+            .expect("hydrate");
+        observe(2).await.expect("insert observation");
+        observe(3).await.expect("insert observation");
+        let recovered = BackendState::empty();
+        assert_eq!(pg.hydrate_store(&recovered).await.expect("hydrate"), one);
+        let store = recovered.store.read().unwrap();
+        let key = (org.to_owned(), acc.to_owned(), "usdc".to_owned());
+        assert_eq!(store.balances[&key].obs.observed, "3");
     }
 
     #[test]
