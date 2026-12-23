@@ -9,7 +9,6 @@ import { parseUpstreamOrigin } from "../src/upstream";
 import "./theme.css";
 import "./orbitra-ui.css";
 import "./app-layout.css";
-import "./sidebar.css";
 import { Preloader } from "../src/ui/preloader";
 
 export const metadata: Metadata = {
