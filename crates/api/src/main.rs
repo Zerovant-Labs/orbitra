@@ -2753,6 +2753,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(c03::routes())
         .merge(incidents::routes())
         .fallback(fallback_not_found)
+        .layer(axum::middleware::from_fn(auth::contract_error_scope))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             persist_after_mutation,

@@ -1141,6 +1141,7 @@ async fn prepare_invoke(
     auth: &[Vec<u8>],
     fee: Option<OperatorFee>,
 ) -> Option<String> {
+    crate::auth::note_simulation_error(None);
     let url = soroban_rpc_url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return None;
@@ -1224,6 +1225,7 @@ async fn prepare_invoke(
     if let Some(err) = res.get("error").filter(|v| !v.is_null()) {
         let text: String = err.to_string().chars().take(600).collect();
         eprintln!("simulate {fn_name} on {treasury_contract} failed: {text}");
+        crate::auth::note_simulation_error(Some(&text));
         return None;
     }
     let tx_data_raw = base64_decode(res.get("transactionData")?.as_str()?)?;
