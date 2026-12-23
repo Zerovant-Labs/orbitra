@@ -4057,7 +4057,12 @@ async fn project_intent_phase(
         IntentPhaseKind::Void => {
             if !matches!(
                 prior_status.as_str(),
-                "DRAFT" | "AWAITING_APPROVAL" | "AUTHORIZED" | "RESERVED" | "PREPARED"
+                "DRAFT"
+                    | "AWAITING_APPROVAL"
+                    | "AUTHORIZED"
+                    | "RESERVED"
+                    | "PREPARED"
+                    | "CANCELLED"
             ) {
                 return Err(ProjectionError::malformed("invalid_prior_status_for_void"));
             }

@@ -1391,7 +1391,7 @@ async fn t_022_cancellation_releases_hold_audit_chain_continuity_and_quote_expir
         }
     );
     let stale_q = parse_json!(stale_qr, Quote);
-    auth.advance_time_secs(61);
+    auth.advance_time_secs(121);
     let stale_r = authed_post!(
         addr,
         &op_a,

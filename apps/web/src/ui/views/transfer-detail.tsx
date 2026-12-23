@@ -111,6 +111,11 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const routeMeta = getRouteMeta(bundle.route);
   const assetDisplay = resolveAssetDisplay(bundle.asset, bundle.route);
   const nextPhase = bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH";
+  // Cancelled in the record only: the hold was released by a person and never confirmed by the contract.
+  const holdLeftOnChain =
+    bundle.intent.status === "CANCELLED" &&
+    bundle.timeline.some((t) => t.next === "RELEASED" && t.actor === "HUMAN") &&
+    !bundle.timeline.some((t) => t.next === "CANCELLED" && t.actor === "CONTRACT");
   const expectedPrepNetwork: NetworkId =
     nextPhase === "DISPATCH" && bundle.route === "cctp-sepolia-stellar-usdc-v1"
       ? "eip155:11155111"
@@ -327,6 +332,16 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 >
                   Cancel intent
                 </button>
+                {state.mode === "TESTNET" && holdLeftOnChain ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!prepGuard.allowed}
+                    onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, "VOID"))}
+                  >
+                    Release on-chain hold
+                  </button>
+                ) : null}
                 <Link href="/app/recovery" className="btn">
                   View recovery
                 </Link>

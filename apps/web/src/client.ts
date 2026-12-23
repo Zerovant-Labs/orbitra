@@ -3636,6 +3636,10 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           nextStep: "Enter a cancellation reason.",
         };
       }
+      // A reserved hold is on chain: cancelling means signing a void, not editing the record.
+      if (state.mode === "TESTNET" && bundle?.intent.status === "RESERVED") {
+        return prepareIntentOperation(intentId, "VOID");
+      }
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client) {
         void (async () => {
@@ -3675,7 +3679,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.intents, state.role]
+    [guard, state.intents, state.role, state.mode, prepareIntentOperation]
   );
 
   const toggleTreasuryPause = useCallback(
