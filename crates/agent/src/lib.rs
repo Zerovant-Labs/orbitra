@@ -235,6 +235,21 @@ impl Planner {
         snapshot: PlannerSnapshot,
         quote: Quote,
     ) -> Result<PlanEvaluation, PlannerError> {
+        // Fail closed: an omitted identity must not skip the role and enabled checks.
+        if snapshot.agent.is_none() {
+            return Err(PlannerError::policy_denied(
+                "Delegated user is missing, disabled, or lacks AGENT role.",
+            ));
+        }
+        Self::evaluate_bounds(request, snapshot, quote)
+    }
+
+    /// The checks behind `evaluate_plan`; only the manual path may omit `snapshot.agent`.
+    pub(crate) fn evaluate_bounds(
+        request: PlanRequest,
+        snapshot: PlannerSnapshot,
+        quote: Quote,
+    ) -> Result<PlanEvaluation, PlannerError> {
         // 1. Validate timestamps and identifiers
         let now_secs = parse_rfc3339_utc(&snapshot.now).ok_or_else(|| {
             PlannerError::invalid_request("Invalid snapshot.now UTC RFC3339 timestamp.")
@@ -384,16 +399,16 @@ impl Planner {
         if now_secs >= delegation_expires_at {
             return Err(PlannerError::policy_denied("Delegation has expired."));
         }
-        // Fail closed: an omitted identity must not skip the role and enabled checks.
-        if !snapshot.agent.as_ref().is_some_and(|agent| {
-            agent.id == snapshot.delegation.user_id
-                && agent.org_id == snapshot.delegation.org_id
-                && agent.enabled
-                && agent.role == Role::Agent
-        }) {
-            return Err(PlannerError::policy_denied(
-                "Delegated user is missing, disabled, or lacks AGENT role.",
-            ));
+        if let Some(agent) = &snapshot.agent {
+            if agent.id != snapshot.delegation.user_id
+                || agent.org_id != snapshot.delegation.org_id
+                || !agent.enabled
+                || agent.role != Role::Agent
+            {
+                return Err(PlannerError::policy_denied(
+                    "Delegated user is missing, disabled, or lacks AGENT role.",
+                ));
+            }
         }
 
         if snapshot.treasury.paused {
