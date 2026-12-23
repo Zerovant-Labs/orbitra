@@ -4809,12 +4809,14 @@ export async function verifyPayeeWithSignature(args: {
   supplier: Supplier | undefined;
   actorId: string | null;
   nowMs?: number;
+  /** A challenge already shown to the payee; without it a fresh one is requested. */
+  proof?: PayeeProof;
   sign: (challenge: string) => Promise<string>;
 }): Promise<{ result: InvoiceRuleResult; payee?: Payee }> {
   const now = args.nowMs ?? Date.now();
   const pre = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, nowMs: now });
   if (!pre.allowed) return { result: pre };
-  const proof = await supplierService.challenge(args.client, args.treasuryId, args.payee.id, args.payee.version);
+  const proof = args.proof ?? await supplierService.challenge(args.client, args.treasuryId, args.payee.id, args.payee.version);
   const post = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, proof, nowMs: now });
   if (!post.allowed) return { result: post };
   let signature = "";

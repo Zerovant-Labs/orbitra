@@ -1365,6 +1365,15 @@ describe("E08-C A82 (B2B-04 / B2B-05) - supplier, invoice, verification and appr
     assert.equal(out.result.code, "WALLET_REFUSED");
     assert.equal(calls.length, 1);
     assert.match(calls[0], /\/challenge$/);
+
+    // A challenge the payee already signed is reused, not replaced by a new one.
+    calls.length = 0;
+    await svc.verifyPayeeWithSignature({
+      client: fakeClient, treasuryId: "t", payee: p, supplier, actorId: "r", nowMs: now,
+      proof: { nonce: H1, challenge: "shown", expiresAt: "2026-12-21T00:00:00Z" },
+      sign: async (c) => { assert.equal(c, "shown"); return ""; },
+    });
+    assert.equal(calls.length, 0);
   });
 
   it("registers operation permissions and keeps reads open to members", () => {

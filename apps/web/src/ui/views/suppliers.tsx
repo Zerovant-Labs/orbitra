@@ -22,6 +22,7 @@ import {
   type InvoiceDecision,
   type InvoiceRuleResult,
   type Payee,
+  type PayeeProof,
 } from "../../client";
 import { AppFrame } from "../app-shell";
 import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv } from "./transfer-bits";
@@ -60,6 +61,7 @@ export function SuppliersView() {
   const [name, setName] = useState("");
   const [payeeAddr, setPayeeAddr] = useState<Record<string, string>>({});
   const [sig, setSig] = useState<Record<string, string>>({});
+  const [proofs, setProofs] = useState<Record<string, PayeeProof>>({});
   const [note, setNote] = useState<InvoiceRuleResult | null>(null);
 
   async function run(fn: () => Promise<InvoiceRuleResult | void>) {
@@ -73,6 +75,16 @@ export function SuppliersView() {
     }
   }
 
+  // The payee signs the challenge off-app, so it has to be shown before the signature exists.
+  function challenge(payee: Payee) {
+    const client = getSessionClient();
+    if (!client) return;
+    void run(async () => {
+      const proof = await supplierService.challenge(client, dir.treasuryId, payee.id, payee.version);
+      setProofs((x) => ({ ...x, [payee.id]: proof }));
+    });
+  }
+
   function verify(payee: Payee) {
     const client = getSessionClient();
     if (!client) return;
@@ -83,6 +95,7 @@ export function SuppliersView() {
         payee,
         supplier: dir.suppliers.find((s) => s.id === payee.supplierId),
         actorId,
+        proof: proofs[payee.id],
         sign: async () => sig[payee.id] ?? "",
       });
       return out.result;
@@ -126,10 +139,19 @@ export function SuppliersView() {
                       <Badge status={idx > 0 && p.state === "VERIFIED" ? "SUPERSEDED" : p.state} />
                     </div>
                     {p.state === "PROPOSED" ? (
-                      <div className="flex wraprow">
-                        <label htmlFor={`sig-${p.id}`} className="small">Payee signature</label>
-                        <input id={`sig-${p.id}`} value={sig[p.id] ?? ""} onChange={(e) => setSig((x) => ({ ...x, [p.id]: e.target.value }))} />
-                        <button type="button" className="btn" disabled={!verifyGuard.allowed} onClick={() => verify(p)}>Verify payee</button>
+                      <div className="stack">
+                        <button type="button" className="btn" disabled={!verifyGuard.allowed} onClick={() => challenge(p)}>Get message to sign</button>
+                        {proofs[p.id] ? (
+                          <>
+                            <p className="small">The payee signs the decoded bytes of this base64 message with the address above (raw ed25519, base64 signature). Expires {proofs[p.id].expiresAt}.</p>
+                            <code className="small mono" style={{ wordBreak: "break-all" }}>{proofs[p.id].challenge}</code>
+                            <div className="flex wraprow">
+                              <label htmlFor={`sig-${p.id}`} className="small">Payee signature</label>
+                              <input id={`sig-${p.id}`} value={sig[p.id] ?? ""} onChange={(e) => setSig((x) => ({ ...x, [p.id]: e.target.value }))} />
+                              <button type="button" className="btn" disabled={!verifyGuard.allowed} onClick={() => verify(p)}>Verify payee</button>
+                            </div>
+                          </>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
