@@ -3705,7 +3705,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (state.backendReachable && state.sessionAuthenticated && client) {
         const treasuryId = state.activeTreasuryId;
         const digest =
-          state.policies.find((p) => p.treasuryId === treasuryId && p.state === "ACTIVE")?.digest ??
+          state.policies.find((p) => p.treasuryId === treasuryId && (p.state === "ACTIVE" || p.state === "PAUSED"))?.digest ??
           FIXTURE_IDS.zeroHash;
         void (async () => {
           try {
