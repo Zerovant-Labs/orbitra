@@ -2336,6 +2336,7 @@ impl PgStore {
         for agg in &snap.intents {
             let i = &agg.intent;
             let status = enum_to_db_str(&i.status)?;
+            // RECEIVED and ACTION_FAILED come from the indexer; the API leaves them only with a higher revision.
             sqlx::query(
                 "INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision, bound, assisted_funding, proposer_auth) \
                  VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7, $8, $9::timestamptz, $10, $11, $13, $14, $15) \
@@ -2343,7 +2344,7 @@ impl PgStore {
                  WHERE orb_intent.org_id = EXCLUDED.org_id \
                    AND (EXCLUDED.revision > orb_intent.revision \
                         OR (EXCLUDED.revision = orb_intent.revision \
-                            AND orb_intent.status NOT IN ('COMPLETED', 'RECLAIMED', 'CANCELLED', 'EXPIRED'))) \
+                            AND orb_intent.status NOT IN ('COMPLETED', 'RECLAIMED', 'CANCELLED', 'EXPIRED', 'RECEIVED', 'ACTION_FAILED'))) \
                    AND NOT EXISTS ( \
                      SELECT 1 FROM orb_preparation p \
                      WHERE p.org_id = orb_intent.org_id \
@@ -5631,6 +5632,61 @@ mod tests {
             .expect("read claim");
             assert_eq!(got, format!("{closed} 0"));
         }
+
+        // Nor an intent the indexer moved, whether memory is behind or level on revision.
+        let read_intent = "SELECT status || ' ' || revision::text || ' ' || \
+             (SELECT count(*) FROM orb_ledger_entry)::text FROM orb_intent WHERE id = $1::uuid";
+        let (status, revision) = {
+            let s = backend.store.read().unwrap();
+            let i = &s.intents[int_a].intent;
+            (enum_to_db_str(&i.status).unwrap(), i.revision as i32)
+        };
+        sqlx::query(
+            "UPDATE orb_intent SET status = 'ACTION_FAILED', revision = revision + 1 WHERE id = $1::uuid",
+        )
+        .bind(int_a)
+        .execute(&pg.pool)
+        .await
+        .expect("indexer moves intent");
+        let moved: String = sqlx::query_scalar(read_intent)
+            .bind(int_a)
+            .fetch_one(&pg.pool)
+            .await
+            .expect("read intent");
+        for bump in [0, 1] {
+            backend
+                .store
+                .write()
+                .unwrap()
+                .intents
+                .get_mut(int_a)
+                .unwrap()
+                .intent
+                .revision += bump;
+            pg.sync_from_backend(&backend).await.expect("stale sync");
+            let got: String = sqlx::query_scalar(read_intent)
+                .bind(int_a)
+                .fetch_one(&pg.pool)
+                .await
+                .expect("read intent");
+            assert_eq!(got, moved, "memory revision bump {bump}");
+        }
+        backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(int_a)
+            .unwrap()
+            .intent
+            .revision -= 1;
+        sqlx::query("UPDATE orb_intent SET status = $2, revision = $3 WHERE id = $1::uuid")
+            .bind(int_a)
+            .bind(status)
+            .bind(revision)
+            .execute(&pg.pool)
+            .await
+            .expect("restore intent");
 
         // Drop in-memory state and recover completely from PostgreSQL
         let proposer_auth = backend.store.read().unwrap().intents[int_a]
