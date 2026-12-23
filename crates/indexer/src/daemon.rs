@@ -841,7 +841,54 @@ async fn sync_org(
             );
         }
     }
+    check_ledger(pool, org_id).await?;
     Ok(())
+}
+
+/// AUD-01: opens a LEDGER_UNBALANCED incident for each bucket the served ledger has overdrawn.
+// shortcut: `free` is skipped (openings are never posted here) and `claim` too (the daemon posts no
+// claim funding debit, so every reclaim would flag). Add each once its debit side is projected.
+// shortcut: a closed incident does not reopen for the same treasury, asset and bucket.
+async fn check_ledger(pool: &PgPool, org_id: &str) -> Result<(), String> {
+    let db = |e: sqlx::Error| format!("ledger check failed: {e}");
+    let mut tx = pool.begin().await.map_err(db)?;
+    sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+        .bind(org_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    sqlx::query("SET LOCAL ROLE orbitra_runtime")
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    let overdrawn: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT treasury_id::text, asset, bucket FROM ( \
+           SELECT treasury_id, asset, debit AS bucket, amount FROM orb_ledger_entry WHERE org_id = $1::uuid \
+           UNION ALL \
+           SELECT treasury_id, asset, credit, -amount FROM orb_ledger_entry WHERE org_id = $1::uuid) legs \
+         WHERE bucket IN ('held', 'transit', 'fees', 'deposit', 'beneficiary', 'discrepancy') \
+         GROUP BY treasury_id, asset, bucket HAVING sum(amount) < 0",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    for (treasury_id, asset, bucket) in overdrawn {
+        let seed = format!("{org_id}:{treasury_id}:{asset}:{bucket}");
+        sqlx::query(
+            "INSERT INTO orb_incident (id, org_id, treasury_id, code, evidence_id, opened_at, closed) \
+             VALUES ($1::uuid, $2::uuid, $3::uuid, 'LEDGER_UNBALANCED', $4, now(), false) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(deterministic_uuid("orb_incident", &seed))
+        .bind(org_id)
+        .bind(&treasury_id)
+        .bind(sha256_hex32(&[b"ledger_unbalanced", seed.as_bytes()]))
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+    tx.commit().await.map_err(db)
 }
 
 const GOVERNANCE_TOPIC: &str = "orbitra.governance.observe.v1";
@@ -6249,6 +6296,63 @@ mod tests {
         // a different regressed tip restarts confirmation
         assert!(!confirm_rewind(org, &t));
         assert!(!confirm_rewind(org, &stellar_tip(49)));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_overdrawn_ledger_bucket_opens_one_incident() {
+        let db_url = std::env::var("ORBITRA_TEST_DATABASE_URL")
+            .expect("ORBITRA_TEST_DATABASE_URL must be set for ignored PG tests");
+        let pg = crate::pg::PgIndexerStore::connect(&db_url)
+            .await
+            .expect("connect pg");
+        pg.ensure_schema().await.expect("apply migrations");
+        let org = "00000000-0000-4000-8000-0000000000f1";
+        let treasury = "00000000-0000-4000-8000-0000000000f2";
+        let h = |c: &str| format!("0x{}", c.repeat(64));
+        for q in [
+            format!("INSERT INTO orb_organization (id, name, created_at) VALUES ('{org}', 'AUD01', now()) ON CONFLICT DO NOTHING"),
+            format!("INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) VALUES ('{treasury}', '{org}', 'T', 'C{}', '{}', false, now()) ON CONFLICT DO NOTHING", "A".repeat(55), h("1")),
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(q)).execute(pg.pool()).await.unwrap();
+        }
+        let post = |debit: &'static str, credit: &'static str, key: String| {
+            let pool = pg.pool().clone();
+            let evidence = h("2");
+            async move {
+                let mut tx = pool.begin().await.unwrap();
+                sqlx::query("SELECT set_config('orbitra.org', $1, true)")
+                    .bind(org)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                assert!(insert_ledger_entry_tx(
+                    &mut tx, org, treasury, "USDC", debit, credit, "10", &evidence, &key
+                )
+                .await
+                .is_ok());
+                tx.commit().await.unwrap();
+            }
+        };
+        let incidents = || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM orb_incident WHERE org_id = $1::uuid AND code = 'LEDGER_UNBALANCED'",
+            )
+            .bind(org)
+            .fetch_one(pg.pool())
+            .await
+            .unwrap()
+        };
+        // hold then release nets to zero; `free` running negative is normal here
+        post("held", "free", h("3")).await;
+        post("free", "held", h("4")).await;
+        check_ledger(pg.pool(), org).await.unwrap();
+        assert_eq!(incidents().await, 0);
+        // a second release with no hold behind it
+        post("free", "held", h("5")).await;
+        check_ledger(pg.pool(), org).await.unwrap();
+        check_ledger(pg.pool(), org).await.unwrap();
+        assert_eq!(incidents().await, 1);
     }
 
     #[tokio::test]
