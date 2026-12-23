@@ -57,20 +57,22 @@ Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merg
 | `AUD-14` | High | Fixed (`0430f82`) | Human intents bind the zero grant; contract test added. Intents stored with the old grant must be created again. |
 | `AUD-03` | Medium | Fixed (`0430f82`) | A refused ledger posting stops the cancel or quarantines the preparation. |
 | `AUD-04`, `AUD-05` | Medium | Fixed (`e8c492d`) | Web follows all ledger and audit pages; CSV and JSONL return all rows. |
-| `AUD-08` | Medium | Fixed (`4213d2d`) | R3 verifier checks that transaction hashes exist on testnet. It does not check amount, sender or contract. |
+| `AUD-08` | Medium | Fixed (`4213d2d`, `0b85d5c`) | R3 verifier checks transaction hashes on testnet and matches sender, contract, amount and recipient where the record states them. ORBAX Stellar amounts are not checked. |
 | `AUD-09` | Medium | Index added, records missing (`4213d2d`) | `evidence/r3/index.json` has no records, so the R3 verifier fails. |
 | `AUD-19`, `AUD-20` | Medium | Fixed (`e8c492d`) | A never-run indexer is not ready; an unprobed route is unavailable. |
 | `AUD-21` | - | Fixed (`e0f08f7`) | Status page reports only observed health. |
-| `AUD-32` | Medium | Partly fixed (`0430f82`) | Zero fallbacks remain in `crates/api/src/rails.rs`. |
+| `AUD-32` | Medium | Fixed (`0430f82`, `cd4939e`) | Unreadable values error instead of binding zero; a missing reference deposit address fails closed. |
 | `AUD-11` | Medium | Open | Rail receipt type has no finality, state or event ID. |
 | `AUD-13` | Medium | Open | `propose_plan` has its own planner without pause, window or daily checks. |
 | `AUD-17` | Medium | Open | In-flight status sets differ between two handlers. |
-| `AUD-18` | Medium | Open | A missing or stale balance observation does not block. |
-| `AUD-29`, `AUD-30` | Medium | Open | Quote minimum uses 7 decimals, the CCTP contract uses 6, and preparation overwrites the digest. A first `AUD-30` fix was reverted (`8a0b71b`). |
+| `AUD-18` | Medium | Partly fixed (`cd4939e`) | A stale or unreadable balance observation denies with `BALANCE_STALE`. A missing observation still passes, because nothing in production writes observations. |
+| `AUD-29`, `AUD-30` | Medium | Fixed (`cd4939e`) | CCTP and OFT outbound minimums are in 6-decimal message units; a preparation whose digest differs from the approved one returns 409. Policies and intents stored with 7-decimal minimums must be created again. Inbound CCTP funding units are not verified. Not run against a deployed contract. |
 | `AUD-34` | Medium | Open | One admin approves funding, with no threshold or amount binding. |
 | `AUD-42` | Medium | Open | Live proofs still bind to commit `563cc69`. |
-| `AUD-01`, `AUD-07`, `AUD-12` | Low | Open | Reconcile runs only in tests; ledger IDs are unsalted; payment dedupe is per route. |
-| `AUD-24`, `AUD-25` | Low | Open | Agent leases are in memory; a missing agent skips the check. |
+| `AUD-12` | Low | Fixed in the indexer (`9be3b4d`) | One source transaction backs one intent across routes. No database constraint, so writes outside the indexer are not guarded. |
+| `AUD-01`, `AUD-07` | Low | Open | Reconcile runs only in tests; ledger IDs are unsalted. |
+| `AUD-25` | Low | Fixed (`297e6fd`) | The planner denies a snapshot with no agent identity. |
+| `AUD-24` | Low | Open | Agent leases hold after a restart only if the caller passes the saved proposals. |
 | `AUD-27` | Low | Open | Decision snapshot omits actor, intent, route, asset and observations. |
 | `AUD-31` | Low | Open | Prepare errors are dropped outside strict live mode. |
 | All other IDs | - | No defect found in the static read | Coverage checks were shallow for `AUD-06`, `AUD-10`, `AUD-15`, `AUD-16`, `AUD-23`, `AUD-33` and `AUD-39`. |

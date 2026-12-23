@@ -31,6 +31,16 @@ export function recoveryActions(input: {
   };
 }
 
+/** A claim the vault marks recoverable is open at once; only a still-funded claim waits out the timelock. */
+export function timelockElapsed(
+  vault: { recoverable: boolean } | null,
+  chainNowMs: number | null,
+  eligibleByTime: boolean
+): boolean | null {
+  if (vault?.recoverable) return true;
+  return vault === null || chainNowMs === null ? null : eligibleByTime;
+}
+
 /** Latest block timestamp in ms. Never falls back to the browser clock. */
 export async function fetchChainTimeMs(
   fetcher: typeof fetch = fetch,

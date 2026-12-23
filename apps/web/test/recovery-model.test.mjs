@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { fetchChainTimeMs, fetchVaultClaim, ORBITRA_VAULT_ADDRESS, recoveryActions } from "../src/ui/views/recovery-model.ts";
+import { fetchChainTimeMs, fetchVaultClaim, ORBITRA_VAULT_ADDRESS, recoveryActions, timelockElapsed } from "../src/ui/views/recovery-model.ts";
 
 const open = { mayRetry: true, mayReclaim: true, retryAllowed: true, reclaimAllowed: true, busy: false, timelockElapsed: true };
 
@@ -39,4 +39,10 @@ test("unlock time comes from the vault claim; anything unexpected is unknown", a
   assert.equal(await fetchVaultClaim("nope", ben, claim(100, 1)), null);
   assert.equal(await fetchVaultClaim(digest, ben, async () => ({ ok: true, json: async () => ({ result: "0x" }) })), null);
   assert.equal(await fetchVaultClaim(digest, ben, async () => { throw new Error("offline"); }), null);
+});
+
+test("a recoverable claim has no 24h hold; a funded one does", () => {
+  assert.equal(timelockElapsed({ recoverable: true }, null, false), true);
+  assert.equal(timelockElapsed({ recoverable: false }, 1, false), false);
+  assert.equal(timelockElapsed(null, 1, false), null);
 });
