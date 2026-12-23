@@ -3258,9 +3258,9 @@ async fn project_create_delegation(
     require_matching_prep_treasury(prep, &payload.treasury_id)?;
 
     sqlx::query(
-        "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked) \
-         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, ($7::text)::numeric(38,0), ($8::text)::timestamptz, $9) \
-         ON CONFLICT (id) DO NOTHING",
+        "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked, grant_id) \
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, ($7::text)::numeric(38,0), ($8::text)::timestamptz, $9, $10) \
+         ON CONFLICT (id) DO UPDATE SET grant_id = COALESCE(orb_delegation.grant_id, EXCLUDED.grant_id)",
     )
     .bind(&d.id)
     .bind(&prep.org_id)
@@ -3271,6 +3271,7 @@ async fn project_create_delegation(
     .bind(&d.cap)
     .bind(&d.expires_at)
     .bind(d.revoked)
+    .bind(&payload.grant_id)
     .execute(&mut **tx)
     .await
     .map_err(|e| ProjectionError::db("insert orb_delegation", e))?;
