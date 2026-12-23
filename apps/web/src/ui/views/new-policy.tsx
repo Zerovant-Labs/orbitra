@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FIXTURE_IDS, useTreasury, type Action, type RouteId } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Button, StatusNotice, ButtonLink, Card, CardHead, Field, Kv, Mono, Num, Pill } from "../primitives";
+import { UNCONFIRMED_ASSET_TEXT, useAssetIds, useLocalDefault, type AssetKey } from "./environment-values";
 
 const STELLAR_G_ADDRESS_RE = /^G[A-Z2-7]{55}$/;
 const STELLAR_ACCOUNT_OR_CONTRACT_RE = /^[GC][A-Z2-7]{55}$/;
@@ -16,7 +17,7 @@ const DEFAULT_START_OFFSET_MS = 60 * 1000;
 const DEFAULT_EXPIRY_OFFSET_MS = 14 * 24 * 60 * 60 * 1000;
 
 type CanonicalAssetOption = {
-  id: string;
+  key: AssetKey;
   label: string;
   shortLabel: string;
   decimals: number;
@@ -26,7 +27,7 @@ type CanonicalAssetOption = {
 
 const CANONICAL_ASSETS: CanonicalAssetOption[] = [
   {
-    id: FIXTURE_IDS.usdcStellarAsset,
+    key: "usdcStellar",
     label: "Stellar USDC (7 decimals)",
     shortLabel: "Stellar USDC",
     decimals: 7,
@@ -34,7 +35,7 @@ const CANONICAL_ASSETS: CanonicalAssetOption[] = [
     destinationKind: "evm",
   },
   {
-    id: FIXTURE_IDS.orblzAsset,
+    key: "orblz",
     label: "ORBLZ (7 decimals)",
     shortLabel: "ORBLZ",
     decimals: 7,
@@ -42,7 +43,7 @@ const CANONICAL_ASSETS: CanonicalAssetOption[] = [
     destinationKind: "evm",
   },
   {
-    id: FIXTURE_IDS.orbaxAsset,
+    key: "orbax",
     label: "ORBAX (6 decimals)",
     shortLabel: "ORBAX",
     decimals: 6,
@@ -50,7 +51,7 @@ const CANONICAL_ASSETS: CanonicalAssetOption[] = [
     destinationKind: "evm",
   },
   {
-    id: FIXTURE_IDS.usdcSepoliaAsset,
+    key: "usdcSepolia",
     label: "Sepolia USDC (6 decimals)",
     shortLabel: "Sepolia USDC",
     decimals: 6,
@@ -62,31 +63,31 @@ const CANONICAL_ASSETS: CanonicalAssetOption[] = [
 const CANONICAL_ROUTES: {
   id: RouteId;
   label: string;
-  expectedAssetId: string;
+  assetKey: AssetKey;
   destinationKind: "evm" | "stellar";
 }[] = [
   {
     id: "cctp-stellar-sepolia-usdc-v1",
     label: "cctp-stellar-sepolia-usdc-v1 (Stellar -> Sepolia USDC)",
-    expectedAssetId: FIXTURE_IDS.usdcStellarAsset,
+    assetKey: "usdcStellar",
     destinationKind: "evm",
   },
   {
     id: "oft-stellar-sepolia-orblz-v1",
     label: "oft-stellar-sepolia-orblz-v1 (Stellar -> Sepolia ORBLZ)",
-    expectedAssetId: FIXTURE_IDS.orblzAsset,
+    assetKey: "orblz",
     destinationKind: "evm",
   },
   {
     id: "its-stellar-sepolia-orbax-v1",
     label: "its-stellar-sepolia-orbax-v1 (Stellar -> Sepolia ORBAX)",
-    expectedAssetId: FIXTURE_IDS.orbaxAsset,
+    assetKey: "orbax",
     destinationKind: "evm",
   },
   {
     id: "cctp-sepolia-stellar-usdc-v1",
     label: "cctp-sepolia-stellar-usdc-v1 (Sepolia -> Stellar USDC)",
-    expectedAssetId: FIXTURE_IDS.usdcSepoliaAsset,
+    assetKey: "usdcSepolia",
     destinationKind: "stellar",
   },
 ];
@@ -194,13 +195,11 @@ export function NewPolicyView() {
 
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [asset, setAsset] = useState<string>(
-    state.mode === "LOCAL" ? FIXTURE_IDS.usdcStellarAsset : "",
-  );
+  const assetIds = useAssetIds();
+  const [assetKey, setAssetKey] = useState<AssetKey | "">(state.mode === "LOCAL" ? "usdcStellar" : "");
+  const asset = assetKey ? assetIds[assetKey] : "";
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
-  const [beneficiary, setBeneficiary] = useState<string>(
-    state.mode === "LOCAL" ? FIXTURE_IDS.sepoliaBeneficiary : "",
-  );
+  const [beneficiary, setBeneficiary] = useLocalDefault(state.mode, FIXTURE_IDS.sepoliaBeneficiary);
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [perIntent, setPerIntent] = useState("30000000");
   const [daily, setDaily] = useState("40000000");
@@ -209,9 +208,7 @@ export function NewPolicyView() {
   const [nativeCap, setNativeCap] = useState("5000000");
   const [minimum, setMinimum] = useState("990000");
   const [threshold, setThreshold] = useState("1");
-  const [approversText, setApproversText] = useState<string>(
-    state.mode === "LOCAL" ? FIXTURE_IDS.stellarAdmin : "",
-  );
+  const [approversText, setApproversText] = useLocalDefault(state.mode, FIXTURE_IDS.stellarAdmin);
 
   const [dryRunGross, setDryRunGross] = useState("10000000");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -228,7 +225,7 @@ export function NewPolicyView() {
   const nextVersion =
     Math.max(0, ...state.policies.filter((p) => p.treasuryId === state.activeTreasuryId).map((p) => p.version)) + 1;
 
-  const selectedAssetMeta = CANONICAL_ASSETS.find((item) => item.id === asset) ?? null;
+  const selectedAssetMeta = asset ? (CANONICAL_ASSETS.find((item) => item.key === assetKey) ?? null) : null;
   const selectedRouteMeta = CANONICAL_ROUTES.find((item) => item.id === route) ?? CANONICAL_ROUTES[0];
   const activeDecimals = selectedAssetMeta?.decimals ?? 7;
   const assetLabel = selectedAssetMeta ? selectedAssetMeta.label : "Unselected asset";
@@ -240,7 +237,7 @@ export function NewPolicyView() {
   const validationErrors = useMemo(() => {
     const errors: string[] = [];
     if (!asset.trim()) errors.push("Select a policy asset.");
-    if (selectedAssetMeta && selectedRouteMeta && selectedRouteMeta.expectedAssetId !== selectedAssetMeta.id) {
+    if (selectedAssetMeta && selectedRouteMeta && selectedRouteMeta.assetKey !== selectedAssetMeta.key) {
       errors.push(
         `Route ${selectedRouteMeta.id} does not match ${selectedAssetMeta.shortLabel}. Select ${selectedAssetMeta.defaultRoute} or switch the asset.`,
       );
@@ -331,8 +328,8 @@ export function NewPolicyView() {
   }, [dryRunGross, validationErrors.length, perIntent, daily, exposure, feeCap, minimum]);
 
   function handleAssetChange(nextAsset: string) {
-    setAsset(nextAsset);
-    const match = CANONICAL_ASSETS.find((item) => item.id === nextAsset);
+    const match = CANONICAL_ASSETS.find((item) => item.key === nextAsset);
+    setAssetKey(match?.key ?? "");
     if (match) {
       setRoute(match.defaultRoute);
       if (state.mode === "LOCAL") {
@@ -435,13 +432,14 @@ export function NewPolicyView() {
             <CardHead title={<span id="np-asset-h">Asset and permitted destination</span>} />
             <div className="form-grid">
               <Field label="Policy asset" htmlFor="np-asset">
-                <select id="np-asset" value={asset} onChange={(e) => handleAssetChange(e.target.value)}>
+                <select id="np-asset" value={asset ? assetKey : ""} onChange={(e) => handleAssetChange(e.target.value)}>
                   {asset === "" ? <option value="">Select a canonical asset</option> : null}
-                  {CANONICAL_ASSETS.map((item) => (
-                    <option key={item.id} value={item.id}>{item.label}</option>
+                  {CANONICAL_ASSETS.filter((item) => assetIds[item.key]).map((item) => (
+                    <option key={item.key} value={item.key}>{item.label}</option>
                   ))}
                 </select>
               </Field>
+              {!asset ? <p className="small" role="status">{UNCONFIRMED_ASSET_TEXT}</p> : null}
               <Field label="Permitted route" htmlFor="np-route">
                 <select id="np-route" value={route} onChange={(e) => setRoute(e.target.value as RouteId)}>
                   {CANONICAL_ROUTES.map((item) => (
