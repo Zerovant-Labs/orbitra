@@ -143,14 +143,8 @@ export default function HomePage() {
             <div className="eyebrow">Settlement lifecycle</div>
             <h2>From intent to verified outcome.</h2>
             <p>Each step leaves a receipt, and arriving is never counted as finished.</p>
-            <span className="flow-scroll-hint" aria-hidden="true">
-              <i />
-              Scroll to step through
-            </span>
           </div>
-          <div id="home-flow">
-            <FlowSteps />
-          </div>
+          <FlowSteps />
         </div>
       </section>
 
