@@ -776,7 +776,7 @@ describe("A81 settlement lab and replay (REL-01..03)", async () => {
   test("REL-01 role switch, named cases, reset, no signing", () => {
     let s = E.labReset();
     for (const id of E.LAB_CASE_IDS) s = E.labRun(s, id);
-    assert.equal(s.runs.length, 8);
+    assert.equal(s.runs.length, 14);
     assert.ok(s.runs.every((r: { signingCalls: number; label: string }) => r.signingCalls === 0 && r.label === "SIMULATED"));
     s = E.labRun(E.labSwitchRole(E.labReset(), "AGENT"), "happy");
     assert.equal(s.runs[0].reasonCode, "ROLE_FORBIDDEN");
@@ -801,6 +801,14 @@ describe("A81 settlement lab and replay (REL-01..03)", async () => {
     assert.equal(run("provider-outage").reasonCode, "PROVIDER_UNAVAILABLE");
     assert.equal(run("failed-action").outcome, "RECOVERABLE");
     assert.equal(run("capacity-failure").reasonCode, "ACTION_CAPACITY_EXCEEDED");
+    for (const [id, outcome, reason] of [
+      ["altered-recipient", "REJECTED", "RECIPIENT_NOT_ALLOWED"],
+      ["duplicate-dispatch", "REJECTED", "REPLAY"],
+      ["revoked-agent", "REJECTED", "GRANT_REVOKED"],
+      ["stale-oracle", "UNKNOWN", "PRICE_UNKNOWN"],
+      ["role-denial", "REJECTED", "ROLE_FORBIDDEN"],
+      ["partial-legs", "RECOVERABLE", "LEG_REJECTED"],
+    ]) assert.deepEqual([run(id).outcome, run(id).reasonCode], [outcome, reason]);
     assert.ok(E.LAB_CASE_IDS.every((id: string) => run(id).matchesExpected));
   });
 
