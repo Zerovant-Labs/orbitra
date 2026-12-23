@@ -108,7 +108,7 @@ export function PoliciesView() {
   const createGuard = guard("createPolicy", { expectedNetwork: "stellar:testnet" });
   const simGuard = guard("simulate", { isWrite: false });
   const activateGuard = guard("activate", { expectedNetwork: "stellar:testnet" });
-  const revokeGuard = guard("revokePolicy", { expectedNetwork: "stellar:testnet", bypassPause: true });
+  const revokeGuard = guard("revokePolicy", { expectedNetwork: "stellar:testnet" });
 
   const lifecycleGuardNotice = !activateGuard.allowed
     ? activateGuard
