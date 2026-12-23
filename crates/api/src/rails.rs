@@ -1408,6 +1408,16 @@ mod rail_slot_tests {
         assert_eq!(map.0[1].val, ScVal::Void);
         assert_eq!(map.0[2].val, ScVal::Void);
     }
+
+    #[test]
+    fn rails_read_from_chain_keep_cctp_oft_its_order() {
+        let rail = |n: u8| stellar_strkey::Contract([n; 32]).to_string().to_string();
+        let rails = [rail(1), rail(2), rail(3)];
+        let slots = rail_slots_val(&rails).unwrap();
+        assert_eq!(rails_from_slots(&slots).unwrap(), rails);
+        let cctp_only = rails_from_slots(&rail_slots_val(&rails[..1]).unwrap()).unwrap();
+        assert_eq!(cctp_only, [rail(1), String::new(), String::new()]);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1627,6 +1637,66 @@ pub async fn try_prepare_soroban_xdr(
         sim_error,
     )
     .await
+}
+
+/// Inverse of `rail_slots_val`: the treasury's rails as `cctp,oft,its`, an unset slot empty.
+fn rails_from_slots(slots: &ScVal) -> Option<Vec<String>> {
+    let ScVal::Map(Some(map)) = slots else {
+        return None;
+    };
+    ["cctp", "oft", "its"]
+        .into_iter()
+        .map(|name| {
+            let entry = map.0.iter().find(
+                |e| matches!(&e.key, ScVal::Symbol(k) if k.0.as_slice() == name.as_bytes()),
+            )?;
+            Some(match &entry.val {
+                ScVal::Address(ScAddress::Contract(id)) => {
+                    orbitra_rail_cctp::message::encode_stellar_strkey(
+                        StellarAddressKind::Contract,
+                        &id.0 .0,
+                    )
+                }
+                _ => String::new(),
+            })
+        })
+        .collect()
+}
+
+/// The rails the treasury itself resolves on dispatch, read from its `rails` view.
+async fn treasury_rails(
+    soroban_rpc_url: &str,
+    signer: &str,
+    treasury: &str,
+) -> Option<Vec<String>> {
+    let signer_pk = decode_stellar_strkey(signer, Some(StellarAddressKind::Account)).ok()?;
+    let contract_id = decode_stellar_strkey(treasury, Some(StellarAddressKind::Contract)).ok()?;
+    // A simulation does not check the sequence number.
+    let tx = build_soroban_invoke_tx_xdr(&signer_pk, 100, 1, &contract_id, "rails", &[], &[], None);
+    let resp: serde_json::Value = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .ok()?
+        .post(soroban_rpc_url.trim())
+        .json(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "simulateTransaction",
+            "params": { "transaction": base64_encode(&tx) }
+        }))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let xdr = resp
+        .get("result")?
+        .get("results")?
+        .get(0)?
+        .get("xdr")?
+        .as_str()?;
+    rails_from_slots(&ScVal::from_xdr_base64(xdr, Limits::len(128 * 1024)).ok()?)
 }
 
 /// Reads the real ERC-20 allowance(owner, spender) on Sepolia USDC via eth_call.
@@ -2142,12 +2212,20 @@ pub async fn prepare_dispatch_payload(
     if strict_live && quote.route != RouteId::CctpSepoliaStellarUsdcV1 {
         if let Some((mut prepared, _)) = prepared_opt {
             let mut sim_error = String::new();
+            // The operator fee must name this treasury's own OFT/ITS rail, not the default one.
+            let rails = if quote.route == RouteId::CctpStellarSepoliaUsdcV1 {
+                Vec::new()
+            } else {
+                treasury_rails(&cfg.rails.soroban_rpc_url, signer, &t_row.treasury.contract)
+                    .await
+                    .unwrap_or_default()
+            };
             if let Some(xdr_b64) = try_prepare_soroban_xdr(
                 &cfg.rails.soroban_rpc_url,
                 signer,
                 &t_row.treasury.contract,
                 &normalized_bound,
-                &cfg.rails.r3_default_rails,
+                &rails,
                 &cfg.rails.lz_stellar_endpoint,
                 &mut sim_error,
             )
