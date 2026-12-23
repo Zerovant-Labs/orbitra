@@ -249,7 +249,7 @@ impl ApiError {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             ErrorCode::PolicyDenied,
-            &format!("The treasury contract holds too little USDC. Send testnet USDC to {treasury}, then request a new quote."),
+            &format!("The treasury contract holds too little USDC. Fund {treasury} under Treasuries, then request a new quote."),
             "Fund the treasury contract.",
             false,
             trace_id.into(),
@@ -261,7 +261,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             ErrorCode::DependencyUnavailable,
-            &format!("This treasury has no working CCTP rail. An administrator must run scripts/testnet/wire-cctp-rail.sh {treasury}."),
+            &format!("This treasury has no working CCTP rail. An administrator must set it up under Treasuries, or run scripts/testnet/wire-cctp-rail.sh {treasury}."),
             "Deploy the treasury's CCTP rail, then request a new quote.",
             false,
             trace_id.into(),
