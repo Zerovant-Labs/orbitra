@@ -1276,7 +1276,8 @@ async fn observe_balances(
         let mut tx = begin_runtime_tx(pool, org_id).await?;
         sqlx::query(
             "INSERT INTO orb_balance_observation (id, org_id, treasury_id, account_id, asset, height, block_hash, observed, observed_at) \
-             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4, ($5::text)::numeric(38,0), $6, ($7::text)::numeric(38,0), now())",
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4, ($5::text)::numeric(38,0), $6, ($7::text)::numeric(38,0), now()) \
+             ON CONFLICT (org_id, account_id, asset, height, block_hash) DO NOTHING",
         )
         .bind(org_id)
         .bind(&treasury_id)

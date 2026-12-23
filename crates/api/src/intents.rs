@@ -295,7 +295,10 @@ fn build_quote_for_request(
         return Err(unsupported_route(trace_id));
     }
     if spec.require_stellar_beneficiary {
-        if !is_valid_stellar_strkey(&req.beneficiary, 'G') {
+        // Inbound mints into the treasury contract, so a C address must be accepted too.
+        if !is_valid_stellar_strkey(&req.beneficiary, 'G')
+            && !is_valid_stellar_strkey(&req.beneficiary, 'C')
+        {
             return Err(unsupported_route(trace_id));
         }
     } else if parse_evm_bytes(&req.beneficiary).is_none_or(|b| b == [0u8; 20]) {
@@ -776,7 +779,10 @@ pub async fn create_intent(
                 row_no,
                 intent: intent.clone(),
                 bound,
-                assisted_funding: false,
+                // LOCAL fixtures keep reserving; the real treasury contract refuses inbound intents there.
+                assisted_funding: auth.mode == orbitra_rail_common::Mode::Testnet
+                    && quote_row.quote.route
+                        == orbitra_rail_common::RouteId::CctpSepoliaStellarUsdcV1,
                 transitions: Vec::new(),
                 approvals: BTreeMap::new(),
                 reservation: None,
@@ -1077,15 +1083,33 @@ pub async fn approve_intent(
             ctx.session.user.wallet.clone(),
             agg.bound.clone(),
             deadline_secs,
+            agg.assisted_funding,
         ))
     } else {
         None
     };
     let testnet_unsigned_xdr =
-        if let Some((contract, signer, bound, until_secs)) = testnet_approve_snap {
+        if let Some((contract, signer, bound, until_secs, assisted)) = testnet_approve_snap {
             let admin_sc = crate::rails::encode_sc_address(&signer)
                 .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-            let xdr = if body.approve {
+            let xdr = if body.approve && assisted {
+                // The treasury's outbound checks refuse an inbound intent; it takes a
+                // single-use funding approval over the intent digest instead.
+                let digest32 =
+                    parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
+                crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &signer,
+                    &contract,
+                    "approve_funding",
+                    &[
+                        admin_sc,
+                        crate::rails::encode_sc_bytes(&digest32),
+                        crate::rails::encode_sc_u64(until_secs),
+                    ],
+                )
+                .await
+            } else if body.approve {
                 let intent_sc = crate::rails::encode_bound_intent_scval(&bound)
                     .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
                 let until_sc = crate::rails::encode_sc_u64(until_secs);

@@ -206,7 +206,10 @@ export function NewPolicyView() {
   const [daily, setDaily] = useState("40000000");
   const [exposure, setExposure] = useState("60000000");
   const [feeCap, setFeeCap] = useState("100000");
-  const [nativeCap, setNativeCap] = useState("5000000");
+  // Gas is paid on the source chain: XLM stroops outbound, ETH wei for Sepolia → Stellar.
+  const [nativeCapInput, setNativeCap] = useState<string | null>(null);
+  const inbound = route === "cctp-sepolia-stellar-usdc-v1";
+  const nativeCap = nativeCapInput ?? (inbound ? "100000000000000" : "5000000");
   const [minimumInput, setMinimum] = useState<string | null>(null);
   const minimum = minimumInput ?? defaultMinimum([route]);
   const [threshold, setThreshold] = useState("1");
@@ -485,7 +488,7 @@ export function NewPolicyView() {
                 <input id="np-fee-cap" inputMode="numeric" value={feeCap} onChange={(e) => setFeeCap(e.target.value)} />
                 <p className="small" style={{ marginTop: 4 }}>= {formatAtomicUnits(feeCap, activeDecimals)} {selectedAssetMeta?.shortLabel ?? "units"}</p>
               </Field>
-              <Field label="Native gas cap (XLM stroops)" htmlFor="np-native-cap">
+              <Field label={inbound ? "Native gas cap (ETH wei)" : "Native gas cap (XLM stroops)"} htmlFor="np-native-cap">
                 <input id="np-native-cap" inputMode="numeric" value={nativeCap} onChange={(e) => setNativeCap(e.target.value)} />
               </Field>
               <Field label="Minimum destination receipt (atomic units)" htmlFor="np-minimum">
