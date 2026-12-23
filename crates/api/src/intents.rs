@@ -658,7 +658,7 @@ pub async fn create_intent(
             }
             matching.grant_id
         } else {
-            derive_scoped_hash(b"ORBITRA/HUMAN_GRANT/1", &[&ctx.session.user.id])
+            format!("0x{}", "0".repeat(64))
         };
 
         if s.intents
@@ -686,7 +686,8 @@ pub async fn create_intent(
 
         let epoch = parse_hex32(&t_row.treasury.epoch)
             .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-        let org_uuid = parse_uuid_bytes(&ctx.session.user.org_id).unwrap_or([0u8; 16]);
+        let org_uuid = parse_uuid_bytes(&ctx.session.user.org_id)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
         let network_hash = if quote_row.account_network == NetworkId::StellarTestnet {
             crate::rails::stellar_testnet_passphrase_hash()
         } else {
@@ -694,13 +695,16 @@ pub async fn create_intent(
                 b"ORBITRA/NET/1",
                 &[network_str(&quote_row.account_network)],
             ))
-            .unwrap_or([0u8; 32])
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
         };
-        let policy_hash = parse_hex32(&pol_row.policy.digest).unwrap_or([0u8; 32]);
-        let grant_id = parse_hex32(&grant_id_str).unwrap_or([0u8; 32]);
+        let policy_hash = parse_hex32(&pol_row.policy.digest)
+            .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        let grant_id =
+            parse_hex32(&grant_id_str).ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
         let beneficiary_bytes = bound_beneficiary(&quote_row.quote.beneficiary);
         let handler = if quote_row.quote.action == Action::ReferenceDeposit {
-            parse_evm_bytes(&backend.config.reference_deposit_evm).unwrap_or([0u8; 20])
+            parse_evm_bytes(&backend.config.reference_deposit_evm)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
         } else {
             [0u8; 20]
         };
@@ -725,7 +729,8 @@ pub async fn create_intent(
             fee_cap: i128::try_from(q_fee).map_err(|_| ApiError::invalid_amount(trace_id))?,
             native_cap: i128::try_from(q_native_cap)
                 .map_err(|_| ApiError::invalid_amount(trace_id))?,
-            quote_hash: parse_hex32(&quote_row.quote_hash).unwrap_or([0u8; 32]),
+            quote_hash: parse_hex32(&quote_row.quote_hash)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?,
             nonce: parse_hex32(&body.nonce).ok_or_else(|| ApiError::invalid_request(trace_id))?,
             deadline: deadline_secs,
         };
@@ -1323,7 +1328,8 @@ pub async fn prepare_intent(
                     .map_err(|f| f.into_api(trace_id))?,
                 _ => return Err(ApiError::policy_denied(trace_id)),
             }
-            let quote_hash = parse_hex32(&q_row.quote_hash).unwrap_or([0u8; 32]);
+            let quote_hash = parse_hex32(&q_row.quote_hash)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
             (agg, q_row.quote, quote_hash, t_row, signer)
         };
         let built = crate::rails::prepare_dispatch_payload(
@@ -2016,6 +2022,21 @@ pub async fn cancel_intent(
         }
 
         let ev_id = derive_scoped_hash(b"ORBITRA/CANCEL/1", &[intent_id, &body.reason, &now_str]);
+        if had_hold {
+            post_ledger(
+                &mut s,
+                &ctx.session.user.org_id,
+                &treasury_id,
+                &source_asset,
+                Bucket::Free,
+                Bucket::Held,
+                gross,
+                &ev_id,
+                &format!("cancel_release:{intent_id}"),
+                &now_str,
+            )
+            .map_err(|_| state_conflict(trace_id))?;
+        }
         if let Some(agg) = s.intents.get_mut(intent_id) {
             if let Some(ref mut r) = agg.reservation {
                 if r.state == ReservationState::Held {
@@ -2034,18 +2055,6 @@ pub async fn cancel_intent(
                 "HUMAN",
                 "orbitra.reservation.released.v1",
                 &ev_id,
-                &now_str,
-            );
-            let _ = post_ledger(
-                &mut s,
-                &ctx.session.user.org_id,
-                &treasury_id,
-                &source_asset,
-                Bucket::Free,
-                Bucket::Held,
-                gross,
-                &ev_id,
-                &format!("cancel_release:{intent_id}"),
                 &now_str,
             );
         }
@@ -2272,7 +2281,8 @@ pub async fn retry_intent(
         }
         let unsigned_b64 = if dst_net == NetworkId::Eip15511155111 {
             let selector = orbitra_rail_cctp::prepare::keccak256(b"execute(bytes32,uint32)");
-            let digest_bytes = parse_hex32(&body.digest).unwrap_or([0u8; 32]);
+            let digest_bytes =
+                parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
             let mut calldata = Vec::with_capacity(68);
             calldata.extend_from_slice(&selector[..4]);
             calldata.extend_from_slice(&digest_bytes);
@@ -2454,7 +2464,8 @@ pub async fn reclaim_intent(
         }
         let unsigned_b64 = if dst_net == NetworkId::Eip15511155111 {
             let selector = orbitra_rail_cctp::prepare::keccak256(b"reclaim(bytes32)");
-            let digest_bytes = parse_hex32(&body.digest).unwrap_or([0u8; 32]);
+            let digest_bytes =
+                parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
             let mut calldata = Vec::with_capacity(36);
             calldata.extend_from_slice(&selector[..4]);
             calldata.extend_from_slice(&digest_bytes);
@@ -3987,6 +3998,13 @@ mod tests {
             let agg = s.intents.get_mut(&int_id).unwrap();
             agg.bound.proposer = agent_g.clone();
             let quote_id = agg.intent.quote_id.clone();
+            // Zero grant: the proposer must be an admin or operator, as on chain.
+            s.treasuries
+                .get_mut(&tr_id)
+                .unwrap()
+                .admins
+                .push(agent_g.clone());
+            let agg = s.intents.get_mut(&int_id).unwrap();
             agg.approvals.insert(
                 user_id.clone(),
                 orbitra_rail_common::Approval {
@@ -4045,11 +4063,7 @@ mod tests {
             agg.bound.route = crate::treasury::route_code(&q.quote.route);
             agg.bound.action = crate::treasury::action_code(&q.quote.action);
             agg.bound.beneficiary = crate::treasury::parse_evm_bytes(&q.quote.beneficiary).unwrap();
-            agg.bound.grant_id = parse_hex32(&derive_scoped_hash(
-                b"ORBITRA/HUMAN_GRANT/1",
-                &[&agg.intent.proposer_id],
-            ))
-            .unwrap();
+            agg.bound.grant_id = [0; 32];
         }
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log = seen.clone();

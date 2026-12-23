@@ -608,6 +608,26 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
     assert_eq!(q_out_r.status, StatusCode::OK);
     let q_out = parse_json_d!(q_out_r, Quote);
 
+    // AUD-32: an unreadable bound term refuses the intent instead of binding zero.
+    let set_quote_hash = |hash: String| {
+        let mut s = backend.store.write().unwrap();
+        std::mem::replace(&mut s.quotes.get_mut(&q_out.id).unwrap().quote_hash, hash)
+    };
+    let good_hash = set_quote_hash("unreadable".to_owned());
+    let bad_r = authed_post_d!(
+        addr,
+        &op_a,
+        &format!("/api/v1/treasuries/{treasury_id}/intents"),
+        "00000000-0000-4000-8000-400000000070",
+        NewIntent {
+            quote_id: q_out.id.clone(),
+            policy_id: policy.id.clone(),
+            nonce: NONCE_OUTBOUND.to_owned(),
+        }
+    );
+    assert_eq!(bad_r.status, StatusCode::SERVICE_UNAVAILABLE);
+    set_quote_hash(good_hash);
+
     let intent_r = authed_post_d!(
         addr,
         &op_a,
@@ -671,6 +691,39 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
         }
     );
     assert_eq!(res_sub.status, StatusCode::ACCEPTED);
+    // AUD-03: a refused ledger posting quarantines the preparation and reserves nothing.
+    {
+        let (ev_id, leg) = {
+            let s = backend.store.read().unwrap();
+            (
+                s.preparations[&res_prep.id].tx_hash.clone().unwrap(),
+                format!("reserve_hold:{}", intent.id),
+            )
+        };
+        let mut other = backend.clone();
+        other.store = std::sync::Arc::new(std::sync::RwLock::new(
+            backend.store.read().unwrap().clone(),
+        ));
+        crate::treasury::post_ledger(
+            &mut other.store.write().unwrap(),
+            ORG_A,
+            &treasury_id,
+            STELLAR_USDC_ASSET_ID,
+            orbitra_rail_common::Bucket::Held,
+            orbitra_rail_common::Bucket::Free,
+            1,
+            &ev_id,
+            &leg,
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
+        other
+            .observe_preparation_finalized(&auth, &res_prep.id, auth.now_secs())
+            .expect_err("conflicting posting must refuse the projection");
+        let s = other.store.read().unwrap();
+        assert_eq!(s.preparations[&res_prep.id].projection_state, "QUARANTINED");
+        assert!(s.intents[&intent.id].reservation.is_none());
+    }
     backend
         .observe_preparation_finalized(&auth, &res_prep.id, auth.now_secs())
         .expect("finalize reserve");

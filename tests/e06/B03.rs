@@ -69,11 +69,7 @@ pub(super) async fn intent_by(
             version: 1,
             policy_hash: [0x44; 32],
             proposer: BENEF.into(),
-            grant_id: crate::treasury::parse_hex32(&crate::treasury::derive_scoped_hash(
-                b"ORBITRA/HUMAN_GRANT/1",
-                &[proposer],
-            ))
-            .unwrap(),
+            grant_id: [0; 32],
             route: crate::treasury::route_code(&quote.route),
             chain_id: 11_155_111,
             source_asset: SEPOLIA.into(),
