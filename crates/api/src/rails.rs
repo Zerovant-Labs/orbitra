@@ -1128,10 +1128,12 @@ pub async fn try_prepare_soroban_invoke_with_auth(
         args,
         auth,
         None,
+        &mut String::new(),
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn prepare_invoke(
     soroban_rpc_url: &str,
     signer: &str,
@@ -1140,6 +1142,7 @@ async fn prepare_invoke(
     args: &[Vec<u8>],
     auth: &[Vec<u8>],
     fee: Option<OperatorFee>,
+    sim_error: &mut String,
 ) -> Option<String> {
     let url = soroban_rpc_url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -1224,6 +1227,7 @@ async fn prepare_invoke(
     if let Some(err) = res.get("error").filter(|v| !v.is_null()) {
         let text: String = err.to_string().chars().take(600).collect();
         eprintln!("simulate {fn_name} on {treasury_contract} failed: {text}");
+        *sim_error = text;
         return None;
     }
     let tx_data_raw = base64_decode(res.get("transactionData")?.as_str()?)?;
@@ -1560,6 +1564,7 @@ pub async fn try_prepare_soroban_xdr(
     bound: &orbitra_rail_common::BoundIntent,
     rails: &[String],
     oft_endpoint: &str,
+    sim_error: &mut String,
 ) -> Option<String> {
     let operator_scval = encode_sc_address(signer)?;
     let intent_scval = encode_bound_intent_scval(bound)?;
@@ -1571,6 +1576,7 @@ pub async fn try_prepare_soroban_xdr(
         &[operator_scval, intent_scval],
         &[],
         dispatch_operator_fee(signer, treasury_contract, bound, rails, oft_endpoint),
+        sim_error,
     )
     .await
 }
@@ -1723,6 +1729,25 @@ pub fn recorded_burns(
                 .flatten(),
         })
         .collect()
+}
+
+/// Names what a web-created treasury still lacks: USDC, or a CCTP rail bound to it. An unread
+/// balance or any other simulation failure stays a plain dependency error.
+fn cctp_dispatch_error(
+    treasury: &str,
+    balance: Option<u64>,
+    gross: i128,
+    sim_error: &str,
+    trace_id: &str,
+) -> ApiError {
+    if balance.is_some_and(|b| i128::from(b) < gross) {
+        return ApiError::treasury_unfunded(treasury, trace_id);
+    }
+    // #14 is the treasury policy's `Provider` error: its rail refused the call.
+    if balance.is_some() && sim_error.contains("Error(Contract, #14)") {
+        return ApiError::cctp_rail_missing(treasury, trace_id);
+    }
+    ApiError::dependency_unavailable(trace_id)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2068,6 +2093,7 @@ pub async fn prepare_dispatch_payload(
 
     if strict_live && quote.route != RouteId::CctpSepoliaStellarUsdcV1 {
         if let Some((mut prepared, _)) = prepared_opt {
+            let mut sim_error = String::new();
             if let Some(xdr_b64) = try_prepare_soroban_xdr(
                 &cfg.rails.soroban_rpc_url,
                 signer,
@@ -2075,6 +2101,7 @@ pub async fn prepare_dispatch_payload(
                 &normalized_bound,
                 &cfg.rails.r3_default_rails,
                 &cfg.rails.lz_stellar_endpoint,
+                &mut sim_error,
             )
             .await
             {
@@ -2084,6 +2111,20 @@ pub async fn prepare_dispatch_payload(
             let unsigned = prepared.unsigned.clone();
             // Never hand out a non-signable placeholder payload in TESTNET (AUD fail-closed).
             let _ = unsigned;
+            if quote.route == RouteId::CctpStellarSepoliaUsdcV1 {
+                let treasury = &t_row.treasury.contract;
+                let balance = match build_cctp_client(cfg) {
+                    Ok(client) => client.read_pre_burn(treasury).await.ok().map(|(b, _)| b),
+                    Err(_) => None,
+                };
+                return Err(cctp_dispatch_error(
+                    treasury,
+                    balance,
+                    normalized_bound.gross,
+                    &sim_error,
+                    trace_id,
+                ));
+            }
             return Err(ApiError::dependency_unavailable(trace_id));
         }
     }
@@ -2311,9 +2352,11 @@ mod tests {
         assert_eq!(prepared.digest, agg.intent.digest);
 
         // TESTNET strict-live without a reachable Soroban RPC must fail closed (no non-signable payload).
+        let mut dead_cfg = cfg.clone();
+        dead_cfg.rails.soroban_rpc_url = "http://127.0.0.1:1".to_owned();
         let strict_err = rt
             .block_on(prepare_dispatch_payload(
-                &cfg,
+                &dead_cfg,
                 &agg,
                 &quote,
                 [0x44; 32],
@@ -2567,6 +2610,21 @@ mod tests {
     }
 
     #[test]
+    fn cctp_dispatch_error_names_the_missing_funds_or_rail() {
+        let provider = "HostError: Error(Contract, #14)";
+        let text = |balance, sim: &str| {
+            format!(
+                "{:?}",
+                cctp_dispatch_error("CTREASURY", balance, 10, sim, "t")
+            )
+        };
+        assert!(text(Some(9), provider).contains("holds too little USDC"));
+        assert!(text(Some(10), provider).contains("wire-cctp-rail.sh CTREASURY"));
+        assert!(text(Some(10), "Error(Contract, #4)").contains("required service"));
+        assert!(text(None, provider).contains("required service"));
+    }
+
+    #[test]
     fn try_prepare_soroban_xdr_assembles_envelope_from_mock_rpc() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock soroban rpc");
         let port = listener.local_addr().unwrap().port();
@@ -2632,6 +2690,7 @@ mod tests {
                 &bound,
                 &[],
                 DEFAULT_LZ_ENDPOINT_STELLAR,
+                &mut String::new(),
             ))
             .expect("assembled XDR");
         let raw = base64_decode(&xdr_b64).expect("base64");

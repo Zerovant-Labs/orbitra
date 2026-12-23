@@ -60,6 +60,16 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
 
 A live CCTP run in both directions, with contracts deployed by these scripts and the CLI, is recorded in `evidence/e01/testnet/cctp-live.md`. `config/testnet.manifest.json` still names the earlier contracts.
 
+## CCTP rail for a web-created treasury
+
+A rail contract serves only the treasury named at its deployment. A treasury created in the web app cannot dispatch over CCTP until it has its own rail and holds USDC:
+
+```bash
+scripts/testnet/wire-cctp-rail.sh <TREASURY_C_ADDR> <ADMIN_IDENTITY>
+```
+
+The script also prints the funding command. It clears the OFT and ITS rail slots.
+
 ## Recorded Upstream Pinned Testnet Contracts
 
 - **Circle CCTP V2 Stellar Testnet (`domain 27`):** Messenger `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP`, Transmitter `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY`, Forwarder `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ`

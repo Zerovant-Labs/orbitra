@@ -1943,7 +1943,7 @@ mod tests {
             .unwrap()
             .to_owned();
 
-        // approve_intent with approve=true and approve=false both fail closed 503 without RPC.
+        // The proposer cannot approve its own intent (403); voiding fails closed 503 without RPC.
         for (idx, flag) in ["true", "false"].iter().enumerate() {
             let r = client
                 .post(format!("{base}/api/v1/intents/{intent_id}/approvals"))
@@ -1959,7 +1959,12 @@ mod tests {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(r.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+            let want = if *flag == "true" {
+                reqwest::StatusCode::FORBIDDEN
+            } else {
+                reqwest::StatusCode::SERVICE_UNAVAILABLE
+            };
+            assert_eq!(r.status(), want);
         }
 
         // prepare_intent fails closed 503 for VOID (from AwaitingApproval), RESERVE (from Authorized), MINT/DEPOSIT (from Pending).
