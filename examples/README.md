@@ -25,7 +25,10 @@ node --experimental-strip-types examples/typescript/quickstart.ts <cmd>
 | `health` | Checks API availability and readiness. |
 | `routes` | Queries configured cross-chain settlement routes. |
 | `quickstart` | Creates a settlement intent using the canonical Stellar Testnet USDC asset and tracks execution. |
+| `proposal` | Same flow as `quickstart`, starting from an agent proposal (`ORBITRA_DELEGATION_ID` when live). |
 | `inspect` | Inspects an existing settlement intent specified by `ORBITRA_INTENT_ID`. |
+
+`quickstart` and `proposal` report success only after the final receipt matches the request. Otherwise they exit 1 with a typed error (`code`, `retryable`, `nextStep`).
 
 ## Local Stack and Runtime Modes
 
@@ -52,6 +55,7 @@ Runtime mode behavior:
 | `ORBITRA_CSRF_TOKEN` | CSRF token associated with the authenticated session (`X-Orbitra-CSRF`). |
 | `ORBITRA_TREASURY_ID` | Target treasury identifier. |
 | `ORBITRA_ACCOUNT_ID` | Treasury account identifier. |
+| `ORBITRA_DELEGATION_ID` | Agent delegation used by a live `proposal`. |
 | `ORBITRA_POLICY_ID` | Policy identifier applied to the settlement intent. |
 | `ORBITRA_INTENT_ID` | Settlement intent identifier required by `inspect`. |
 
