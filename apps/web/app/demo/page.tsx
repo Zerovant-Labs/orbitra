@@ -10,7 +10,6 @@ import {
 } from "../../src/docs";
 import { DocsCodePanel } from "../../src/ui/docs/code-panel";
 import { fmt, truncHash } from "../../src/ui/demo/format";
-import { SettlementLab, SettlementReplay } from "../../src/ui/demo/replay";
 import { AlertBox, Asset, Card, Icon, Pill, Table } from "../../src/ui/primitives";
 import { RecoveryGraphic } from "../../src/ui/home/sections";
 
@@ -122,12 +121,21 @@ export default function DemoPage() {
           <p className="small">
             Synthetic fixture ID: <span className="mono">{success.intentId}</span> ({success.units})
           </p>
-          <SettlementReplay scenarios={FIXTURE_SCENARIOS} />
+          <p>
+            <Link href="/judge#replay" className="textlink">
+              Step through the synthetic replay in Quick Preview <Icon name="arrow" />
+            </Link>
+          </p>
         </section>
 
         <section id="demo-lab" aria-labelledby="demo-lab-h" className="stack">
           <h2 id="demo-lab-h">Settlement Lab</h2>
-          <SettlementLab scenarios={FIXTURE_SCENARIOS} />
+          <p>
+            Try simulated rejection cases for each role.{" "}
+            <Link href="/judge#lab" className="textlink">
+              Open the Settlement Lab <Icon name="arrow" />
+            </Link>
+          </p>
         </section>
 
         <section id="demo-reclaim" aria-labelledby="demo-reclaim-h" className="stack">

@@ -151,7 +151,7 @@ export function DataTable({
   label: string;
 }) {
   return (
-    <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
+    <div className="table-scroll stack-mobile" tabIndex={0} role="region" aria-label={label}>
       <table>
         <thead>
           <tr>
@@ -166,7 +166,7 @@ export function DataTable({
           {rows.map((row, i) => (
             <tr key={i}>
               {row.map((cell, j) => (
-                <td key={j}>{cell}</td>
+                <td key={j} data-label={typeof heads[j] === "string" ? (heads[j] as string) : undefined}>{cell}</td>
               ))}
             </tr>
           ))}

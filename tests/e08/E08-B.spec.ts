@@ -814,6 +814,6 @@ describe("A81 settlement lab and replay (REL-01..03)", async () => {
 
   test("lab engine is isolated from signing, wallet and network code", () => {
     assert.ok(!/wallet|fetch\(|sign[A-Z(]/i.test(body.replace(/signingCalls/g, "")));
-    assert.match(fs.readFileSync(path.join(WEB_DIR, "app/demo/page.tsx"), "utf8"), /<SettlementLab/);
+    assert.match(fs.readFileSync(path.join(WEB_DIR, "src/ui/demo/preview.tsx"), "utf8"), /<SettlementLab/);
   });
 });

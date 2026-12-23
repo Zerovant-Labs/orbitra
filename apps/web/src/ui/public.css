@@ -1,0 +1,44 @@
+/* Public pages only. Colors and fonts come from the theme variables. */
+.outcome-flow{display:block;width:100%;max-width:560px;height:auto;margin:0 auto;fill:none}
+.outcome-flow .of-track{stroke:var(--line);stroke-width:2}
+.outcome-flow .of-dash{stroke:var(--primary);stroke-width:2;stroke-dasharray:3 13;opacity:.55;animation:of-dash 1.6s linear infinite}
+.outcome-flow .of-dot{fill:var(--primary)}
+.outcome-flow .of-node{fill:var(--bg);stroke:var(--primary);stroke-width:3}
+.outcome-flow .of-ring{stroke:var(--primary);stroke-width:1.5;opacity:0;animation:of-ring 7.5s ease-out infinite}
+.outcome-flow .bad-node :is(.of-node,.of-ring){stroke:var(--danger)}
+.outcome-flow .warn-node :is(.of-node,.of-ring){stroke:var(--warn)}
+.outcome-flow .ok-node :is(.of-node,.of-ring){stroke:var(--success)}
+.outcome-flow text{fill:var(--muted);font-size:12px;font-weight:600}
+@keyframes of-dash{to{stroke-dashoffset:-16}}
+@keyframes of-ring{0%,30%,100%{opacity:0;stroke-width:1.5}6%{opacity:.9;stroke-width:5}}
+@media (prefers-reduced-motion:reduce){
+  .outcome-flow .of-dash,.outcome-flow .of-ring{animation:none}
+  .outcome-flow .of-dot{display:none}
+}
+
+.outcome-story{margin-top:40px;text-align:center}
+.outcome-story h3{font-size:22px;margin-bottom:6px}
+.outcome-story p{max-width:620px;margin:0 auto 22px}
+
+/* Route and proof tables become one card per row on phones. */
+@media (max-width:700px){
+  .stack-mobile.table-scroll{overflow:visible}
+  .stack-mobile table,.stack-mobile tbody,.stack-mobile tr,.stack-mobile td{display:block;width:100%;white-space:normal}
+  .stack-mobile thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .stack-mobile tr{padding:12px 0;border-bottom:1px solid var(--line)}
+  .stack-mobile tr:last-child{border-bottom:0}
+  .stack-mobile table td{border:0;padding:5px 18px;overflow-wrap:anywhere}
+  .stack-mobile td::before{content:attr(data-label);display:block;font-size:11px;color:var(--soft);margin-bottom:2px}
+}
+
+footer.footer{padding-top:44px}
+footer.footer .footer-wordmark{font-size:clamp(52px,9vw,128px);margin-top:0}
+
+.preview-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.preview-tabs button{padding:9px 14px;border-radius:9px;font-size:13px;font-weight:600;color:var(--muted)}
+.preview-tabs button[aria-pressed=true]{background:var(--surface3);color:var(--text)}
+
+.docs-index-grid a.card{display:block;margin:0;color:var(--muted)}
+.docs-index-grid a.card h3{color:var(--text)}
+.docs-index-grid a.card:hover h3{color:var(--primary)}
+@media (max-width:700px){.docs-index-grid{grid-template-columns:1fr}}

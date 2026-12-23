@@ -1,30 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { EVIDENCE_BADGE_MAP, FIXTURE_SCENARIOS, LIVE_TESTNET_PROOFS, getCanonicalRoutes, getCanonicalUrl, getOrbitraMode } from "../src/docs";
+import { EVIDENCE_BADGE_MAP, LIVE_TESTNET_PROOFS, getCanonicalRoutes, getCanonicalUrl, getOrbitraMode } from "../src/docs";
 import { HeroStarfieldCanvas } from "../src/components/ui/animated-shader-hero";
 import { FlowSteps } from "../src/ui/home/flow-steps";
 import { HeroGraph } from "../src/ui/home/hero-graph";
 import { Icon, Pill } from "../src/ui/home/icon";
 import { EthMark, StellarMark } from "../src/ui/home/orbit-art";
-import { Card, Feature, Permissions, RecoveryGraphic, RouteTable } from "../src/ui/home/sections";
+import { OutcomeFlow } from "../src/ui/home/outcome-flow";
+import { Card, Feature, RouteTable } from "../src/ui/home/sections";
 
 export const metadata: Metadata = {
   title: "One treasury. Multiple chains. Verify every outcome. | Orbitra",
   description: "Know where every payment went, even when a deposit fails.",
   alternates: { canonical: getCanonicalUrl("/") },
 };
-
-const RAILS = [
-  "Circle CCTP V2",
-  "LayerZero OFT V2",
-  "Axelar ITS",
-  "Soroban policy",
-  "Ethereum Sepolia",
-  "Stellar Testnet",
-  "OrbitraVault",
-  "Exact-digest approval",
-  "PostgreSQL reconciliation",
-];
 
 const TONE: Record<string, string> = { unknown: "", warning: "warn", success: "success", error: "error" };
 
@@ -37,7 +26,6 @@ export default function HomePage() {
     const b = EVIDENCE_BADGE_MAP[r.capability.evidence];
     evidence[r.capability.route] = { label: b.label, tone: TONE[b.tone] ?? "" };
   }
-  const recoverable = FIXTURE_SCENARIOS.find((s) => s.id === "recoverable") ?? FIXTURE_SCENARIOS[1];
   const proofs = LIVE_TESTNET_PROOFS.slice(3, 6);
 
   return (
@@ -119,19 +107,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      <div className="marquee" role="region" aria-label="Infrastructure Orbitra works with">
-        <div className="marquee-track">
-          {[0, 1].map((k) =>
-            RAILS.map((r) => (
-              <span key={`${k}-${r}`} className="marquee-item" aria-hidden={k ? "true" : undefined}>
-                <i />
-                {r}
-              </span>
-            )),
-          )}
-        </div>
-      </div>
-
       <section className="section">
         <div className="wrap">
           <div className="section-intro">
@@ -147,6 +122,16 @@ export default function HomePage() {
             <Feature icon="shield" title="Policy at the source" desc="Immutable Soroban policies bind budget, route, fees, beneficiaries and authorization before any dispatch." href="/product" label="Understand policies" />
             <Feature icon="transfer" title="Independent rails" desc="Circle CCTP V2 for test USDC, LayerZero OFT for ORBLZ and Axelar ITS for ORBAX." href="/integrations" label="Explore routes" />
             <Feature icon="recovery" title="Recoverable settlement" desc="If a supported deposit fails after funds arrive, the eligible claim remains isolated in the vault." href="/demo" label="Inspect failure path" />
+          </div>
+          <div className="outcome-story">
+            <h3>When a deposit fails.</h3>
+            <p>
+              The bridge can succeed and the deposit can still fail. On supported routes, Orbitra keeps the funds set aside for the rightful recipient until they are retried or reclaimed.
+            </p>
+            <OutcomeFlow />
+            <Link href="/demo" className="textlink">
+              {isTestnet ? "Replay the failure scenario" : "Inspect the failure scenario"} <Icon name="arrow" />
+            </Link>
           </div>
         </div>
       </section>
@@ -169,24 +154,22 @@ export default function HomePage() {
       </section>
 
       <section className="section rule">
-        <div className="wrap grid g2 recovery-split" style={{ alignItems: "center", gap: 48 }}>
-          <div>
-            <div className="eyebrow">Recovery boundaries</div>
-            <h2 style={{ fontSize: "clamp(32px,4vw,52px)", letterSpacing: "-.05em" }}>
-              When a deposit fails.
-            </h2>
-            <p style={{ fontSize: "16.5px", margin: "18px 0 22px" }}>
-              The bridge can succeed and the deposit can still fail. On supported routes, Orbitra keeps the funds set aside for the rightful recipient until they are retried or reclaimed.
-            </p>
-            <Link href="/demo" className="textlink">
-              {isTestnet ? "Replay the failure scenario" : "Inspect the failure scenario"} <Icon name="arrow" />
+        <div className="wrap">
+          <div className="between wraprow section-title">
+            <div>
+              <div className="eyebrow">Routes</div>
+              <h2>Three routes, different assets.</h2>
+              <p>Four one-way routes. Each states which asset moves and whom you are trusting.</p>
+            </div>
+            <Link href="/integrations" className="btn">
+              Explore integrations <Icon name="arrow" />
             </Link>
           </div>
-          <RecoveryGraphic
-            gross={recoverable.sourceGross}
-            fee={recoverable.actualFee}
-            claim={recoverable.claimRemaining}
-          />
+          <RouteTable evidence={evidence} testnet={isTestnet} />
+          <p style={{ marginTop: 18 }}>
+            Trust assumptions: each route depends on its provider (Circle attestation, LayerZero verification and execution, or Axelar verifiers). The
+            contracts are not independently audited. <Link href="/security" className="textlink">Read the security boundaries</Link>.
+          </p>
         </div>
       </section>
 
@@ -233,54 +216,6 @@ export default function HomePage() {
               <p className="small">Transaction references appear here once testnet proof is published.</p>
             </Card>
           )}
-        </div>
-      </section>
-
-      <section className="section rule">
-        <div className="wrap">
-          <div className="between wraprow section-title">
-            <div>
-              <div className="eyebrow">Routes</div>
-              <h2>Three routes, different assets.</h2>
-              <p>Four one-way routes. Each states which asset moves and whom you are trusting.</p>
-            </div>
-            <Link href="/integrations" className="btn">
-              Explore integrations <Icon name="arrow" />
-            </Link>
-          </div>
-          <RouteTable evidence={evidence} testnet={isTestnet} />
-        </div>
-      </section>
-
-      <section className="section rule">
-        <div className="wrap">
-          <div className="section-intro">
-            <div className="eyebrow">Separation of duties</div>
-            <h2>
-              Human-defined policy. Agents propose. Authorized people decide.
-            </h2>
-          </div>
-          <p style={{ marginBottom: 18 }}>
-            Trust assumptions: each route depends on its provider (Circle attestation, LayerZero verification and execution, or Axelar verifiers). The
-            contracts are not independently audited. <Link href="/security" className="textlink">Read the security boundaries</Link>.
-          </p>
-          <Card className="flush">
-            <Permissions />
-          </Card>
-        </div>
-      </section>
-
-      <section className="section rule">
-        <div className="wrap">
-          <div className="section-intro">
-            <div className="eyebrow">Who it is for</div>
-            <h2>For finance teams, fintechs and developers.</h2>
-          </div>
-          <div className="grid g3">
-            <Feature icon="shield" title="Treasury admin" desc="Review policy versions and approve exact intent digests." href="/app/policies" label="Review policies" />
-            <Feature icon="transfer" title="Finance operator" desc="Prepare and sign dispatch transactions after authorization." href="/app/transfers" label="Inspect transfers" />
-            <Feature icon="audit" title="Auditor" desc="Inspect events, evidence, account balances and reconciliation." href="/app/audit" label="Explore audit trail" />
-          </div>
         </div>
       </section>
 

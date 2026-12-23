@@ -335,16 +335,12 @@ export default async function DocsPage({
 
         {isRoot ? (
           <div className="docs-index-grid" aria-label="Documentation categories">
+            {/* One card per group: the sidebar already lists every page. */}
             {navGroups.map((g) => (
-              <section key={g.id} className="card">
+              <Link key={g.id} href={g.entries[0].href} className="card">
                 <h3>{g.title}</h3>
                 <p className="small">{DOC_GROUPS.find((x) => x.id === g.id)?.blurb}</p>
-                {g.entries.map((item) => (
-                  <Link key={item.id} href={item.href}>
-                    {item.title} <Icon name="arrow" size={12} />
-                  </Link>
-                ))}
-              </section>
+              </Link>
             ))}
           </div>
         ) : null}

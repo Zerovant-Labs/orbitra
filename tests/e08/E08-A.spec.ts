@@ -52,12 +52,10 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
     lead: "Know where every payment went, even when a deposit fails.",
     orderedRegions: [
       "A transfer can arrive before the job is done.",
-      "From intent to verified outcome.",
       "When a deposit fails.",
-      "Inspect the evidence.",
+      "From intent to verified outcome.",
       "Three routes, different assets.",
-      "Human-defined policy. Agents propose. Authorized people decide.",
-      "For finance teams, fintechs and developers.",
+      "Inspect the evidence.",
       "Build with Orbitra.",
     ],
     requiredControls: [
