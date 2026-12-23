@@ -1111,7 +1111,7 @@ export interface LoadedDoc {
 
 const MISSING_DOC_NOTICE = "Documentation file is unavailable on disk for this route.";
 
-function findRepoRoot(): string {
+export function findRepoRoot(): string {
   const cwd = process.cwd();
   const candidates = [
     cwd,

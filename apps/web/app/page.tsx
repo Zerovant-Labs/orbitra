@@ -215,6 +215,9 @@ export default function HomePage() {
                   </li>
                 ))}
               </ul>
+              <Link className="textlink" href={`/verify?hash=${CCTP_CLI_PROOFS[0]!.url.split("/").pop()}`}>
+                Verify a transaction here <Icon name="arrow" size={13} />
+              </Link>
             </Card>
           )}
         </div>

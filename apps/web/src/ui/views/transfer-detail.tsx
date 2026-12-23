@@ -222,6 +222,10 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                           <span className="mono">{hash}</span>
                           <span>
                             {isTx ? (
+                              <>
+                              <a href={`/verify?hash=${hash}`} className="textlink">
+                                Verify
+                              </a>{" "}
                               <a
                                 href={
                                   isEvm
@@ -234,6 +238,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                               >
                                 Explorer <Icon name="arrow" size={13} />
                               </a>
+                              </>
                             ) : null}
                           </span>
                         </div>
