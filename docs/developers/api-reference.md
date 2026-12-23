@@ -180,7 +180,7 @@ TypeScript helpers live in `@orbitra/sdk/r3` (`packages/sdk/src/r3.ts`) and Rust
 
 ## R4 routes (local only)
 
-Not deployed, not run on testnet and not independently reviewed. [`spec/openapi.yaml`](https://github.com/Zerovant-Labs/orbitra/blob/integration/r4/spec/openapi.yaml) is the contract for requests, responses and errors. All paths start with `/api/v1/treasuries/{treasuryId}/`.
+Not released, not run on testnet and not independently reviewed. [`spec/openapi.yaml`](https://github.com/Zerovant-Labs/orbitra/blob/main/spec/openapi.yaml) is the contract for requests, responses and errors. All paths start with `/api/v1/treasuries/{treasuryId}/`.
 
 - Controls: `governance`, `limits`, `pause`, `resume`, `risk`, `exposure`, `valuations`, `stress`, `evidence`, `shares`, `disputes`
 - Payments: `suppliers`, `payees`, `attachments`, `invoices`, `invoice-batches`, `erp-connections`, `recurring`, `payroll-runs`, `allocations`
