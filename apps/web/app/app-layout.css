@@ -522,3 +522,30 @@ html:root:root:root:root:root .app-content section.orb-panel > .orb-row-wrap:fir
   margin: 0;
   font-size: 15px;
 }
+
+/* Same striped rails as the public pages, framing the workspace column. */
+.app-content {
+  --rail: rgb(255 255 255 / 0.075);
+  --rail-soft: rgb(255 255 255 / 0.04);
+  --gutter: 16px;
+  min-height: calc(100vh - 60px);
+  background:
+    linear-gradient(var(--rail), var(--rail)) var(--gutter) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--rail), var(--rail)) calc(100% - var(--gutter)) 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--rail-soft) 0 1px, transparent 1px 9px) left / var(--gutter) 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--rail-soft) 0 1px, transparent 1px 9px) right / var(--gutter) 100% no-repeat;
+}
+html[data-theme="light"] .app-content {
+  --rail: rgb(24 24 30 / 0.09);
+  --rail-soft: rgb(24 24 30 / 0.05);
+}
+@media (max-width: 600px) {
+  .app-content {
+    --gutter: 6px;
+  }
+}
+
+/* Stripes replace the dot grid in the app too. */
+html[data-theme] body:has(.app-layout)::before {
+  display: none !important;
+}
