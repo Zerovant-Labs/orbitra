@@ -13,7 +13,7 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
 - **Ethereum Sepolia (`eip155:11155111`):**
   - `forge` (`1.5.1`) and `solc` (`0.8.30`) via `.orbitra/toolchain/foundry` (or WSL on Windows)
   - `ORBITRA_SEPOLIA_RPC_URL`
-  - `SEPOLIA_DEPLOYER_KEY` and `SEPOLIA_BENEFICIARY_KEY` (funded with Sepolia ETH for gas only; never commit keys)
+  - A Foundry keystore account for the deployer (funded with Sepolia ETH for gas only; never commit keys)
 - **Built Soroban WASM targets:**
   - `cargo build --release --target wasm32v1-none --locked --offline -p orbitra-treasury-policy -p orbitra-soroban-cctp -p orbitra-soroban-layerzero -p orbitra-soroban-axelar`
 
@@ -23,7 +23,7 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
    ```bash
    ORBITRA_MODE=TESTNET bash scripts/testnet/preflight.sh
    ```
-2. Deploy `treasury-policy` on Stellar Testnet and run `pin_wasm` -> `upgrade` -> `rollback` + L1 `FAILED` enforcement transactions:
+2. Deploy `treasury-policy` on Stellar Testnet and run `pin_wasm` -> `upgrade` -> `rollback` (upgrade needs `ORBITRA_V2_WASM_HASH`, else reported BLOCKED) + L1 `FAILED` enforcement transactions:
    ```bash
    CONFIRM_LIVE_TESTNET=1 \
    STELLAR_ADMIN_IDENTITY=orb-admin \
@@ -31,12 +31,15 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
    STELLAR_OUTSIDER_IDENTITY=orb-outsider \
    bash scripts/testnet/stellar-verify.sh
    ```
-3. Verify Sepolia `OrbitraVault` + `ReferenceDeposit` capacity/reclaim deployment and explorer evidence (`CONFIRM_LIVE_TESTNET=1`):
+3. Sepolia `ReferenceDeposit` + `OrbitraVault`. All modes need `ORBITRA_SEPOLIA_RPC_URL`, `SEPOLIA_USDC_TOKEN`, `SEPOLIA_TRANSMITTER` and `SOURCE_{MESSENGER,TREASURY,TOKEN}_B32`:
    ```bash
-   CONFIRM_LIVE_TESTNET=1 \
-   ORBITRA_SEPOLIA_RPC_URL="https://..." \
-   SEPOLIA_DEPLOYER_KEY="..." \
-   bash scripts/testnet/sepolia-verify.sh
+   # read-only: tests, nonce, predicted addresses
+   SEPOLIA_DEPLOYER_ADDRESS=0x... bash scripts/testnet/sepolia-verify.sh prepare
+   # signs from a Foundry keystore (cast wallet import NAME --interactive)
+   CONFIRM_LIVE_TESTNET=1 SEPOLIA_DEPLOYER_ADDRESS=0x... ETH_KEYSTORE_ACCOUNT=NAME ETH_PASSWORD=/path/to/password-file \
+   bash scripts/testnet/sepolia-verify.sh broadcast
+   # read-only: code and mutual binding
+   ORBITRA_VAULT_EVM=0x... ORBITRA_REFERENCE_DEPOSIT_EVM=0x... bash scripts/testnet/sepolia-verify.sh readback
    ```
 
 ## Recorded Upstream Pinned Testnet Contracts
