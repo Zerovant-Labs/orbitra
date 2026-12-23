@@ -2821,44 +2821,80 @@ pub async fn propose_plan(
             }
             let target = parse_canonical_amount(&body.target)
                 .map_err(|_| ApiError::invalid_amount(trace_id))?;
-            let obs = s
-                .balances
-                .get(&(
-                    ctx.session.user.org_id.clone(),
-                    body.account_id.clone(),
-                    del_row.delegation.asset.clone(),
-                ))
-                .cloned()
+            // agent-protocol.md: target and deficit are in destination units.
+            let route = del_row.delegation.route.clone();
+            let scale: u128 = match route {
+                RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1 => 10,
+                RouteId::ItsStellarSepoliaOrbaxV1 => 1,
+                RouteId::CctpSepoliaStellarUsdcV1 => return Err(unsupported_route(trace_id)),
+            };
+            let destination_asset = resolve_route_spec(
+                &QuoteRequest {
+                    treasury_id: treasury_id.to_owned(),
+                    account_id: body.account_id.clone(),
+                    route: route.clone(),
+                    asset: del_row.delegation.asset.clone(),
+                    gross: String::new(),
+                    beneficiary: body.beneficiary.clone(),
+                    action: Action::Transfer,
+                },
+                0,
+                trace_id,
+            )?
+            .destination_asset;
+            let network = route_networks(&route).1;
+            let destination = s
+                .accounts
+                .values()
+                .find(|a| {
+                    a.binding.org_id == ctx.session.user.org_id
+                        && a.binding.treasury_id == treasury_id
+                        && a.binding.enabled
+                        && a.binding.network == network
+                        && a.binding.address.eq_ignore_ascii_case(&body.beneficiary)
+                })
+                .map(|a| a.binding.id.clone())
                 .ok_or_else(|| state_conflict(trace_id))?;
-            let obs_secs = parse_rfc3339_utc_seconds(&obs.obs.observed_at)
-                .map_err(|_| state_conflict(trace_id))?;
-            if now.saturating_sub(obs_secs) > AGENT_FRESH_OBS_SECS {
-                return Err(state_conflict(trace_id));
-            }
-            let observed_amt =
-                parse_canonical_amount(&obs.obs.observed).map_err(|_| state_conflict(trace_id))?;
+            let fresh = |account: &str, asset: &str| -> Result<u128, ApiError> {
+                let obs = s
+                    .balances
+                    .get(&(
+                        ctx.session.user.org_id.clone(),
+                        account.to_owned(),
+                        asset.to_owned(),
+                    ))
+                    .ok_or_else(|| state_conflict(trace_id))?;
+                let obs_secs = parse_rfc3339_utc_seconds(&obs.obs.observed_at)
+                    .map_err(|_| state_conflict(trace_id))?;
+                if now.saturating_sub(obs_secs) > AGENT_FRESH_OBS_SECS {
+                    return Err(state_conflict(trace_id));
+                }
+                parse_canonical_amount(&obs.obs.observed).map_err(|_| state_conflict(trace_id))
+            };
+            // The source balance only has to be fresh here; the policy check below bounds it.
+            fresh(&body.account_id, &del_row.delegation.asset)?;
+            let observed_amt = fresh(&destination, destination_asset)?;
+            let beneficiary = bound_beneficiary(&body.beneficiary);
             let in_flight: u128 = s
                 .intents
                 .values()
                 .filter(|agg| {
                     agg.intent.org_id == ctx.session.user.org_id
                         && agg.intent.treasury_id == treasury_id
-                        && agg.bound.source_asset == del_row.delegation.asset
+                        && agg.bound.destination_asset == destination_asset
+                        && agg.bound.beneficiary == beneficiary
                         && counts_toward_target(
                             agg.reservation.as_ref().map(|r| &r.state),
                             &agg.intent.status,
                         )
                 })
-                .map(|agg| agg.bound.gross as u128)
+                .map(|agg| agg.bound.gross as u128 / scale)
                 .sum();
             let current = observed_amt.saturating_add(in_flight);
-            let mut deficit = target.saturating_sub(current);
-            if matches!(
-                del_row.delegation.route,
-                RouteId::CctpStellarSepoliaUsdcV1 | RouteId::OftStellarSepoliaOrblzV1
-            ) {
-                deficit = (deficit / 10) * 10;
-            }
+            let deficit = target
+                .saturating_sub(current)
+                .checked_mul(scale)
+                .ok_or_else(|| ApiError::invalid_amount(trace_id))?;
             let cap = parse_canonical_amount(&del_row.delegation.cap)
                 .map_err(|_| ApiError::policy_denied(trace_id))?;
             if deficit == 0 || deficit > cap {
@@ -3920,6 +3956,26 @@ mod tests {
             observed: "1000000".to_owned(),
             observed_at: format_utc_rfc3339(now),
         });
+        backend.seed_account(orbitra_rail_common::AccountBinding {
+            id: id(311),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            network: NetworkId::Eip15511155111,
+            address: beneficiary.to_owned(),
+            verified_at: format_utc_rfc3339(now),
+            enabled: true,
+        });
+        backend.seed_balance_observation(orbitra_rail_common::BalanceObservation {
+            id: id(312),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            account_id: id(311),
+            asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+            height: "1".to_owned(),
+            block_hash: format!("0x{}", "22".repeat(32)),
+            observed: "0".to_owned(),
+            observed_at: format_utc_rfc3339(now),
+        });
         {
             let mut s = backend.store.write().unwrap();
             let row_no = s.alloc_row_no();
@@ -4030,7 +4086,7 @@ mod tests {
         let (status, txt) = post(&admin, format!("{testnet}/api/v1/quotes"), 401, quote).await;
         assert_eq!(status, 503, "quote: {txt}");
         let plan = format!(
-            r#"{{"delegationId":"{del_id}","accountId":"{acc_id}","beneficiary":"{beneficiary}","target":"2000000"}}"#
+            r#"{{"delegationId":"{del_id}","accountId":"{acc_id}","beneficiary":"{beneficiary}","target":"100000"}}"#
         );
         let url = format!("{testnet}/api/v1/treasuries/{tr_id}/agent-proposals");
         let (status, txt) = post(&operator, url, 402, plan).await;
