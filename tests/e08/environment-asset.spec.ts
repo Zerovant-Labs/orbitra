@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { pickAsset, pickStellarUsdc, withoutFixture } from "../../apps/web/src/ui/views/environment-asset.ts";
+import { pickAsset, pickStellarUsdc, fieldEntry, shownValue } from "../../apps/web/src/ui/views/environment-asset.ts";
 
 const usdc = { id: "stellar:testnet/credit/USDC:GISSUER", network: "stellar:testnet", symbol: "USDC", decimals: 7, testOnly: true };
 
@@ -41,8 +41,10 @@ test("the agent target is labelled in destination units, as propose_plan reads i
   assert.match(view, /useState\("1000000"\)/); // 1 unit at 6 destination decimals
 });
 
-test("a fixture picked before the mode resolved is dropped outside LOCAL", () => {
-  assert.equal(withoutFixture("LOCAL", "GFIX", ["GFIX"]), "GFIX");
-  assert.equal(withoutFixture("TESTNET", "GFIX", ["GFIX"]), "");
-  assert.equal(withoutFixture("TESTNET", "GREAL", ["GFIX"]), "GREAL");
+test("a fixture picked before the mode resolved is dropped outside LOCAL, typed input never is", () => {
+  const early = fieldEntry("LOCAL", "GFIX", ["GFIX"]);
+  assert.equal(shownValue("LOCAL", early, ""), "GFIX");
+  assert.equal(shownValue("TESTNET", early, "GWALLET"), "GWALLET");
+  assert.equal(shownValue("TESTNET", fieldEntry("TESTNET", "GFIX", ["GFIX"]), ""), "GFIX");
+  assert.equal(shownValue("TESTNET", fieldEntry("LOCAL", "GREAL", ["GFIX"]), ""), "GREAL");
 });

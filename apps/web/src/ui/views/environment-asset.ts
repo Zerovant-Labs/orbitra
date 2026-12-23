@@ -17,7 +17,14 @@ export function pickStellarUsdc(items: unknown): EnvironmentAsset | null {
   return found?.id.startsWith("stellar:testnet/credit/USDC:") ? found : null;
 }
 
-/** Mode reads LOCAL until the runtime answers, so a fixture picked then must not reach TESTNET. */
-export function withoutFixture(mode: string, value: string, fixtures: readonly string[]): string {
-  return mode !== "LOCAL" && fixtures.includes(value) ? "" : value;
+export type FieldEntry = { value: string; local: boolean };
+
+/** Mode reads LOCAL until the runtime answers, so a fixture set then is marked LOCAL-only. */
+export function fieldEntry(mode: string, value: string, fixtures: readonly string[]): FieldEntry {
+  return { value, local: mode === "LOCAL" && fixtures.includes(value) };
+}
+
+/** What the field shows: a LOCAL-only entry gives way to the fallback; typed input is never filtered. */
+export function shownValue(mode: string, entry: FieldEntry | null, fallback: string): string {
+  return !entry || (entry.local && mode !== "LOCAL") ? fallback : entry.value;
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FIXTURE_IDS, useTreasury } from "../../client";
-import { pickAsset, withoutFixture } from "./environment-asset";
+import { fieldEntry, pickAsset, shownValue, type FieldEntry } from "./environment-asset";
 
 export type AssetKey = "usdcStellar" | "usdcSepolia" | "orblz" | "orbax";
 
@@ -54,13 +54,13 @@ export function useLocalDefault(
   otherwise = "",
 ): [string, (next: string | ((current: string) => string)) => void] {
   const [initialOtherwise] = useState(otherwise);
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTyped] = useState<FieldEntry | null>(null);
   const fallback = mode === "LOCAL" ? localValue : initialOtherwise;
   const set = (next: string | ((current: string) => string)) =>
     setTyped((previous) => {
-      if (typeof next !== "function") return next;
-      const value = next(previous ?? fallback);
-      return previous === null && value === fallback ? null : value;
+      const value = typeof next === "function" ? next(shownValue(mode, previous, fallback)) : next;
+      if (typeof next === "function" && previous === null && value === fallback) return null;
+      return fieldEntry(mode, value, Object.values(FIXTURE_IDS));
     });
-  return [withoutFixture(mode, typed ?? fallback, Object.values(FIXTURE_IDS)), set];
+  return [shownValue(mode, typed, fallback), set];
 }

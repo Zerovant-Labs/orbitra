@@ -24,7 +24,7 @@ Single admin key, 1-of-1. Not a quorum demonstration.
 
 ## Sepolia
 
-Deployer `0x06408059F448f2d12Ad66e95E17d1411C34be296`, balance 0. Nothing deployed.
+Deployer `0x06408059F448f2d12Ad66e95E17d1411C34be296`, balance 0 at this time. Later the same day it was funded and used: see [cctp-live.md](cctp-live.md).
 
 ## Skipped
 
