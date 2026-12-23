@@ -635,7 +635,16 @@ pub fn rewind_id(req: &RewindRequest) -> Id {
     )
 }
 
-/// Append-only inverse of one posting, bound to the rewind evidence. Same derivation for memory and PG.
+/// Random, so an exported id cannot be derived from org and intent ids (AUD-07).
+/// Idempotency is carried by the posting key alone.
+pub fn random_entry_id() -> Id {
+    let mut raw = [0u8; 16];
+    getrandom::getrandom(&mut raw).expect("OS CSPRNG unavailable");
+    let nonce = format!("{:032x}", u128::from_be_bytes(raw));
+    derive_scoped_uuid(b"ORBITRA/ENTRY/1", &[&nonce])
+}
+
+/// Append-only inverse of one posting, bound to the rewind evidence.
 pub fn reversal_entry(
     orig: &LedgerEntry,
     subject_id: &str,
@@ -646,7 +655,7 @@ pub fn reversal_entry(
     // One reversal per original posting, ever: a second rewind over the same observation is a no-op.
     let posting_key = derive_posting_key(&orig.org_id, subject_id, &leg, &orig.evidence_id);
     LedgerEntry {
-        id: derive_scoped_uuid(b"ORBITRA/ENTRY/1", &[&orig.org_id, &posting_key]),
+        id: random_entry_id(),
         org_id: orig.org_id.clone(),
         treasury_id: orig.treasury_id.clone(),
         asset: orig.asset.clone(),
@@ -2490,7 +2499,7 @@ fn post_pair(
         return Err(IndexerError::Conflict("posting key conflict"));
     }
     let entry = LedgerEntry {
-        id: derive_scoped_uuid(b"ORBITRA/ENTRY/1", &[&ev.org_id, &posting_key]),
+        id: random_entry_id(),
         org_id: ev.org_id.clone(),
         treasury_id: ev.treasury_id.clone(),
         asset: asset.to_owned(),
@@ -3697,5 +3706,31 @@ pub(crate) mod rewind_tests {
             Some((51, 54))
         );
         assert_eq!(detect_cursor_gap(&store, ORG, n, "unknown", 55), None);
+    }
+}
+
+#[cfg(test)]
+mod ledger_id_tests {
+    use super::*;
+
+    #[test]
+    fn entry_ids_are_unpredictable_while_posting_key_stays_stable() {
+        let hash = format!("0x{}", "1".repeat(64));
+        let orig = LedgerEntry {
+            id: random_entry_id(),
+            org_id: "o".to_owned(),
+            treasury_id: "t".to_owned(),
+            asset: "a".to_owned(),
+            debit: Bucket::Free,
+            credit: Bucket::Held,
+            amount: "1".to_owned(),
+            evidence_id: hash.clone(),
+            posting_key: hash.clone(),
+            occurred_at: "now".to_owned(),
+        };
+        let a = reversal_entry(&orig, "s", &hash, "now");
+        let b = reversal_entry(&orig, "s", &hash, "now");
+        assert_eq!(a.posting_key, b.posting_key);
+        assert_ne!(a.id, b.id);
     }
 }

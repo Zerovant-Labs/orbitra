@@ -4547,7 +4547,7 @@ async fn insert_ledger_entry_tx(
     if !is_valid_hex32(evidence_id) || !is_valid_hex32(posting_key) {
         return Err(ProjectionError::malformed("invalid_ledger_hash"));
     }
-    let ldg_id = deterministic_uuid("orb_ledger_entry", &format!("{org_id}:{posting_key}"));
+    let ldg_id = crate::ingest::random_entry_id();
     sqlx::query(
         "INSERT INTO orb_ledger_entry \
            (id, org_id, treasury_id, asset, debit, credit, amount, evidence_id, posting_key, occurred_at) \
