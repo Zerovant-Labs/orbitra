@@ -28,7 +28,7 @@ try {
 
 GET requests retry at most twice with jitter respecting `Retry-After`. Writes never auto-retry.
 
-Incident methods are `incidents`, `assignIncident` and `resolveIncident` in TypeScript. They follow `spec/openapi.yaml`, but the server has no incident routes yet, so calls fail with `NOT_FOUND`.
+Incident methods are `incidents`, `assignIncident` and `resolveIncident` in TypeScript. They follow `spec/openapi.yaml`. The server serves only `incidents` (read-only list). `assignIncident` and `resolveIncident` have no route, so they fail with `NOT_FOUND`. A deployment built without the list route also answers `NOT_FOUND`.
 
 ## Failure path
 
