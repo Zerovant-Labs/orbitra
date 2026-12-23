@@ -94,6 +94,7 @@ export const APP_NAV_GROUPS: readonly { label: string; icon?: string; items: rea
   },
   {
     label: "Records",
+    icon: "ledger",
     items: [
       { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger", desc: "Movements and fees reconciled per asset." },
       { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit", desc: "Who authorized each change, and when." },
