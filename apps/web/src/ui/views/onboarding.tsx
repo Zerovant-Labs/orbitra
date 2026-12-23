@@ -15,6 +15,7 @@ import { R3OnboardingAccessPanel } from "../../components/r3-org-panels";
 import { WalletPickerPanel } from "../../components/wallet-panel";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Button, ButtonLink, StatusNotice, Card, CardHead, Field, FlowSteps, Icon, Kv, Pill } from "../primitives";
+import { useLocalDefault } from "./environment-values";
 
 interface ConnectedWalletScope {
   network: NetworkId;
@@ -132,21 +133,15 @@ export function OnboardingView() {
   const [verifyingWallet, setVerifyingWallet] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
 
-  const [walletAddr, setWalletAddr] = useState<string>(
-    connectedStellarAddress || (isLocal ? FIXTURE_IDS.stellarAdmin : ""),
-  );
+  const [walletAddr, setWalletAddr] = useLocalDefault(state.mode, connectedStellarAddress || FIXTURE_IDS.stellarAdmin, connectedStellarAddress);
   const [orgIdInput, setOrgIdInput] = useState<string>("");
   const [treasuryName, setTreasuryName] = useState(isLocal ? "Operations Treasury" : "");
-  const [adminAddr, setAdminAddr] = useState<string>(
-    isLocal ? FIXTURE_IDS.stellarAdmin : connectedStellarAddress,
-  );
-  const [operatorAddr, setOperatorAddr] = useState<string>(isLocal ? FIXTURE_IDS.stellarOperator : "");
+  const [adminAddr, setAdminAddr] = useLocalDefault(state.mode, FIXTURE_IDS.stellarAdmin, connectedStellarAddress);
+  const [operatorAddr, setOperatorAddr] = useLocalDefault(state.mode, FIXTURE_IDS.stellarOperator);
   const [creatingTreasury, setCreatingTreasury] = useState(false);
   const [createStatus, setCreateStatus] = useState<CreateStatusState>({ phase: "idle" });
 
-  const [bindAddr, setBindAddr] = useState<string>(
-    isLocal ? FIXTURE_IDS.sepoliaBeneficiary : connectedSepoliaAddress,
-  );
+  const [bindAddr, setBindAddr] = useLocalDefault(state.mode, FIXTURE_IDS.sepoliaBeneficiary, connectedSepoliaAddress);
   const [bindNet, setBindNet] = useState<NetworkId>("eip155:11155111");
   const [linkingBind, setLinkingBind] = useState(false);
   const [bindNotice, setBindNotice] = useState<string | null>(null);

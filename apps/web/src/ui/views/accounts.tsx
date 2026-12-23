@@ -13,6 +13,7 @@ import {
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Asset, StatusNotice, Button, Card, CardHead, Chain, Field, Icon, Kv, Pill, Table } from "../primitives";
+import { useLocalDefault } from "./environment-values";
 
 interface ConnectedWalletScope {
   network: NetworkId;
@@ -136,9 +137,7 @@ function readGuardMessage(result: ActionGuardResult): string | null {
 export function AccountsView() {
   const treasury = useTreasury();
   const { state, guard, linkAccountAddressAsync, unlinkAccountAddress, openWalletPicker } = treasury;
-  const [address, setAddress] = useState<string>(
-    state.mode === "LOCAL" ? FIXTURE_IDS.stellarOperator : "",
-  );
+  const [address, setAddress] = useLocalDefault(state.mode, FIXTURE_IDS.stellarOperator);
   const [network, setNetwork] = useState<NetworkId>("stellar:testnet");
   const [unlinkReason, setUnlinkReason] = useState("Account rotated");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
