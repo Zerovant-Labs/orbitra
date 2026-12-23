@@ -551,7 +551,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         &format!("/api/v1/treasuries/{treasury_id}/agent-proposals"),
         "00000000-0000-4000-8000-100000000007",
         PlanRequest {
-            delegation_id: del_id,
+            delegation_id: del_id.clone(),
             account_id: account.id.clone(),
             beneficiary: EVM_BENEFICIARY.to_owned(),
             target: "600000000".to_owned(),
@@ -560,6 +560,73 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
     assert_eq!(prop_r.status, StatusCode::CREATED);
     let proposal = parse_json!(prop_r, AgentProposal);
     assert_eq!(proposal.target, "600000000");
+
+    // AUD-13: a paused treasury gets no agent proposal.
+    let paused = |on: bool| {
+        let mut s = backend.store.write().unwrap();
+        s.treasuries.get_mut(&treasury_id).unwrap().treasury.paused = on;
+    };
+    paused(true);
+    let paused_r = authed_post!(
+        addr,
+        &agent_a,
+        &format!("/api/v1/treasuries/{treasury_id}/agent-proposals"),
+        "00000000-0000-4000-8000-1000000000a1",
+        PlanRequest {
+            delegation_id: del_id.clone(),
+            account_id: account.id.clone(),
+            beneficiary: EVM_BENEFICIARY.to_owned(),
+            target: "600000000".to_owned(),
+        }
+    );
+    paused(false);
+    assert_eq!(paused_r.error().code, ErrorCode::PolicyDenied);
+
+    // AUD-27: the decision snapshot binds the action and the actor.
+    macro_rules! simulate {
+        ($sess:expr, $action:expr, $key:expr) => {{
+            let r = authed_post!(
+                addr,
+                $sess,
+                &format!(
+                    "/api/v1/treasuries/{treasury_id}/policies/{}/simulate",
+                    policy.id
+                ),
+                $key,
+                QuoteRequest {
+                    treasury_id: treasury_id.clone(),
+                    account_id: account.id.clone(),
+                    route: RouteId::CctpStellarSepoliaUsdcV1,
+                    asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                    gross: "100000000".to_owned(),
+                    beneficiary: EVM_BENEFICIARY.to_owned(),
+                    action: $action,
+                }
+            );
+            parse_json!(r, Decision).snapshot
+        }};
+    }
+    let base = simulate!(
+        &admin_a,
+        Action::Transfer,
+        "00000000-0000-4000-8000-1000000000a2"
+    );
+    assert_ne!(
+        base,
+        simulate!(
+            &admin_a,
+            Action::ReferenceDeposit,
+            "00000000-0000-4000-8000-1000000000a3"
+        )
+    );
+    assert_ne!(
+        base,
+        simulate!(
+            &op_a,
+            Action::Transfer,
+            "00000000-0000-4000-8000-1000000000a4"
+        )
+    );
 
     // 5. Quote validations: dust rejection & unsupported route/action
     let dust_q = authed_post!(

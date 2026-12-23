@@ -10,14 +10,14 @@ use crate::prep_r3::{
 use crate::treasury::{
     action_code, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
     derive_scoped_hash, derive_scoped_uuid, encode_snapshot_cursor, evaluate_policy_predicates,
-    json_private_response, lookup_idem, network_str, page_response, parse_canonical_amount,
-    parse_evm_bytes, parse_hex32, parse_rfc3339_utc_seconds, parse_snapshot_query,
-    parse_uuid_bytes, post_ledger, push_intent_transition, push_len_bytes, route_code, save_idem,
-    serialize_json_str, stale_quote, state_conflict, submission_unknown_err, unsupported_route,
-    BackendState, BackendStore, GovernanceAction, IntentAggregate, PreparationRecord, ProposalRow,
-    QuoteRow, AGENT_FRESH_OBS_SECS, ORBAX_ASSET_ID, ORBLZ_DEST_ASSET_ID, ORBLZ_SOURCE_ASSET_ID,
-    PREP_TTL_SECS, SEPOLIA_CHAIN_ID, SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID,
-    STELLAR_NATIVE_ASSET_ID, STELLAR_USDC_ASSET_ID,
+    is_in_flight, json_private_response, lookup_idem, network_str, page_response,
+    parse_canonical_amount, parse_evm_bytes, parse_hex32, parse_rfc3339_utc_seconds,
+    parse_snapshot_query, parse_uuid_bytes, post_ledger, push_intent_transition, push_len_bytes,
+    route_code, save_idem, serialize_json_str, stale_quote, state_conflict, submission_unknown_err,
+    unsupported_route, BackendState, BackendStore, GovernanceAction, IntentAggregate,
+    PreparationRecord, ProposalRow, QuoteRow, AGENT_FRESH_OBS_SECS, ORBAX_ASSET_ID,
+    ORBLZ_DEST_ASSET_ID, ORBLZ_SOURCE_ASSET_ID, PREP_TTL_SECS, SEPOLIA_CHAIN_ID,
+    SEPOLIA_NATIVE_ASSET_ID, SEPOLIA_USDC_ASSET_ID, STELLAR_NATIVE_ASSET_ID, STELLAR_USDC_ASSET_ID,
 };
 use axum::{
     extract::Request,
@@ -323,7 +323,9 @@ fn build_quote_for_request(
             && p.policy.treasury_id == req.treasury_id
             && p.policy.state == PolicyState::Active
     }) {
-        Some(active) => evaluate_policy_predicates(s, t_row, &active.policy, req, now).snapshot,
+        Some(active) => {
+            evaluate_policy_predicates(s, t_row, &active.policy, req, now, "", "").snapshot
+        }
         None => derive_scoped_hash(
             b"ORBITRA/QUOTE_SNAPSHOT/1",
             &[
@@ -620,7 +622,15 @@ pub async fn create_intent(
             beneficiary: quote_row.quote.beneficiary.clone(),
             action: quote_row.quote.action.clone(),
         };
-        let decision = evaluate_policy_predicates(&s, &t_row, &pol_row.policy, &q_req, now);
+        let decision = evaluate_policy_predicates(
+            &s,
+            &t_row,
+            &pol_row.policy,
+            &q_req,
+            now,
+            &ctx.session.user.wallet,
+            "",
+        );
         if !decision.allowed {
             return Err(ApiError::policy_denied(trace_id));
         }
@@ -954,7 +964,15 @@ pub async fn evaluate_intent(
             beneficiary: quote.beneficiary,
             action: quote.action,
         };
-        let decision = evaluate_policy_predicates(&s, &t_row, &policy, &q_req, now);
+        let decision = evaluate_policy_predicates(
+            &s,
+            &t_row,
+            &policy,
+            &q_req,
+            now,
+            &ctx.session.user.wallet,
+            intent_id,
+        );
         let _ = append_audit(
             &mut s,
             &ctx.session.user.org_id,
@@ -2695,6 +2713,45 @@ pub async fn list_proposals(
     page_response(items, &next, trace_id).await
 }
 
+/// Funds already committed toward a rebalance target, so the planner must not propose them again.
+fn counts_toward_target(reservation: Option<&ReservationState>, status: &Status) -> bool {
+    reservation == Some(&ReservationState::Held)
+        || is_in_flight(status)
+        || *status == Status::RetryPending
+}
+
+#[cfg(test)]
+mod planner_in_flight_tests {
+    use super::*;
+
+    #[test]
+    fn aud_17_planner_counts_every_held_or_in_flight_intent() {
+        let held = Some(&ReservationState::Held);
+        for s in [
+            Status::Reserved,
+            Status::Prepared,
+            Status::Submitted,
+            Status::SubmissionUnknown,
+        ] {
+            assert!(counts_toward_target(held, &s));
+        }
+        for s in [
+            Status::Finalized,
+            Status::Pending,
+            Status::Delayed,
+            Status::Delivered,
+            Status::RetryPending,
+        ] {
+            assert!(counts_toward_target(Some(&ReservationState::Used), &s));
+        }
+        assert!(!counts_toward_target(None, &Status::Authorized));
+        assert!(!counts_toward_target(
+            Some(&ReservationState::Released),
+            &Status::Cancelled
+        ));
+    }
+}
+
 pub async fn propose_plan(
     auth: &AuthState,
     backend: &BackendState,
@@ -2783,12 +2840,9 @@ pub async fn propose_plan(
                     agg.intent.org_id == ctx.session.user.org_id
                         && agg.intent.treasury_id == treasury_id
                         && agg.bound.source_asset == del_row.delegation.asset
-                        && matches!(
-                            agg.intent.status,
-                            Status::Reserved
-                                | Status::Pending
-                                | Status::Delivered
-                                | Status::RetryPending
+                        && counts_toward_target(
+                            agg.reservation.as_ref().map(|r| &r.state),
+                            &agg.intent.status,
                         )
                 })
                 .map(|agg| agg.bound.gross as u128)
@@ -2820,6 +2874,29 @@ pub async fn propose_plan(
                 Some((gross, fees)) if *gross == q_req.gross => Some(*fees),
                 _ => None,
             };
+            // AUD-13: never propose what every active policy would deny (pause, window, limits).
+            // Read the treasury again: it can change during the fee fetch.
+            let t_now = s
+                .treasuries
+                .get(treasury_id)
+                .ok_or_else(|| ApiError::not_found(trace_id))?;
+            if !s.policies.values().any(|p| {
+                p.policy.org_id == ctx.session.user.org_id
+                    && p.policy.treasury_id == treasury_id
+                    && p.policy.state == PolicyState::Active
+                    && evaluate_policy_predicates(
+                        &s,
+                        t_now,
+                        &p.policy,
+                        &q_req,
+                        now,
+                        &ctx.session.user.wallet,
+                        "",
+                    )
+                    .allowed
+            }) {
+                return Err(ApiError::policy_denied(trace_id));
+            }
             if auth.mode == orbitra_rail_common::Mode::Testnet && live_fees.is_none() {
                 q_req
             } else {
@@ -3836,7 +3913,7 @@ mod tests {
             asset: STELLAR_USDC_ASSET_ID.to_owned(),
             height: "1".to_owned(),
             block_hash: format!("0x{}", "22".repeat(32)),
-            observed: "0".to_owned(),
+            observed: "1000000".to_owned(),
             observed_at: format_utc_rfc3339(now),
         });
         {
@@ -3949,7 +4026,7 @@ mod tests {
         let (status, txt) = post(&admin, format!("{testnet}/api/v1/quotes"), 401, quote).await;
         assert_eq!(status, 503, "quote: {txt}");
         let plan = format!(
-            r#"{{"delegationId":"{del_id}","accountId":"{acc_id}","beneficiary":"{beneficiary}","target":"1000000"}}"#
+            r#"{{"delegationId":"{del_id}","accountId":"{acc_id}","beneficiary":"{beneficiary}","target":"2000000"}}"#
         );
         let url = format!("{testnet}/api/v1/treasuries/{tr_id}/agent-proposals");
         let (status, txt) = post(&operator, url, 402, plan).await;
