@@ -220,8 +220,8 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Review session security and treasury controls.",
     h1: "Settings",
     lead: "Review session security and treasury controls.",
-    orderedRegions: ["Identity", "Theme", "Pause", "Session"],
-    requiredControls: ["Change theme", "Pause transfers", "Resume transfers", "Sign out"],
+    orderedRegions: ["Identity", "Pause", "Session"],
+    requiredControls: ["Pause transfers", "Resume transfers", "Sign out"],
   },
 ];
 
