@@ -31,6 +31,8 @@ import { AppFrame } from "../app-shell";
 import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv } from "./transfer-bits";
 import { ruleNotice, useActorId } from "./approvals";
 import { NO_ASSET_NOTICE, useStellarUsdc } from "./suppliers";
+import { InvoiceFile } from "./more-ops";
+import { R4Only } from "./r4-bits";
 
 const CSV_COLUMNS = ["supplierId", "invoiceNumber", "asset", "scale", "amount", "dueAt", "attachmentId", "attachmentDigest"] as const;
 
@@ -246,6 +248,7 @@ export function InvoicesView() {
           )}
         </Card>
       </div>
+      <R4Only>{(ctx) => <InvoiceFile {...ctx} />}</R4Only>
     </AppFrame>
   );
 }

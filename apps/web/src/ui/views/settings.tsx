@@ -5,6 +5,8 @@ import { useTreasury, type ActionGuardResult } from "../../client";
 import { R3OrgSettingsPanel } from "../../components/r3-org-panels";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Button, Card, StatusNotice, CardHead, Kv, Pill } from "../primitives";
+import { Networks, TreasuryMembers } from "./more-ops";
+import { R4Only } from "./r4-bits";
 
 export function SettingsView() {
   const { state, activeTreasury, guard, toggleTreasuryPause, signOutSession } = useTreasury();
@@ -26,6 +28,7 @@ export function SettingsView() {
 {unknownSubmission ? <StatusNotice kind="interrupted">A submission for this treasury is unresolved{state.mode === "LOCAL" ? " (LOCAL fixture)" : ""}.</StatusNotice> : null}
         {feedback && !feedback.allowed ? <GuardedNotice guardResult={feedback} /> : null}
         <R3OrgSettingsPanel />
+        <R4Only>{(ctx) => <><TreasuryMembers {...ctx} /><Networks /></>}</R4Only>
         <div className="grid g2">
           <Card aria-labelledby="set-id-h">
             <CardHead title={<span id="set-id-h">Identity</span>} />

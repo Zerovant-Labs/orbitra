@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button, Card, Field, Kv, Pill } from "../primitives";
 import { PlanEditor } from "./b06-editor";
 import { dispatchLabel } from "./b06-plan";
-import { ActionForm, Loaded, R4Page, useLoad, type R4Ctx } from "./r4-bits";
+import { ActionForm, Json, Loaded, R4Page, useLoad, type R4Ctx } from "./r4-bits";
 
 const ADMIN = ["ADMIN"] as const;
 
@@ -114,6 +114,34 @@ function Settlement(ctx: R4Ctx) {
         </form>
       </Card>
       {id ? <div className="stack" key={id}><Plan {...ctx} id={id} /></div> : null}
+      <ActionForm
+        title="Sponsor allowance and adapters"
+        role={role}
+        result={(d) => <Json value={d} />}
+        actions={[
+          {
+            id: "allowance",
+            label: "Set sponsor allowance",
+            fields: [{ name: "allowance", label: "Allowance in atoms" }],
+            roles: ADMIN,
+            run: (b, m) => r3().setSponsorAllowance(treasuryId, b as never, m),
+          },
+          {
+            id: "adapter",
+            label: "Register or remove settlement adapter",
+            note: "Records which reviewed adapter a plan may lock to. It moves no funds.",
+            fields: [
+              { name: "address", label: "Reviewed adapter address" },
+              { name: "codeHash", label: "Adapter code hash" },
+              { name: "version", label: "Adapter version", type: "int" },
+              { name: "operation", label: "Adapter operation" },
+              { name: "registered", label: "Registered", type: "bool" },
+            ],
+            roles: ADMIN,
+            run: ({ registered, ...adapter }, m) => r3().setSettlementAdapter(treasuryId, { adapter, registered } as never, m),
+          },
+        ]}
+      />
       <PlanEditor
         title="New settlement plan"
         submitLabel="Create plan"
