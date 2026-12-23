@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FIXTURE_IDS, useTreasury } from "../../client";
-import { pickAsset } from "./environment-asset";
+import { pickAsset, withoutFixture } from "./environment-asset";
 
 export type AssetKey = "usdcStellar" | "usdcSepolia" | "orblz" | "orbax";
 
@@ -62,5 +62,5 @@ export function useLocalDefault(
       const value = next(previous ?? fallback);
       return previous === null && value === fallback ? null : value;
     });
-  return [typed ?? fallback, set];
+  return [withoutFixture(mode, typed ?? fallback, Object.values(FIXTURE_IDS)), set];
 }

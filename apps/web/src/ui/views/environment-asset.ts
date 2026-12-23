@@ -16,3 +16,8 @@ export function pickStellarUsdc(items: unknown): EnvironmentAsset | null {
   const found = pickAsset(items, "stellar:testnet", "USDC");
   return found?.id.startsWith("stellar:testnet/credit/USDC:") ? found : null;
 }
+
+/** Mode reads LOCAL until the runtime answers, so a fixture picked then must not reach TESTNET. */
+export function withoutFixture(mode: string, value: string, fixtures: readonly string[]): string {
+  return mode !== "LOCAL" && fixtures.includes(value) ? "" : value;
+}
