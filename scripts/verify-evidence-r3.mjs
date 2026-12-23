@@ -527,8 +527,73 @@ export function verifyR3EvidenceBundle(repoRoot) {
   };
 }
 
+const HORIZON_URL = "https://horizon-testnet.stellar.org";
+const SEPOLIA_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
+
+// A record's own `confirmed: true` is a claim. Every *tx_hash it names is looked up on the public testnets.
+export async function verifyR3TransactionsOnChain(repoRoot, fetchImpl = fetch) {
+  const sepoliaUrl = process.env.ORBITRA_SEPOLIA_RPC_URL || SEPOLIA_RPC_URL;
+  const wanted = new Map(); // hash -> { id, mayFail }
+  const collect = (node, id) => {
+    for (const [key, value] of Object.entries(node ?? {})) {
+      if (value && typeof value === "object") collect(value, id);
+      else if (key.endsWith("tx_hash") && typeof value === "string") {
+        const mayFail = key.startsWith("failed_") && (wanted.get(value)?.mayFail ?? true);
+        wanted.set(value, { id, mayFail });
+      }
+    }
+  };
+  const index = JSON.parse(fs.readFileSync(path.join(repoRoot, "evidence/r3/index.json"), "utf8"));
+  for (const entry of index.records) {
+    collect(JSON.parse(fs.readFileSync(path.join(repoRoot, entry.file), "utf8")), entry.id);
+  }
+
+  const getJson = async (url, init) => {
+    const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(15000) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+  const rpc = async (method, params) => {
+    const body = await getJson(sepoliaUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    if (!body || body.error) throw new Error(body?.error?.message ?? "no RPC response");
+    return body.result;
+  };
+
+  const errors = [];
+  let sepoliaChecked = false;
+  for (const [hash, { id, mayFail }] of wanted) {
+    try {
+      let succeeded = null;
+      if (hash.startsWith("0x")) {
+        if (!sepoliaChecked) {
+          if ((await rpc("eth_chainId", [])) !== "0xaa36a7") throw new Error("RPC is not Sepolia");
+          sepoliaChecked = true;
+        }
+        const receipt = await rpc("eth_getTransactionReceipt", [hash]);
+        if (receipt) succeeded = receipt.status === "0x1";
+      } else {
+        const tx = await getJson(`${HORIZON_URL}/transactions/${hash}`);
+        if (tx) succeeded = tx.successful === true;
+      }
+      if (succeeded === null) errors.push(`${id}: transaction not found on testnet: ${hash}`);
+      else if (!succeeded && !mayFail) errors.push(`${id}: transaction failed on testnet: ${hash}`);
+    } catch (err) {
+      errors.push(`${id}: could not check ${hash} on testnet: ${err.message}`);
+    }
+  }
+  return { ok: errors.length === 0, errors, checked: wanted.size };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const rootArg = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const args = process.argv.slice(2);
+  const offline = args.includes("--offline");
+  const dir = args.find((a) => !a.startsWith("--"));
+  const rootArg = dir ? path.resolve(dir) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const result = verifyR3EvidenceBundle(rootArg);
   if (!result.ok) {
     console.error(`R3 evidence verification FAILED (${result.errors.length} error(s)):`);
@@ -546,5 +611,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       process.exit(1);
     }
   }
-  console.log(`R3 evidence verification PASSED: ${result.summary.total}/${result.summary.expected} records, ${result.summary.artifacts} artifacts`);
+  let chainNote = "OFFLINE: transactions NOT checked on chain";
+  if (!offline) {
+    const onChain = await verifyR3TransactionsOnChain(rootArg);
+    if (!onChain.ok) {
+      console.error(`R3 on-chain verification FAILED (${onChain.errors.length} error(s)):`);
+      for (const err of onChain.errors) console.error(`  - ${err}`);
+      process.exit(1);
+    }
+    chainNote = `${onChain.checked} transactions found on testnet`;
+  }
+  console.log(`R3 evidence verification PASSED: ${result.summary.total}/${result.summary.expected} records, ${result.summary.artifacts} artifacts; ${chainNote}`);
 }
