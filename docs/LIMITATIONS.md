@@ -72,7 +72,7 @@ Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merg
 | `AUD-34` | Medium | Accepted limitation (owner decision) | Funding approval is single-admin, with no threshold or on-chain amount binding. The approval moves no tokens and reserves nothing. |
 | `AUD-42` | Medium | Open | Live proofs still bind to commit `563cc69`. |
 | `AUD-12` | Low | Fixed in the indexer (`9be3b4d`) | One source transaction backs one intent across routes. No database constraint, so writes outside the indexer are not guarded. |
-| `AUD-01` | Low | Partly fixed (`8f885df`, `9f6af16`) | The indexer opens a `LEDGER_UNBALANCED` incident for an overdrawn `held`, `transit`, `fees`, `deposit`, `beneficiary`, `claim` or `discrepancy` bucket. `free` is not checked, a closed incident does not reopen, and no API route serves incident records. Settlement `reconcile()` still runs only in tests. |
+| `AUD-01` | Low | Partly fixed (`8f885df`, `9f6af16`) | The indexer opens a `LEDGER_UNBALANCED` incident for an overdrawn `held`, `transit`, `fees`, `deposit`, `beneficiary`, `claim` or `discrepancy` bucket. `free` is not checked, a closed incident does not reopen, and the API only lists incident records: it cannot assign or resolve them. Settlement `reconcile()` still runs only in tests. |
 | `AUD-07` | Low | Partly fixed (`ef54635`) | New API ledger entry IDs are random. Indexer and settlement IDs are still unsalted and deterministic. Existing rows keep their old IDs. |
 | `AUD-25` | Low | Fixed (`297e6fd`) | The planner denies a snapshot with no agent identity. |
 | `AUD-24` | Low | Open | Agent leases hold after a restart only if the caller passes the saved proposals. |

@@ -33,7 +33,7 @@ Every row is verified locally or with fixtures only. None has live proof, indepe
 | Qualifications | `/app/qualifications` | Blocked: no approved netting protocol (D-076) and no corridor evidence. No netting or atomic FX claim. |
 | Agent tools, funding, forecasts | `/app/agent-tools`, `/app/funding`, `/app/forecasts` | Proposals and forecasts are advisory. |
 | Webhooks | none | Signed delivery with 30-day retry and endpoint probe. Tested with a local double only; no external delivery proof. |
-| Incidents | `/app/incidents` | The server has no incident routes. |
+| Incidents | `/app/incidents` | Read-only list. No assign or resolve route. Not deployed. |
 
 ## On branch `work/testnet-completion` (PR 42, not merged, not deployed)
 
