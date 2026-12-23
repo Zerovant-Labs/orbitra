@@ -11,6 +11,8 @@ The indexer checkpoints closed ledgers and finalized blocks atomically and pause
 
 1. On indexer restart between observation and commit, reload last checkpoint and replay overlapping ledger range idempotently.
 2. On provider delay (`> 30 min`), flag `DELAYED` and continue observing the original provider key.
+3. On `BALANCE_STALE` for USDC in `TESTNET`, check that the indexer runs and that its Stellar and Sepolia RPC reads succeed.
+4. Read recorded incidents at `GET /api/v1/treasuries/{id}/incidents`. A `LEDGER_UNBALANCED` incident reopens if a later posting drains the same bucket again.
 
 ## Expected result
 

@@ -58,6 +58,8 @@ Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`r
    Send no other transaction from the deployer while `broadcast` runs: the contract addresses depend on its nonce.
    If `broadcast` stops after it writes the journal, do not retry. Check each transaction in the journal on the explorer first.
 
+A live CCTP run in both directions, with contracts deployed by these scripts and the CLI, is recorded in `evidence/e01/testnet/cctp-live.md`. `config/testnet.manifest.json` still names the earlier contracts.
+
 ## Recorded Upstream Pinned Testnet Contracts
 
 - **Circle CCTP V2 Stellar Testnet (`domain 27`):** Messenger `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP`, Transmitter `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY`, Forwarder `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ`

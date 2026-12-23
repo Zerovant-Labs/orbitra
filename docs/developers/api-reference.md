@@ -12,6 +12,7 @@ Orbitra exposes OpenAPI `3.1.0` JSON endpoints (`API 1.0.0`) over same-origin HT
 - Public read endpoints: `GET /healthz`, `GET /readyz`, `GET /api/v1/capabilities`, `GET /api/v1/networks`, `GET /api/v1/assets`, `GET /api/v1/routes`.
 - Auth endpoints: `POST /api/v1/auth/challenge`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`, `GET /api/v1/me`.
 - Intent lifecycle: `POST /api/v1/quotes`, `POST /api/v1/treasuries/{id}/intents`, `POST .../evaluate`, `POST .../approvals`, `POST .../prepare`, `POST .../submit`, `GET .../receipt`, `GET .../recovery`.
+- Incident records: `GET /api/v1/treasuries/{id}/incidents` (`ADMIN`, `OPERATOR`, `AUDITOR`; `limit` and `cursor`). Read-only: assign and resolve are not served.
 
 ## Expected result
 
