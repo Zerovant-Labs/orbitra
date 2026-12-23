@@ -4,13 +4,30 @@ import { Orbitra, OrbitraUnavailableError } from "@orbitra/sdk";
 import { SkeletonRows } from "../skeleton";
 import { useCallback, useEffect, useState } from "react";
 import type { CanonicalRouteEntry } from "../../docs";
+import { probe, type ProbeResult } from "../../probe";
 import { AlertBox, Card, Coin, Icon, Pill, toRouteView, type Tone } from "./kit";
 
 interface CheckState {
   status: "OK" | "DEGRADED" | "UNKNOWN";
   detail: string;
   checkedAt: string | null;
+  lastOkAt?: string | null;
 }
+
+/** Keeps the last good observation so a failed probe shows how stale it is. */
+const observed = (next: ProbeResult, detail: string) => (prev: CheckState): CheckState => ({
+  status: next.status,
+  detail,
+  checkedAt: next.checkedAt,
+  lastOkAt: next.status === "OK" ? next.checkedAt : prev.lastOkAt,
+});
+
+const staleNote = (s: CheckState) =>
+  s.status !== "OK" && s.lastOkAt ? (
+    <p className="small">
+      Last OK: {s.lastOkAt} ({Math.max(0, Math.round((Date.now() - Date.parse(s.lastOkAt)) / 1000))}s ago, stale)
+    </p>
+  ) : null;
 
 const tone = (s: CheckState["status"]): Tone => (s === "OK" ? "success" : s === "DEGRADED" ? "warn" : "info");
 
@@ -45,13 +62,13 @@ export function StatusConsole({
       ? "Probing @orbitra/sdk capabilities endpoint."
       : "Foundation SDK client returns DEPENDENCY_UNAVAILABLE in local mode.",
   );
+  const [routesObserved, setRoutesObserved] = useState(false);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [specDigest, setSpecDigest] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
-    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const t0 = performance.now();
 
     try {
       const base = isTestnet && typeof window !== "undefined" ? window.location.origin : undefined;
@@ -68,70 +85,30 @@ export function StatusConsole({
       );
     }
 
-    try {
-      const [healthRes, readyRes, routesRes] = await Promise.all([
-        fetch("/healthz", { cache: "no-store", signal: AbortSignal.timeout(4000) }),
-        fetch("/readyz", { cache: "no-store", signal: AbortSignal.timeout(4000) }),
-        fetch("/api/v1/routes?limit=20", { cache: "no-store", signal: AbortSignal.timeout(4000) }).catch(() => null),
-      ]);
-      const elapsed = Math.max(
-        1,
-        Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0),
-      );
-      setLatencyMs(elapsed);
+    const timed = probe("/healthz").then((r) => {
+      setLatencyMs(Math.max(1, Math.round(performance.now() - t0)));
+      return r;
+    });
+    const [health, ready, caps] = await Promise.all([
+      timed,
+      probe("/readyz"),
+      fetch("/api/v1/routes?limit=20", { cache: "no-store", signal: AbortSignal.timeout(4000) })
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const payload = (await res.json()) as Capability[] | { items?: Capability[] } | null;
+          return Array.isArray(payload) ? payload : Array.isArray(payload?.items) ? payload.items : null;
+        })
+        .catch(() => null),
+    ]);
 
-      if (routesRes?.ok) {
-        const payload = (await routesRes.json().catch(() => null)) as Capability[] | { items?: Capability[] } | null;
-        const caps = Array.isArray(payload) ? payload : Array.isArray(payload?.items) ? payload.items : null;
-        if (caps) {
-          const byId = new Map(caps.map((c) => [c.route, c]));
-          setLiveRoutes(routes.map((e) => (byId.get(e.capability.route) ? { ...e, capability: byId.get(e.capability.route)! } : e)));
-        }
-      }
-
-      const healthCt = healthRes.headers.get("content-type") || "";
-      const readyCt = readyRes.headers.get("content-type") || "";
-      if (healthRes.ok && readyRes.ok && healthCt.includes("application/json") && readyCt.includes("application/json")) {
-        const h = (await healthRes.json()) as { status?: string; checkedAt?: string };
-        const r = (await readyRes.json()) as { status?: string; checkedAt?: string };
-        const checkedAt = r.checkedAt || h.checkedAt || nowIso;
-        setApi({
-          status: h.status === "OK" ? "OK" : "DEGRADED",
-          detail: `API responded (${h.status ?? "OK"}) in ${elapsed}ms at ${checkedAt}.`,
-          checkedAt,
-        });
-        setIndexing({
-          status: r.status === "OK" ? "OK" : "DEGRADED",
-          detail: `PostgreSQL and indexer readiness returned ${r.status ?? "UNKNOWN"} at ${checkedAt}.`,
-          checkedAt,
-        });
-      } else {
-        setApi({
-          status: "UNKNOWN",
-          detail: isTestnet
-            ? "Live API endpoints (/healthz, /readyz) did not return JSON."
-            : "Live API endpoints (/healthz, /readyz) are not running in standalone local web mode.",
-          checkedAt: nowIso,
-        });
-        setIndexing({
-          status: "UNKNOWN",
-          detail: "Indexer readiness unavailable without running backend service.",
-          checkedAt: nowIso,
-        });
-      }
-    } catch {
-      setLatencyMs(null);
-      setApi({
-        status: "UNKNOWN",
-        detail: isTestnet
-          ? "Could not reach backend API. Verify service health before submitting operations."
-          : "Could not reach backend API in local mode. Start orbitra-api to enable live checks.",
-        checkedAt: nowIso,
-      });
-      setIndexing({ status: "UNKNOWN", detail: "Indexer cursor status unavailable.", checkedAt: nowIso });
-    } finally {
-      setLoading(false);
+    setApi(observed(health, `/healthz: ${health.reason}.`));
+    setIndexing(observed(ready, `/readyz (PostgreSQL and indexer): ${ready.reason}.`));
+    setRoutesObserved(caps !== null);
+    if (caps) {
+      const byId = new Map(caps.map((c) => [c.route, c]));
+      setLiveRoutes(routes.map((e) => (byId.get(e.capability.route) ? { ...e, capability: byId.get(e.capability.route)! } : e)));
     }
+    setLoading(false);
   }, [isTestnet, routes]);
 
   useEffect(() => {
@@ -139,14 +116,16 @@ export function StatusConsole({
   }, [isTestnet, refresh]);
 
   const views = liveRoutes.map((e) => ({ v: toRouteView(e), checkedAt: e.capability.checkedAt }));
+  const confirmed =
+    routesObserved && api.status === "OK" && indexing.status === "OK" && views.every(({ v }) => v.available);
 
   return (
     <div className="wrap page-block stack">
       <div className="between wraprow">
         <div className="flex wraprow">
           <Pill tone="brand">Mode: {mode}</Pill>
-          <Pill tone={isTestnet ? "success" : "info"}>
-            {isTestnet ? "Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
+          <Pill tone="info">
+            {isTestnet ? "Historical testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
           </Pill>
         </div>
         <button type="button" className="btn primary" onClick={refresh} disabled={loading} aria-busy={loading}>
@@ -174,6 +153,7 @@ export function StatusConsole({
           <div className="reveal">
           <p className="small">{api.detail}</p>
           <p className="small">Last observed: {api.checkedAt ?? "not yet observed"}</p>
+          {staleNote(api)}
           {latencyMs !== null ? <p className="small mono">Probe RTT: {latencyMs}ms</p> : null}
           <p className="small">{sdkNotice}</p>
           {specDigest ? <p className="small mono">Canonical spec digest: {specDigest}</p> : null}
@@ -194,6 +174,7 @@ export function StatusConsole({
             <div className="reveal">
               <p className="small">{indexing.detail}</p>
               <p className="small">Last observed: {indexing.checkedAt ?? "not yet observed"}</p>
+              {staleNote(indexing)}
             </div>
           )}
         </Card>
@@ -205,7 +186,7 @@ export function StatusConsole({
             <h3 id="status-routes-heading">Route availability</h3>
             <p className="small">
               {isTestnet
-                ? "All four directed routes are enabled by the signed TESTNET manifest."
+                ? "All four directed routes are enabled by the signed TESTNET manifest. Enabled is not the same as healthy now."
                 : "Local configuration disables all cross-chain routes until live testnet proof and operator sign-off are published."}
             </p>
           </div>
@@ -231,10 +212,12 @@ export function StatusConsole({
                 <Pill tone={v.evidence === "LIVE_VERIFIED" ? "success" : v.evidence === "UNSUPPORTED" ? "error" : "warn"}>
                   {v.evidence === "LIVE_VERIFIED" ? "Live testnet proof" : v.evidence === "UNSUPPORTED" ? "Unsupported" : "Documented"}
                 </Pill>
-                <Pill tone={v.available ? "success" : "error"}>{v.available ? "Available" : "Unavailable"}</Pill>
+                <Pill tone={!routesObserved ? "info" : v.available ? "success" : "error"}>
+                  {!routesObserved ? "Availability unknown" : v.available ? "Available" : "Unavailable"}
+                </Pill>
               </div>
             </div>
-            <div className="small">Last observed: {checkedAt}</div>
+            <div className="small">{routesObserved ? "Last observed" : "Manifest record, not a probe"}: {checkedAt}</div>
           </div>
         ))}
       </Card>
@@ -242,15 +225,17 @@ export function StatusConsole({
       <Card aria-labelledby="status-incidents-heading">
         <div className="between">
           <Icon name="alert" size={20} />
-          <Pill tone={isTestnet ? "success" : "info"}>{isTestnet ? "Routes enabled" : "Unknown"}</Pill>
+          <Pill tone={confirmed ? "success" : "info"}>{confirmed ? "Probes OK" : "Unconfirmed"}</Pill>
         </div>
         <h3 id="status-incidents-heading" style={{ margin: "14px 0 5px" }}>
           Incident notes
         </h3>
         <p className="small">
-          {isTestnet
-            ? "All four directed routes across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are operational on Stellar Testnet and Ethereum Sepolia (L01-L08 verified)."
-            : "Live testnet proof is only published in TESTNET mode. Start orbitra-api with ORBITRA_MODE=TESTNET and a verified manifest to view live route status."}
+          {!isTestnet
+            ? "Live testnet proof is only published in TESTNET mode. Start orbitra-api with ORBITRA_MODE=TESTNET and a verified manifest to view live route status."
+            : confirmed
+              ? "API, readiness and route probes answered OK when this page last checked."
+              : "Current route health is not confirmed. L01-L08 are historical testnet transfers, not a live health signal."}
         </p>
       </Card>
     </div>
