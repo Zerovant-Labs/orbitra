@@ -80,7 +80,7 @@ export function SuppliersView() {
     const client = getSessionClient();
     if (!client) return;
     void run(async () => {
-      const proof = await supplierService.challenge(client, dir.treasuryId, payee.id, payee.version);
+      const proof = await supplierService.challenge(client, dir.treasuryId, payee.id, dir.suppliers.find((s) => s.id === payee.supplierId)?.revision ?? payee.version);
       setProofs((x) => ({ ...x, [payee.id]: proof }));
     });
   }

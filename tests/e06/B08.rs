@@ -244,7 +244,7 @@ impl Env {
                 json!({"revision": 2}),
             )
             .await;
-        let payload = base64_decode(c["payload"].as_str().unwrap()).unwrap();
+        let payload = base64_decode(c["challenge"].as_str().unwrap()).unwrap();
         let raw = String::from_utf8(payload.clone()).unwrap();
         let nonce = raw.lines().find_map(|l| l.strip_prefix("nonce:")).unwrap();
         self.ok(

@@ -14,10 +14,10 @@ use axum::{
 };
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use orbitra_rail_common::{
-    BindPlanInput, Challenge, CreateInvoiceInput, CreatePlanInput, CreateSupplierInput,
-    DecideInvoiceInput, DecideInvoiceInputDecision, ErrorCode, File, ImportInvoicesInput, Invoice,
-    InvoiceState, Leg, Mode, NetworkId, Payee, PayeeChallengeInput, PayeeState, Plan, PlanState,
-    ProofKind, RevisePayeeInput, RevisionAck, Role, Supplier, SupplierStatus, VerifyPayeeInput,
+    BindPlanInput, CreateInvoiceInput, CreatePlanInput, CreateSupplierInput, DecideInvoiceInput,
+    DecideInvoiceInputDecision, ErrorCode, File, ImportInvoicesInput, Invoice, InvoiceState, Leg,
+    Mode, NetworkId, Payee, PayeeChallengeInput, PayeeState, Plan, PlanState, Proof, ProofKind,
+    RevisePayeeInput, RevisionAck, Role, Supplier, SupplierStatus, VerifyPayeeInput,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -880,9 +880,9 @@ pub async fn payee_challenge(
         expires_at: expires,
         consumed_at: None,
     };
-    let out = Challenge {
-        id: rec.id.clone(),
-        payload: rec.payload_b64.clone(),
+    let out = Proof {
+        nonce: rec.nonce.clone(),
+        challenge: rec.payload_b64.clone(),
         expires_at: format_utc_rfc3339(expires),
     };
     let cid = rec.id.clone();

@@ -1366,6 +1366,14 @@ describe("E08-C A82 (B2B-04 / B2B-05) - supplier, invoice, verification and appr
     assert.equal(calls.length, 1);
     assert.match(calls[0], /\/challenge$/);
 
+    // The API revision is the supplier's, which moves independently of the payee version.
+    const bodies: unknown[] = [];
+    await svc.verifyPayeeWithSignature({
+      client: { requestJson: async (_m: string, _p: string, o: { body: unknown }) => { bodies.push(o.body); return { status: 200, data: { nonce: H1, challenge: "c", expiresAt: "2026-12-21T00:00:00Z" }, headers: new Headers() }; }, getCsrfToken: () => "x" } as never,
+      treasuryId: "t", payee: p, supplier: { ...(supplier as object), revision: 7 } as never, actorId: "r", nowMs: now, sign: async () => "sig",
+    });
+    assert.deepEqual(bodies, [{ revision: 7 }, { revision: 7, nonce: H1, signature: "sig" }]);
+
     // A challenge the payee already signed is reused, not replaced by a new one.
     calls.length = 0;
     await svc.verifyPayeeWithSignature({

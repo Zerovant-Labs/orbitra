@@ -2329,7 +2329,7 @@ mod a63 {
         );
         let (_, ch) = challenge(&e, &pid, 2).await;
         let (sk, _) = g_addr(10);
-        let payload = ch["payload"].as_str().unwrap();
+        let payload = ch["challenge"].as_str().unwrap();
         let sig = crate::auth::base64_encode(
             &sk.sign(&crate::auth::base64_decode(payload).unwrap())
                 .to_bytes(),
@@ -2370,7 +2370,7 @@ mod a63 {
         let p1 = p1["id"].as_str().unwrap().to_owned();
         let (_, c1) = challenge(&e, &p1, 2).await;
         let (sk1, _) = g_addr(11);
-        let pl1 = c1["payload"].as_str().unwrap().to_owned();
+        let pl1 = c1["challenge"].as_str().unwrap().to_owned();
         let sig1 = crate::auth::base64_encode(
             &sk1.sign(&crate::auth::base64_decode(&pl1).unwrap())
                 .to_bytes(),
@@ -2397,7 +2397,7 @@ mod a63 {
         let (st, v) = challenge(&e, &p2, 2).await;
         assert_eq!((st, v["code"].as_str()), (409, Some("PAYEE_STALE")));
         let (_, c2) = challenge(&e, &p2, 3).await;
-        let pl2 = c2["payload"].as_str().unwrap().to_owned();
+        let pl2 = c2["challenge"].as_str().unwrap().to_owned();
         let (sk2, _) = g_addr(12);
         let sig2 = crate::auth::base64_encode(
             &sk2.sign(&crate::auth::base64_decode(&pl2).unwrap())
@@ -2431,7 +2431,7 @@ mod a63 {
         let (_, p) = revise(&e, &sid, 1, "stellar:testnet", STELLAR_USDC, &addr).await;
         let pid = p["id"].as_str().unwrap().to_owned();
         let (_, c) = challenge(&e, &pid, 2).await;
-        let payload = c["payload"].as_str().unwrap().to_owned();
+        let payload = c["challenge"].as_str().unwrap().to_owned();
         let nonce = nonce_of(&payload);
         let msg = crate::auth::base64_decode(&payload).unwrap();
         // wrong wallet signature
@@ -2456,11 +2456,11 @@ mod a63 {
         let (_, p2) = revise(&e, &sid, 2, "stellar:testnet", STELLAR_USDC, &g_addr(14).1).await;
         let p2 = p2["id"].as_str().unwrap().to_owned();
         let (_, c2) = challenge(&e, &p2, 3).await;
-        assert_ne!(c2["payload"], payload);
+        assert_ne!(c2["challenge"], payload);
         let (st, v) = verify(&e, &e.op, &p2, 3, &nonce, &sig).await;
         assert_eq!((st, v["code"].as_str()), (422, Some("INVALID_PROOF")));
         // expired challenge
-        let pl = c2["payload"].as_str().unwrap().to_owned();
+        let pl = c2["challenge"].as_str().unwrap().to_owned();
         let n2 = nonce_of(&pl);
         let (sk14, _) = g_addr(14);
         let s14 = crate::auth::base64_encode(
@@ -2577,7 +2577,7 @@ mod a63 {
         let (_, p) = revise(&e, &sid, 1, "stellar:testnet", STELLAR_USDC, &addr).await;
         let pid = p["id"].as_str().unwrap().to_owned();
         let (_, c) = challenge(&e, &pid, 2).await;
-        let pl = c["payload"].as_str().unwrap().to_owned();
+        let pl = c["challenge"].as_str().unwrap().to_owned();
         let sig = crate::auth::base64_encode(
             &sk.sign(&crate::auth::base64_decode(&pl).unwrap())
                 .to_bytes(),

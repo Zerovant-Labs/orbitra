@@ -1867,7 +1867,7 @@ mod a66 {
             )
             .await;
         assert_eq!(st, 200, "{c}");
-        let payload = c["payload"].as_str().unwrap();
+        let payload = c["challenge"].as_str().unwrap();
         let raw = String::from_utf8(crate::auth::base64_decode(payload).unwrap()).unwrap();
         let nonce = format!(
             "0x{}",
@@ -1955,7 +1955,7 @@ mod a66 {
             )
             .await;
         assert_eq!(st, 200, "{c}");
-        let payload = c["payload"].as_str().unwrap();
+        let payload = c["challenge"].as_str().unwrap();
         let raw = String::from_utf8(crate::auth::base64_decode(payload).unwrap()).unwrap();
         let nonce = format!(
             "0x{}",
