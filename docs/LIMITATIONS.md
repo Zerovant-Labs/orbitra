@@ -75,7 +75,7 @@ Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merg
 | `AUD-01` | Low | Partly fixed (`8f885df`, `9f6af16`) | The indexer opens a `LEDGER_UNBALANCED` incident for an overdrawn `held`, `transit`, `fees`, `deposit`, `beneficiary`, `claim` or `discrepancy` bucket. `free` is not checked, a closed incident does not reopen, and the API only lists incident records: it cannot assign or resolve them. Settlement `reconcile()` still runs only in tests. |
 | `AUD-07` | Low | Partly fixed (`ef54635`) | New API ledger entry IDs are random. Indexer and settlement IDs are still unsalted and deterministic. Existing rows keep their old IDs. |
 | `AUD-25` | Low | Fixed (`297e6fd`) | The planner denies a snapshot with no agent identity. |
-| `AUD-24` | Low | Open | Agent leases hold after a restart only if the caller passes the saved proposals. |
+| `AUD-24` | Low | Partly fixed | The API holds a 30 s lease from stored proposals, per process. API instances do not share it. The planner crate still needs the caller's saved proposals. |
 | `AUD-27` | Low | Fixed (`8391a1e`) | The decision snapshot binds actor, intent, account, route, asset, action, balance observation, spend totals and reasons. Quote snapshots carry no actor or intent ID. |
 | `AUD-31` | Low | By design | Outside strict live mode a failed preparation falls back to the local simulation; `TESTNET` returns 503 when a preparation yields nothing. |
 | All other IDs | - | No defect found in the static read | Coverage checks were shallow for `AUD-06`, `AUD-10`, `AUD-15`, `AUD-16`, `AUD-23`, `AUD-33` and `AUD-39`. |

@@ -6,7 +6,7 @@ use std::fmt;
 pub use orbitra_rail_common::*;
 
 const OBSERVATION_MAX_AGE_SECS: u64 = 60;
-const DELEGATION_LEASE_SECS: u64 = 30;
+pub const DELEGATION_LEASE_SECS: u64 = 30;
 const MAX_AMOUNT_DIGITS: usize = 38;
 const MAX_TEXT_LEN: usize = 256;
 
