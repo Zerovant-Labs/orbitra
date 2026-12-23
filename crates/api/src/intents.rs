@@ -3041,6 +3041,25 @@ pub async fn propose_plan(
                 if !creatable {
                     return Err(ApiError::policy_denied(trace_id));
                 }
+                // AUD-24: the persisted proposal is the delegation lease, so it survives a restart.
+                let held = s.proposals.iter().rev().find(|p| {
+                    p.proposal.org_id == *org
+                        && p.proposal.delegation_id == body.delegation_id
+                        && parse_rfc3339_utc_seconds(&p.proposal.created_at).is_ok_and(|at| {
+                            now.saturating_sub(at) < orbitra_agent::DELEGATION_LEASE_SECS
+                        })
+                });
+                if let Some(held) = held {
+                    let same = held.proposal.target == body.target
+                        && s.quotes.get(&held.proposal.quote_id).is_some_and(|h| {
+                            h.quote.account_id == body.account_id
+                                && h.quote.beneficiary == body.beneficiary
+                        });
+                    if !same {
+                        return Err(ApiError::policy_denied(trace_id));
+                    }
+                    break held.proposal.clone();
+                }
                 quote_row.row_no = s.alloc_row_no();
                 let snapshot = quote_row.quote.snapshot.clone();
                 s.quotes.insert(quote_id.clone(), quote_row);

@@ -602,6 +602,34 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         "100000000"
     );
 
+    // AUD-24: the stored proposal is the lease; a repeat returns it, another one is blocked.
+    let lease = |target: &str| PlanRequest {
+        delegation_id: del_id.clone(),
+        account_id: account.id.clone(),
+        beneficiary: EVM_BENEFICIARY.to_owned(),
+        target: target.to_owned(),
+    };
+    let proposals_path = format!("/api/v1/treasuries/{treasury_id}/agent-proposals");
+    let again_r = authed_post!(
+        addr,
+        &agent_a,
+        &proposals_path,
+        "00000000-0000-4000-8000-1000000000b0",
+        lease("60000000")
+    );
+    assert_eq!(parse_json!(again_r, AgentProposal).id, proposal.id);
+    let other_r = authed_post!(
+        addr,
+        &agent_a,
+        &proposals_path,
+        "00000000-0000-4000-8000-1000000000b1",
+        lease("65000000")
+    );
+    assert_eq!(other_r.error().code, ErrorCode::PolicyDenied);
+    for p in backend.store.write().unwrap().proposals.iter_mut() {
+        p.proposal.created_at = "2026-01-01T00:00:00Z".to_owned();
+    }
+
     // AUD-13: a deficit above the limits and the balance is bounded, not denied.
     let mut low = backend.store.read().unwrap().balances[&(
         ORG_A.to_owned(),
