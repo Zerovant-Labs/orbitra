@@ -24,4 +24,20 @@ describe("B04/B05/B06 screens", async () => {
     assert.match(b06, /PLAN_NOT_LOADED/);
     for (const v of ["b04", "b05", "b06"]) assert.doesNotMatch(await src(`src/ui/views/${v}.tsx`), /fixture|mock/i);
   });
+
+  it("previews a split the way the service allocates it", async () => {
+    const { checkPlan, dispatchLabel } = await import("../../apps/web/src/ui/views/b06-plan.ts");
+    const leg = (n: number, mode: "fixed" | "bps", value: string) => ({ recipient: `0x${String(n).repeat(40)}`, mode, value, minShares: "" });
+    const draft = { asset: "USDC", network: "eip155:11155111", net: "101", feeCap: "0", sponsorAtoms: "0" };
+    const ok = checkPlan({ ...draft, legs: [leg(1, "fixed", "1"), leg(2, "bps", "3333"), leg(3, "bps", "3333"), leg(4, "bps", "3334")] });
+    assert.deepEqual(ok.errors, []);
+    assert.deepEqual(ok.amounts, [1n, 33n, 33n, 34n]);
+    assert.equal(ok.remainder, 0n);
+    assert.equal(checkPlan({ ...draft, legs: [leg(1, "fixed", "100")] }).remainder, 1n);
+    for (const legs of [[leg(1, "bps", "9999")], [leg(1, "fixed", "102")], [leg(1, "bps", "5000"), leg(1, "bps", "5000")], [leg(0, "bps", "10000")]]) {
+      assert.notDeepEqual(checkPlan({ ...draft, legs }).errors, []);
+    }
+    assert.equal(dispatchLabel("LOCKED", [{ state: "PENDING" }]), "Awaiting execution");
+    assert.equal(dispatchLabel("LOCKED", [{ state: "APPLIED" }]), "Locked, not proof of payment");
+  });
 });
