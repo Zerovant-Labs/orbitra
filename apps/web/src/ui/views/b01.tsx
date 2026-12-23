@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { GovernanceProposal } from "@orbitra/sdk/r3";
+import { useTreasury } from "../../client";
+import { submitSignedXdr } from "../../submit-xdr";
 import { AlertBox, Button, Empty, Kv, Pill } from "../primitives";
 import { Lookup } from "./b04";
 import { ActionForm, FactRow, Json, Loaded, R4Page, useLoad, type R4Action, type R4Ctx } from "./r4-bits";
@@ -16,7 +18,35 @@ const ASSET = { name: "asset", label: "Full asset id (a ticker is not accepted)"
 const ROUTE = { name: "route", label: "Route", options: ROUTES };
 const POLICY = { name: "policyId", label: "Policy id" };
 
-/** An unsigned transaction record. It grants nothing until it is signed elsewhere and the chain confirms it. */
+/** The controller rejects a signed XDR that differs from the recorded one; the chain decides the outcome. */
+function SignProposal({ p }: { p: GovernanceProposal }) {
+  const { walletController } = useTreasury();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  async function sign() {
+    setBusy(true);
+    setNote("");
+    try {
+      const scope = walletController?.getSnapshot().activeScope;
+      if (!walletController || scope?.address !== p.signer) throw new Error(`Connect the signer wallet ${p.signer}.`);
+      const { signedTxXdr } = await walletController.signStellarXdr(p.unsigned);
+      const hash = await submitSignedXdr(signedTxXdr);
+      setNote(`Submitted ${hash}. Reload for the chain result.`);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "Signing failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Button disabled={busy} onClick={() => void sign()}>{busy ? "Signing..." : "Sign and submit"}</Button>
+      {note ? <p role="status" className="mono">{note}</p> : null}
+    </>
+  );
+}
+
+/** An unsigned transaction record. It grants nothing until it is signed and the chain confirms it. */
 export function ProposalCard({ p }: { p: GovernanceProposal }) {
   const expired = p.expiresAt !== null && Date.parse(String(p.expiresAt)) < Date.now();
   const tone = p.result.status === "CONFIRMED" ? "success" : p.result.status === "FAILED" ? "error" : "warn";
@@ -38,6 +68,7 @@ export function ProposalCard({ p }: { p: GovernanceProposal }) {
       <Kv label="Unsigned transaction">
         <textarea readOnly rows={3} value={p.unsigned} aria-label={`Unsigned transaction for proposal ${p.id}`} />
       </Kv>
+      {!expired && p.network === "stellar:testnet" && p.result.status !== "CONFIRMED" && p.result.status !== "FAILED" ? <SignProposal p={p} /> : null}
     </details>
   );
 }
