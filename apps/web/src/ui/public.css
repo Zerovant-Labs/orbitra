@@ -97,11 +97,6 @@ html[data-theme="light"] body:not(:has(.app-layout))::before {
   --rail-soft: rgb(24 24 30 / 0.05);
 }
 
-/* The blurred particle field read as haze over the headline. */
-.hero .orb-hero-starfield {
-  display: none;
-}
-
 /* Hero trace: one framed panel with a header, body and footer, sized to sit in the first screen. */
 html[data-theme] .hero .trace {
   max-width: 500px;

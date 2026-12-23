@@ -1420,8 +1420,8 @@ html:root .hero-home .hero-title .line.payoff{font-size:1em;white-space:normal;w
 html:root:root body{background:var(--bg)}
 html:root *{text-shadow:none}
 html:root :is(.card,.stat,.panel,.btn){box-shadow:none}
-html:root :is(.btn,.card)::before,html:root .btn::after{display:none}
-html:root .btn.primary{background:var(--primary);color:var(--primary-ink);border-color:var(--primary)}
+html:root :is(.btn:not(.primary),.card)::before,html:root .btn:not(.primary)::after{display:none}
+html[data-theme]:root:root:root .btn.primary{--gleam-base:var(--primary);--gleam-accent:var(--lit2);--gleam-soft:var(--lit3);color:var(--primary-ink)}
 html:root body::before,html:root body::after{display:none}
 /* Radius scale: 8 controls, 12 surfaces, pill for chips only. */
 :root:root:root{--radius:12px;--radius-sm:8px}
