@@ -3554,6 +3554,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       const expectedNetwork: NetworkId =
         phase === "RETRY" ||
         phase === "RECLAIM" ||
+        phase === "MINT" ||
+        phase === "DEPOSIT" ||
         (phase === "DISPATCH" && bundle?.route === "cctp-sepolia-stellar-usdc-v1")
           ? "eip155:11155111"
           : "stellar:testnet";
@@ -3562,7 +3564,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         expectedNetwork,
         hasUnknownSubmission: bundle?.intent.status === "SUBMISSION_UNKNOWN",
         isBeneficiaryWallet:
-          phase === "RETRY" || phase === "RECLAIM"
+          phase === "RETRY" || phase === "RECLAIM" || phase === "DEPOSIT"
             ? state.activeAddress.toLowerCase() === (bundle?.beneficiary ?? "").toLowerCase()
             : true,
         bypassPause: phase === "RETRY" || phase === "RECLAIM",

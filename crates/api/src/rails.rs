@@ -1753,6 +1753,62 @@ fn cctp_dispatch_error(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Sepolia calls that finish an outbound CCTP transfer: the vault mint, then the first deposit attempt.
+pub async fn prepare_destination_payload(
+    cfg: &BackendConfig,
+    mint: bool,
+    stellar_tx_hashes: &[String],
+    digest: &str,
+    signer: &str,
+) -> Option<String> {
+    if cfg.rails.vault_evm == [0u8; 20] || cfg.rails.vault_evm == DEFAULT_LOCAL_VAULT_EVM {
+        return None;
+    }
+    let (method, calldata) = if mint {
+        let client = build_cctp_client(cfg).ok()?;
+        let mut found = None;
+        // Only the burn transaction has a message; the reserve hash answers with none.
+        for hash in stellar_tx_hashes {
+            found = client.fetch_stellar_burn_message(hash).await;
+            if found.is_some() {
+                break;
+            }
+        }
+        let (message, attestation) = found?;
+        (
+            "receiveCctp",
+            orbitra_rail_cctp::prepare::encode_receive_cctp(&message, &attestation),
+        )
+    } else {
+        ("execute", encode_vault_execute(digest, 1)?)
+    };
+    Some(encode_evm_json_envelope(
+        "eip155:11155111",
+        signer,
+        &format!("0x{}", hex_lower(&cfg.rails.vault_evm)),
+        method,
+        "0xaa36a7",
+        &calldata,
+        digest,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ))
+}
+
+pub fn encode_vault_execute(digest: &str, attempt: u32) -> Option<Vec<u8>> {
+    let mut calldata =
+        orbitra_rail_cctp::prepare::keccak256(b"execute(bytes32,uint32)")[..4].to_vec();
+    calldata.extend_from_slice(&crate::treasury::parse_hex32(digest)?);
+    let mut word = [0u8; 32];
+    word[28..].copy_from_slice(&attempt.to_be_bytes());
+    calldata.extend_from_slice(&word);
+    Some(calldata)
+}
+
 pub async fn prepare_dispatch_payload(
     cfg: &BackendConfig,
     agg: &IntentAggregate,
@@ -2207,7 +2263,7 @@ mod tests {
             .routes_enabled
             .insert("cctp-stellar-sepolia-usdc-v1".to_owned());
         cfg.rails.iris_base_url = iris_url;
-        cfg.rails.vault_evm = [0x22; 20];
+        cfg.rails.vault_evm = [0x55; 20];
         cfg.reference_deposit_evm = "0x3434343434343434343434343434343434343434".to_owned();
 
         let caps = static_route_capabilities(&cfg, "2026-12-18T10:00:00Z");
@@ -3487,5 +3543,32 @@ mod tests {
         for cap in caps {
             assert!(!cap.available, "{:?} {}", cap.route, cap.reason);
         }
+    }
+}
+
+#[cfg(test)]
+mod destination_tests {
+    #[tokio::test]
+    async fn deposit_payload_executes_attempt_one_on_the_vault() {
+        let mut cfg = crate::treasury::BackendConfig::default();
+        cfg.rails.vault_evm = [0x55; 20];
+        let digest = format!("0x{}", "ab".repeat(32));
+        let signer = "0x1111111111111111111111111111111111111111";
+        let raw = super::prepare_destination_payload(&cfg, false, &[], &digest, signer)
+            .await
+            .expect("payload");
+        let data = super::encode_vault_execute(&digest, 1).expect("calldata");
+        assert_eq!(data.len(), 68);
+        assert_eq!(data[67], 1);
+        let json =
+            String::from_utf8(crate::auth::base64_decode(&raw).unwrap_or(raw.clone().into_bytes()))
+                .expect("utf8");
+        assert!(json.contains(&format!("0x{}", "55".repeat(20))), "{json}");
+        // A mint without a recorded burn has nothing to attest.
+        assert!(
+            super::prepare_destination_payload(&cfg, true, &[], &digest, signer)
+                .await
+                .is_none()
+        );
     }
 }

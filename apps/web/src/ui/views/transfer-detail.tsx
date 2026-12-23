@@ -111,14 +111,23 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const isFinal = DEFAULT_TERMINAL_STATUSES.has(bundle.intent.status);
   const routeMeta = getRouteMeta(bundle.route);
   const assetDisplay = resolveAssetDisplay(bundle.asset, bundle.route);
-  const nextPhase = bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH";
+  // After an outbound CCTP burn nobody else submits the Sepolia side: the beneficiary mints, then deposits.
+  const destinationPhase =
+    state.mode !== "TESTNET" || bundle.route !== "cctp-stellar-sepolia-usdc-v1"
+      ? null
+      : ["FINALIZED", "PENDING", "DELAYED", "DELIVERED"].includes(bundle.intent.status)
+      ? "MINT"
+      : bundle.intent.status === "RECEIVED"
+      ? "DEPOSIT"
+      : null;
+  const nextPhase = destinationPhase ?? (bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH");
   // Cancelled in the record only: the hold was released by a person and never confirmed by the contract.
   const holdLeftOnChain =
     bundle.intent.status === "CANCELLED" &&
     bundle.timeline.some((t) => t.next === "RELEASED" && t.actor === "HUMAN") &&
     !bundle.timeline.some((t) => t.next === "CANCELLED" && t.actor === "CONTRACT");
   const expectedPrepNetwork: NetworkId =
-    nextPhase === "DISPATCH" && bundle.route === "cctp-sepolia-stellar-usdc-v1"
+    destinationPhase || (nextPhase === "DISPATCH" && bundle.route === "cctp-sepolia-stellar-usdc-v1")
       ? "eip155:11155111"
       : "stellar:testnet";
   const expectedDispatchNetwork: NetworkId =
@@ -163,7 +172,12 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
           />
         ) : null}
 
-        {resume.action === "BLOCK" ? (
+        {destinationPhase ? (
+          <AlertBox
+            title={destinationPhase === "MINT" ? "Waiting for the Sepolia mint" : "Waiting for the deposit"}
+            desc="Switch to the beneficiary's Sepolia wallet and sign. The mint needs Circle's attestation, about a minute after dispatch."
+          />
+        ) : resume.action === "BLOCK" ? (
           <AlertBox title="Signing blocked" desc={resume.reason} tone="warn" />
         ) : resume.action === "POLL" ? (
           <AlertBox title="Resuming from server state" desc={resume.reason} />
@@ -323,7 +337,11 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                   disabled={!prepGuard.allowed || isUnknown || isFinal || (nextPhase === "DISPATCH" && quoteExpired)}
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, nextPhase))}
                 >
-                  Prepare transaction
+                  {destinationPhase === "MINT"
+                    ? "Mint on Sepolia"
+                    : destinationPhase === "DEPOSIT"
+                    ? "Apply deposit"
+                    : "Prepare transaction"}
                 </button>
                 <button
                   type="button"
