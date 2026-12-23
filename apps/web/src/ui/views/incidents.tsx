@@ -16,7 +16,10 @@ export function IncidentsView() {
   const [load, setLoad] = useState<IncidentsLoad | null>(null);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const client = getSessionClient();
+  // The session client exists only in the browser; wait for mount so the server and first client render match.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const client = mounted ? getSessionClient() : undefined;
   const canRead = Boolean(client && state.sessionAuthenticated && treasuryId);
 
   useEffect(() => {

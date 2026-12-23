@@ -96,7 +96,11 @@ export function ActionForm<R>({
 
   return (
     <Card labelledBy={`${id}-h`}>
-      <CardHead title={title} id={`${id}-h`} desc={desc} />
+      {/* Closed by default so a page of operations reads as a list of tasks. */}
+      <details className="task">
+      <summary>
+        <CardHead title={title} id={`${id}-h`} desc={desc} />
+      </summary>
       <GuardNotice guardResult={g} />
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="form-grid">
@@ -127,6 +131,7 @@ export function ActionForm<R>({
           <Reply value={s.reply} />
         </div>
       ) : null}
+      </details>
     </Card>
   );
 }

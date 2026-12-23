@@ -159,7 +159,11 @@ export function ActionForm({
 
   return (
     <Card>
-      <CardHead title={title} />
+      {/* Closed by default so a page of operations reads as a list of tasks. */}
+      <details className="task">
+      <summary>
+        <CardHead title={title} />
+      </summary>
       <form className="form-grid" onSubmit={submit}>
         {actions.length > 1 ? (
           <Field label="Action" htmlFor={`${prefix}-action`} full>
@@ -221,6 +225,7 @@ export function ActionForm({
         </>
       ) : null}
       {outcome && "data" in outcome ? (renderResult ? renderResult(outcome.data) : <Json value={outcome.data} />) : null}
+      </details>
     </Card>
   );
 }

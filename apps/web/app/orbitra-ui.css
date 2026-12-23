@@ -510,6 +510,15 @@ details[open]>summary.nav-label::after{content:"\2212"}
 .number-card{padding:22px;background:var(--surface2);border-radius:16px;border:1px solid var(--line)}
 .number-card{min-width:0}.number-card .metric{font-size:clamp(20px,2.2vw,28px);margin:6px 0;overflow-wrap:anywhere}
 .app-headerline{margin-bottom:22px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.task>summary{display:flex;align-items:center;gap:12px;min-height:40px;cursor:pointer;list-style:none}
+.task>summary::-webkit-details-marker{display:none}
+.task>summary>*{flex:1;margin:0}
+.task>summary::after{content:"+";color:var(--primary);font-weight:600;font-size:18px}
+.task[open]>summary::after{content:"\2212"}
+.task[open]>summary{margin-bottom:14px}
+.app-content form.form-grid{max-width:880px}
+@media(min-width:531px){.app-content .field>.btn{align-self:flex-start}}
+@media(max-width:600px){.workbench>summary>span.small:not(.num){display:none}}
 .notice-footer{font-size:12px;color:var(--soft);margin-top:32px;padding-top:16px;border-top:1px solid var(--line)}
 
 /* ---------- toast / dialog ---------- */
