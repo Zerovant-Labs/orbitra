@@ -170,10 +170,10 @@ html:root:root:root:root:root .app-content .card.flush > .card-heading {
 }
 .feature-index li > * {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   height: 56px;
-  padding: 0 8px;
+  padding: 8px 8px 0;
   border-radius: 8px;
   color: inherit;
 }
