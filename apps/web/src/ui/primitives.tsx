@@ -38,6 +38,7 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
   type Ref,
+  isValidElement,
 } from "react";
 import { ThemeDial } from "./theme-dial";
 
@@ -257,6 +258,12 @@ export function Kv({ label, children }: { label: ReactNode; children: ReactNode 
   );
 }
 
+function isNumberCell(cell: ReactNode): boolean {
+  if (typeof cell === "number") return true;
+  if (isValidElement<{ children?: ReactNode }>(cell)) return isNumberCell(cell.props.children);
+  return typeof cell === "string" && /^-?\d[\d,]*(\.\d+)?$/.test(cell);
+}
+
 export function Table({
   heads,
   rows,
@@ -266,13 +273,15 @@ export function Table({
   rows: ReactNode[][];
   label?: string;
 }) {
+  // Columns that hold only numbers are right-aligned, header included.
+  const num = heads.map((_, c) => rows.length > 0 && rows.every((r) => isNumberCell(r[c])));
   return (
     <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
       <table>
         <thead>
           <tr>
             {heads.map((h, i) => (
-              <th key={i} scope="col">
+              <th key={i} scope="col" className={num[i] ? "num" : undefined}>
                 {h}
               </th>
             ))}
@@ -282,7 +291,7 @@ export function Table({
           {rows.map((row, r) => (
             <tr key={r}>
               {row.map((cell, c) => (
-                <td key={c}>{cell}</td>
+                <td key={c} className={num[c] ? "num" : undefined}>{cell}</td>
               ))}
             </tr>
           ))}
