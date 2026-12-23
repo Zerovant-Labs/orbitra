@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fetchChainTimeMs, recoveryActions } from "../src/ui/views/recovery-model.ts";
+import { readFileSync } from "node:fs";
+import { fetchChainTimeMs, fetchVaultClaim, ORBITRA_VAULT_ADDRESS, recoveryActions } from "../src/ui/views/recovery-model.ts";
 
 const open = { mayRetry: true, mayReclaim: true, retryAllowed: true, reclaimAllowed: true, busy: false, timelockElapsed: true };
 
@@ -18,4 +19,24 @@ test("chain time comes from the block, never the local clock", async () => {
   assert.equal(await fetchChainTimeMs(reply({ error: {} })), null);
   assert.equal(await fetchChainTimeMs(reply({}, false)), null);
   assert.equal(await fetchChainTimeMs(async () => { throw new Error("offline"); }), null);
+});
+
+test("unlock time comes from the vault claim; anything unexpected is unknown", async () => {
+  const manifest = JSON.parse(readFileSync(new URL("../../../config/testnet.manifest.json", import.meta.url)));
+  assert.equal(ORBITRA_VAULT_ADDRESS, manifest.contracts.sepolia.orbitraVault);
+  const ben = `0x${"ab".repeat(20)}`;
+  const word = (v) => v.toString(16).padStart(64, "0");
+  const claim = (fundedAt, state, who = ben) => async () => ({
+    ok: true,
+    json: async () => ({ result: `0x${word(BigInt(who))}${word(1)}${word(5)}${word(fundedAt)}${word(0)}${word(state)}` }),
+  });
+  const digest = `0x${"11".repeat(32)}`;
+  assert.deepEqual(await fetchVaultClaim(digest, ben, claim(100, 1)), { fundedAtMs: 100_000, recoverable: false });
+  assert.deepEqual(await fetchVaultClaim(digest, ben, claim(100, 2)), { fundedAtMs: 100_000, recoverable: true });
+  assert.equal(await fetchVaultClaim(digest, ben, claim(0, 0)), null);
+  assert.equal(await fetchVaultClaim(digest, ben, claim(100, 4)), null);
+  assert.equal(await fetchVaultClaim(digest, ben, claim(100, 1, `0x${"cd".repeat(20)}`)), null);
+  assert.equal(await fetchVaultClaim("nope", ben, claim(100, 1)), null);
+  assert.equal(await fetchVaultClaim(digest, ben, async () => ({ ok: true, json: async () => ({ result: "0x" }) })), null);
+  assert.equal(await fetchVaultClaim(digest, ben, async () => { throw new Error("offline"); }), null);
 });

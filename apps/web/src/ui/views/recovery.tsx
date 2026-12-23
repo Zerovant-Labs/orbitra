@@ -11,7 +11,6 @@ import {
   effectiveClaim,
   formatAtomicAmount,
   getRouteRecoveryUnsupportedReason,
-  parseTimestampMs,
   resolveAssetDisplay,
   supportsVaultRecovery,
   useTreasury,
@@ -20,21 +19,13 @@ import {
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Asset, Button, Card, Empty, Icon, Kv, Pill, StatusBadge, Table } from "../primitives";
-import { fetchChainTimeMs, recoveryActions, recoveryReason } from "./recovery-model";
-
-function resolveDepositTimestampMs(item: IntentBundle): number | null {
-  const fromReceipt = item.receipt?.observedAt ? parseTimestampMs(item.receipt.observedAt) : null;
-  if (fromReceipt !== null) return fromReceipt;
-  const matching = item.timeline.find((t) =>
-    ["RECEIVED", "ACTION_FAILED", "RECOVERABLE", "COMPLETED"].includes(t.next)
-  );
-  return matching ? parseTimestampMs(matching.observedAt) : null;
-}
+import { fetchChainTimeMs, fetchVaultClaim, recoveryActions, recoveryReason } from "./recovery-model";
 
 export function RecoveryView() {
   const { state, guard, prepareIntentOperation, clearToast } = useTreasury();
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
   const [chainNowMs, setChainNowMs] = useState<number | null>(null);
+  const [vaultClaims, setVaultClaims] = useState<Record<string, Awaited<ReturnType<typeof fetchVaultClaim>>>>({});
   const [requested, setRequested] = useState(false);
 
   // Release once the request produced a preparation to sign, or failed with a message.
@@ -79,7 +70,12 @@ export function RecoveryView() {
 
   const noClaims = state.simulatedState === "empty" || eligible.length === 0;
 
-  // Block time, re-read every 30s and advanced locally in between.
+  // The vault keys claims by intent digest.
+  const claimKeys = eligible
+    .map((i) => `${i.intent.digest}:${i.recovery.claims.find((c) => c.state === "RECOVERABLE")?.beneficiary}`)
+    .join(",");
+
+  // Block time and vault claims, re-read every 30s; time advances locally in between.
   useEffect(() => {
     if (noClaims) return;
     let anchor: { chain: number; at: number } | null = null;
@@ -88,6 +84,13 @@ export function RecoveryView() {
       const chain = await fetchChainTimeMs();
       anchor = chain === null ? null : { chain, at: performance.now() };
       if (live) setChainNowMs(chain);
+      const entries = await Promise.all(
+        claimKeys.split(",").map(async (key) => {
+          const [digest, beneficiary] = key.split(":");
+          return [digest, await fetchVaultClaim(digest, beneficiary)] as const;
+        })
+      );
+      if (live) setVaultClaims(Object.fromEntries(entries));
     };
     void read();
     const poll = window.setInterval(() => void read(), 30_000);
@@ -99,7 +102,7 @@ export function RecoveryView() {
       window.clearInterval(poll);
       window.clearInterval(tick);
     };
-  }, [noClaims]);
+  }, [noClaims, claimKeys]);
 
   return (
     <AppFrame
@@ -162,12 +165,21 @@ export function RecoveryView() {
           ) : (
             eligible.map((item) => {
               const display = resolveAssetDisplay(item.asset, item.route);
-              const depositMs = resolveDepositTimestampMs(item);
-              // shortcut: unlock is estimated from receipt observation time; read the vault's fundedAt when the web has its address.
-              const timelock = computeVaultReclaimTimelock(depositMs, chainNowMs ?? 0);
-              const elapsed = chainNowMs === null || depositMs === null ? null : timelock.isReclaimEligible;
-              const countdown =
-                chainNowMs === null ? "Chain time unavailable" : timelock.countdownLabel;
+              const vault = vaultClaims[item.intent.digest] ?? null;
+              const timelock = computeVaultReclaimTimelock(vault?.fundedAtMs ?? null, chainNowMs ?? 0);
+              // A rejected deposit marks the claim recoverable on chain before the delay ends.
+              const elapsed = vault?.recoverable
+                ? true
+                : vault === null || chainNowMs === null
+                  ? null
+                  : timelock.isReclaimEligible;
+              const countdown = vault?.recoverable
+                ? "Open now (vault marks the claim recoverable)"
+                : vault === null
+                  ? "Unknown (vault claim not read)"
+                  : chainNowMs === null
+                    ? "Chain time unavailable"
+                    : timelock.countdownLabel;
               const claims = item.recovery.claims.filter((c) => c.state === "RECOVERABLE" && BigInt(c.remaining) > 0n);
               const beneficiary = claims[0].beneficiary;
               const isActor = state.activeAddress.toLowerCase() === beneficiary.toLowerCase();
@@ -224,10 +236,10 @@ export function RecoveryView() {
                       </Kv>
                       <Kv label="Route"><code>{item.route}</code></Kv>
                       <Kv label="Unlock (UTC)">
-                        <span className="mono small">{timelock.unlockUtc ?? "Awaiting confirmed deposit timestamp"}</span>
+                        <span className="mono small">{timelock.unlockUtc ?? "Unknown"}</span>
                       </Kv>
                       <Kv label="Unlock (Local)">
-                        <span className="mono small">{timelock.unlockLocal ?? "Locked until confirmed deposit"}</span>
+                        <span className="mono small">{timelock.unlockLocal ?? "Unknown"}</span>
                       </Kv>
                     </div>
                   </div>

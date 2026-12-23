@@ -51,3 +51,42 @@ export async function fetchChainTimeMs(
     return null;
   }
 }
+
+// shortcut: R2.1 manifest vault; if the API runs another vault the beneficiary check yields unknown. Expose the address from the API when that happens.
+export const ORBITRA_VAULT_ADDRESS = "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA";
+
+/** Read-only `claims(bytes32)` on the vault. null = unknown: failed read, no claim, spent, or another beneficiary. */
+export async function fetchVaultClaim(
+  digest: string,
+  beneficiary: string,
+  fetcher: typeof fetch = fetch,
+  url: string = RECOVERY_RPC_URL
+): Promise<{ fundedAtMs: number; recoverable: boolean } | null> {
+  const hex = digest.replace(/^0x/, "");
+  if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
+  try {
+    const res = await fetcher(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "eth_call",
+        params: [{ to: ORBITRA_VAULT_ADDRESS, data: `0xeff0f592${hex}` }, "latest"],
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const { result } = (await res.json()) as { result?: string };
+    // (beneficiary, token, net, fundedAt, lastAttempt, state), one 32-byte word each.
+    if (typeof result !== "string" || !/^0x[0-9a-f]{384}$/i.test(result)) return null;
+    const word = (i: number) => result.slice(2 + i * 64, 66 + i * 64);
+    const seconds = Number(`0x${word(3)}`);
+    const state = Number(`0x${word(5)}`);
+    if (`0x${word(0).slice(24)}`.toLowerCase() !== beneficiary.toLowerCase()) return null;
+    if (!Number.isSafeInteger(seconds) || seconds <= 0 || (state !== 1 && state !== 2)) return null;
+    return { fundedAtMs: seconds * 1000, recoverable: state === 2 };
+  } catch {
+    return null;
+  }
+}
