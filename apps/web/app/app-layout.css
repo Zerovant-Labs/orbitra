@@ -170,10 +170,10 @@ html:root:root:root:root:root .app-content .card.flush > .card-heading {
 }
 .feature-index li > * {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   height: 56px;
-  padding: 0 8px;
+  padding: 8px 8px 0;
   border-radius: 8px;
   color: inherit;
 }
@@ -383,4 +383,41 @@ html:root:root:root:root:root .app-content .task-list > .card:has(> details[open
 }
 .app-content .task-list details.task form {
   max-width: 760px;
+}
+
+/* One control height, so anything sharing a row shares top and bottom edges. */
+html:root:root:root .app-content :is(.btn, .orb-btn, input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+  min-height: 40px;
+}
+html:root:root:root .app-content :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+  height: 40px;
+}
+@media (max-width: 820px) {
+  html:root:root:root .app-content :is(.btn, .orb-btn, input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+    min-height: 44px;
+  }
+  html:root:root:root .app-content :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+    height: 44px;
+  }
+}
+/* Fields keep label and control at the top of the row; help text hangs below. */
+.app-content .field {
+  align-content: start;
+  align-self: start;
+}
+.app-content :is(th, td).num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Toolbars and rows align on the control box, so the form spacing above does not apply inside them. */
+.app-content .toolbar > .btn {
+  margin-top: 0;
+}
+html:root:root:root .app-content .orb-btn-sm {
+  min-height: 40px;
+}
+html:root:root:root .app-content .flex:has(> .orb-btn:not(.orb-btn-sm)) > .orb-btn {
+  min-height: 44px;
+  margin-block: 0;
 }
