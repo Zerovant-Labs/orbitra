@@ -185,24 +185,6 @@ async fn keyed(e: &Env, s: &Sess, path: &str, key: &str, body: &Value) -> (u16, 
     (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
 }
 
-/// Holds back every write to `table` (reads pass) until the returned transaction ends, so two
-/// requests are both past their checks before either one writes.
-async fn hold_writes(e: &Env, table: &str) -> sqlx::Transaction<'static, sqlx::Postgres> {
-    let mut tx = e.backend.pg.as_ref().unwrap().pool().begin().await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "LOCK TABLE {table} IN EXCLUSIVE MODE"
-    )))
-    .execute(&mut *tx)
-    .await
-    .expect("lock");
-    tx
-}
-
-async fn release_later(tx: sqlx::Transaction<'static, sqlx::Postgres>) {
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-    tx.commit().await.expect("release");
-}
-
 #[tokio::test]
 #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
 async fn live_pg_hafix_concurrent_instances_do_not_fork_the_audit_chain() {
