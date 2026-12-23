@@ -334,7 +334,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={!prepGuard.allowed || isUnknown || isFinal || (nextPhase === "DISPATCH" && quoteExpired)}
+                  disabled={!prepGuard.allowed || isUnknown || isFinal || bundle.intent.status === "AWAITING_APPROVAL" || (nextPhase === "DISPATCH" && quoteExpired)}
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, nextPhase))}
                 >
                   {destinationPhase === "MINT"

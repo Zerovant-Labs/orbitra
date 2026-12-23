@@ -1928,13 +1928,18 @@ struct RevokePolicyPayload {
 
 #[derive(Clone, Debug, Deserialize)]
 struct DelegationPayload {
+    // The API stores its wire `Delegation`, which is camelCase.
     id: String,
+    #[serde(alias = "orgId")]
     org_id: String,
+    #[serde(alias = "treasuryId")]
     treasury_id: String,
+    #[serde(alias = "userId")]
     user_id: String,
     route: String,
     asset: String,
     cap: String,
+    #[serde(alias = "expiresAt")]
     expires_at: String,
     #[serde(default)]
     revoked: bool,
@@ -3298,9 +3303,9 @@ async fn project_create_delegation(
     require_matching_prep_treasury(prep, &payload.treasury_id)?;
 
     sqlx::query(
-        "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked) \
-         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, ($7::text)::numeric(38,0), ($8::text)::timestamptz, $9) \
-         ON CONFLICT (id) DO NOTHING",
+        "INSERT INTO orb_delegation (id, org_id, treasury_id, user_id, route, asset, cap, expires_at, revoked, grant_id) \
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, ($7::text)::numeric(38,0), ($8::text)::timestamptz, $9, $10) \
+         ON CONFLICT (id) DO UPDATE SET grant_id = COALESCE(orb_delegation.grant_id, EXCLUDED.grant_id)",
     )
     .bind(&d.id)
     .bind(&prep.org_id)
@@ -3311,6 +3316,7 @@ async fn project_create_delegation(
     .bind(&d.cap)
     .bind(&d.expires_at)
     .bind(d.revoked)
+    .bind(&payload.grant_id)
     .execute(&mut **tx)
     .await
     .map_err(|e| ProjectionError::db("insert orb_delegation", e))?;
@@ -9495,5 +9501,15 @@ mod tests {
             obs_text(&pool, &c, "SELECT string_agg(outcome, ',' ORDER BY outcome) FROM orb_outbox_job WHERE org_id = $1::uuid").await,
             "CONFIRMED,FAILED,PENDING,PENDING"
         );
+    }
+
+    #[test]
+    fn create_delegation_payload_from_the_api_parses() {
+        let raw = serde_json::json!({"kind": "CREATE_DELEGATION", "treasury_id": "t", "grant_id": "g",
+            "delegation": {"id": "d", "orgId": "o", "treasuryId": "t", "userId": "u", "route": "r",
+                "asset": "a", "cap": "1", "expiresAt": "2026-12-30T00:00:00Z", "revoked": false}});
+        let parsed: Result<CreateDelegationPayload, _> =
+            parse_action_payload(Some(&raw), PrepActionKind::CreateDelegation);
+        assert!(parsed.is_ok_and(|p| p.delegation.user_id == "u"));
     }
 }

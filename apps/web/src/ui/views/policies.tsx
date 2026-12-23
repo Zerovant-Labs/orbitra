@@ -100,7 +100,7 @@ export function PoliciesView() {
         .sort((a, b) => b.version - a.version),
     [state.policies, state.activeTreasuryId],
   );
-  const activePolicies = scopedPolicies.filter((p) => p.state === "ACTIVE");
+  const activePolicies = scopedPolicies.filter((p) => p.state === "ACTIVE" || p.state === "PAUSED");
   const draftPolicies = scopedPolicies.filter((p) => p.state === "DRAFT");
   const selectedPolicy =
     scopedPolicies.find((p) => p.id === selectedPolicyId) ?? activePolicies[0] ?? scopedPolicies[0] ?? null;
@@ -195,7 +195,7 @@ export function PoliciesView() {
           <Card aria-labelledby="pol-active-h">
             <CardHead
               title={<span id="pol-active-h">Active</span>}
-              action={activePolicies.length > 0 ? <Pill tone="success">ACTIVE</Pill> : <Pill tone="warn">None</Pill>}
+              action={activePolicies.length > 0 ? <Pill tone={activePolicies[0].state === "ACTIVE" ? "success" : "warn"}>{activePolicies[0].state}</Pill> : <Pill tone="warn">None</Pill>}
             />
             {activePolicies.length === 0 ? (
               <Empty
@@ -315,7 +315,7 @@ export function PoliciesView() {
                       <Button key="act" size="s" variant="primary" disabled={!activateGuard.allowed || isBusy} title={activateGuard.allowed ? undefined : activateGuard.reason} onClick={() => void handlePolicyPhase(p.id, "ACTIVATE")}>
                         {isBusy ? "Preparing..." : "Activate"}
                       </Button>
-                    ) : p.state === "ACTIVE" ? (
+                    ) : p.state === "ACTIVE" || p.state === "PAUSED" ? (
                       <Button key="rev" size="s" variant="danger" disabled={!revokeGuard.allowed || isBusy} title={revokeGuard.allowed ? undefined : revokeGuard.reason} onClick={() => void handlePolicyPhase(p.id, "REVOKE")}>
                         {isBusy ? "Preparing..." : "Revoke"}
                       </Button>
