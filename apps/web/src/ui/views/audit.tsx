@@ -115,20 +115,11 @@ export function AuditView() {
           )}
         </Card>
 
-        <div className="grid g3">
-          <Card aria-labelledby="aud-time-h">
-            <div className="card-heading"><h3 id="aud-time-h">Time</h3></div>
-            <p className="small num">Snapshot timestamp: {state.lastObservedAt}</p>
-          </Card>
-          <Card aria-labelledby="aud-ver-h">
-            <div className="card-heading"><h3 id="aud-ver-h">Version</h3></div>
-            <p className="small">Append-only hash-chained audit records linked to policy digests.</p>
-          </Card>
-          <Card aria-labelledby="aud-trace-h">
-            <div className="card-heading"><h3 id="aud-trace-h">Trace</h3></div>
-            <p className="small">Every entry preserves non-secret trace IDs for cross-system inspection.</p>
-          </Card>
-        </div>
+        <Card aria-labelledby="aud-about-h">
+          <div className="card-heading"><h3 id="aud-about-h">About these records</h3></div>
+          <p className="small num">Snapshot timestamp: {state.lastObservedAt}</p>
+          <p className="small">Append-only hash-chained audit records linked to policy digests. Every entry preserves non-secret trace IDs for cross-system inspection.</p>
+        </Card>
       </div>
     </AppFrame>
   );

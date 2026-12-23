@@ -162,7 +162,7 @@ export function ActionForm({
       {/* Closed by default so a page of operations reads as a list of tasks. */}
       <details className="task">
       <summary>
-        <CardHead title={title} />
+        <CardHead title={title} action={<Pill tone={actions.every((a) => a.read) ? "info" : ""} dot={false}>{actions.every((a) => a.read) ? "Read" : "Change"}</Pill>} />
       </summary>
       <form className="form-grid" onSubmit={submit}>
         {actions.length > 1 ? (
