@@ -139,8 +139,18 @@ export function OnboardingView() {
   const [creatingTreasury, setCreatingTreasury] = useState(false);
   const [createStatus, setCreateStatus] = useState<CreateStatusState>({ phase: "idle" });
 
-  const [bindAddr, setBindAddr] = useLocalDefault(state.mode, FIXTURE_IDS.sepoliaBeneficiary, connectedSepoliaAddress);
-  const [bindNet, setBindNet] = useState<NetworkId>("eip155:11155111");
+  const [pickedBindNet, setBindNet] = useState<NetworkId | null>(null);
+  // Until the user picks one, the account network follows the connected wallet.
+  const bindNet: NetworkId =
+    pickedBindNet ??
+    (connectedStellarAddress && (!connectedSepoliaAddress || state.activeNetwork === "stellar:testnet")
+      ? "stellar:testnet"
+      : "eip155:11155111");
+  const [bindAddr, setBindAddr] = useLocalDefault(
+    state.mode,
+    bindNet === "stellar:testnet" ? FIXTURE_IDS.stellarAdmin : FIXTURE_IDS.sepoliaBeneficiary,
+    bindNet === "stellar:testnet" ? connectedStellarAddress : connectedSepoliaAddress,
+  );
   const [linkingBind, setLinkingBind] = useState(false);
   const [bindNotice, setBindNotice] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
