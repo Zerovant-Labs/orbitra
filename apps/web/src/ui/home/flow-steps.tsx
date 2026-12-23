@@ -1,61 +1,46 @@
-"use client";
-
 import Link from "next/link";
-import { useState } from "react";
 import { Icon } from "./icon";
 
-const STEPS: readonly [string, string, string][] = [
-  ["Define policy", "Set asset-specific per-intent, daily and lifetime caps, beneficiary allowlists, fee ceilings and minimum receipt.", "shield"],
-  ["Approve digest", "An agent proposes inside a limited grant. The admin approves the exact digest; the operator dispatches.", "lock"],
-  ["Observe delivery", "Confirm source finality and the provider message. Match the destination token credit independently.", "transfer"],
-  ["Verify outcome", "Check reference deposit completion, or preserve an eligible net vault claim when the action fails.", "checkcircle"],
+// Order and branch names follow planning/financial/settlement-state-machine.md.
+const STEPS: readonly { phase: string; icon: string; title: string; text: string; branch?: string }[] = [
+  { phase: "authorize", icon: "shield", title: "Intent", text: "Exact payment checked against policy.", branch: "Or denied" },
+  { phase: "authorize", icon: "lock", title: "Approval", text: "Approvers sign that exact digest." },
+  { phase: "authorize", icon: "checkcircle", title: "Reservation", text: "The contract holds the budget." },
+  { phase: "move", icon: "arrow", title: "Source submission", text: "Operator signs and sends.", branch: "Unknown until observed" },
+  { phase: "move", icon: "transfer", title: "Delivery", text: "Provider delivers the message.", branch: "May be delayed" },
+  { phase: "move", icon: "checkcircle", title: "Receipt", text: "Actual token credit is matched." },
+  { phase: "settle", icon: "recovery", title: "Action", text: "The reference deposit runs.", branch: "Fails: recoverable, then retry or reclaim" },
+  { phase: "settle", icon: "checkcircle", title: "Completed", text: "Only with final proof." },
 ];
 
 export function FlowSteps() {
-  const [step, setStep] = useState(0);
-  const [title, desc, ico] = STEPS[step];
   return (
-    <div className="grid g2">
-      <section className="card">
-        <div className="stack">
-          {STEPS.map(([t, d], i) => (
-            <button
-              key={t}
-              type="button"
-              className={`path-node ${step === i ? "selected" : ""}`}
-              data-action="process-step"
-              data-value={i}
-              aria-pressed={step === i}
-              onClick={() => setStep(i)}
-            >
-              <span className="node-icon">{i + 1}</span>
-              <span>
-                <b>{t}</b>
-                <span className="small">{d}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </section>
-      <section className="card flow-detail">
-        <div className="flow-big" aria-hidden="true">
-          0{step + 1}
-        </div>
-        <div className="iconbox large">
-          <Icon name={ico} size={25} />
-        </div>
-        <h2 style={{ margin: "20px 0 12px" }}>{title}</h2>
-        <p>{desc}</p>
-        <div className="flow-progress" aria-hidden="true">
-          {STEPS.map((_, i) => (
-            <i key={i} className={i <= step ? "on" : ""} />
-          ))}
-        </div>
-        <hr />
-        <Link href="/how-it-works" className="textlink">
-          Explore the lifecycle <Icon name="arrow" />
-        </Link>
-      </section>
-    </div>
+    <>
+      <ol className="lifecycle">
+        {STEPS.map((s, i) => (
+          <li key={s.title} className={`lc-step lc-${s.phase}`} style={{ "--i": i } as React.CSSProperties}>
+            {i < STEPS.length - 1 ? (
+              <svg className="lc-link" aria-hidden="true">
+                <line x1="0" y1="0" x2="100%" y2="100%" />
+              </svg>
+            ) : null}
+            <span className="lc-node">
+              <svg viewBox="0 0 44 44" aria-hidden="true">
+                <circle cx="22" cy="22" r="20" />
+              </svg>
+              <Icon name={s.icon} size={19} />
+            </span>
+            <div>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
+              {s.branch ? <span className="lc-branch">{s.branch}</span> : null}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <Link href="/how-it-works" className="textlink">
+        Explore the lifecycle <Icon name="arrow" />
+      </Link>
+    </>
   );
 }
