@@ -1221,7 +1221,9 @@ async fn prepare_invoke(
         .await
         .ok()?;
     let res = sim_resp.get("result")?;
-    if res.get("error").is_some_and(|v| !v.is_null()) {
+    if let Some(err) = res.get("error").filter(|v| !v.is_null()) {
+        let text: String = err.to_string().chars().take(600).collect();
+        eprintln!("simulate {fn_name} on {treasury_contract} failed: {text}");
         return None;
     }
     let tx_data_raw = base64_decode(res.get("transactionData")?.as_str()?)?;

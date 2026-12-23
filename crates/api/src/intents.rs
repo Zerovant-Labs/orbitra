@@ -1067,6 +1067,10 @@ pub async fn approve_intent(
         {
             return Err(ApiError::forbidden(trace_id));
         }
+        // The treasury contract refuses self-approval; say so instead of failing simulation.
+        if body.approve && agg.bound.proposer == ctx.session.user.wallet {
+            return Err(ApiError::self_approval(trace_id));
+        }
         let deadline_secs = parse_rfc3339_utc_seconds(&agg.intent.deadline).unwrap_or(0);
         Some((
             t_row.treasury.contract.clone(),

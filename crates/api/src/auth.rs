@@ -96,6 +96,18 @@ impl ApiError {
         )
     }
 
+    pub fn self_approval(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden,
+            "You created this intent, so you cannot approve it.",
+            "Ask another approver in the policy to sign.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
     pub fn not_found(trace_id: impl Into<String>) -> Self {
         Self::new(
             StatusCode::NOT_FOUND,
