@@ -34,14 +34,36 @@ html:root:root:root:root:root .app-content .card.flush > .card-heading {
   font-size: 13.5px;
 }
 
-/* Operation pages: collapsed tasks form a tile board; the open one takes the full row. */
+/* Operation pages: consecutive tasks read as one panel, a row per task. */
 .app-content .stack:has(> .card > details.task) {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  align-items: start;
+  align-items: stretch;
 }
-.app-content .stack:has(> .card > details.task) > :not(:has(> details.task)),
-.app-content .stack > .card:has(> details.task[open]) {
-  grid-column: 1 / -1;
+html:root:root:root:root:root .app-content .stack > .card:has(> details.task) {
+  padding: 12px 20px;
+}
+html:root:root:root:root:root .app-content .stack > .card:has(> details.task) + .card:has(> details.task) {
+  margin-top: -16px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-top-width: 0;
+}
+html:root:root:root:root:root .app-content .stack > .card:has(> details.task):has(+ .card > details.task) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.app-content details.task > summary .card-heading {
+  margin: 0;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.app-content details.task > summary .card-heading > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.app-content details.task > summary .pill {
+  flex: none;
+  min-width: 96px;
+  justify-content: center;
 }
 .app-content .card > details.task[open] {
   animation: none;
@@ -223,27 +245,20 @@ html:root:root:root:root:root .app-content .card.flush > .card-heading {
 .app-content .app-head {
   margin-bottom: 14px;
 }
-html:root:root:root:root:root .app-content .stack > .card:not(.flush, :has(> details.task)):not(.grid *, .app-split *) {
-  background: none;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  padding: 4px 0 18px;
-}
-.app-content .grid.g4:has(.metric) {
+.app-content .grid:has(> .app-stat) {
   gap: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
 }
-html:root:root:root:root:root .app-content .grid.g4:has(.metric) > * {
+html:root:root:root:root:root .app-content .grid:has(> .app-stat) > * {
   border: 0;
   background: none;
   border-radius: 0;
   padding: 12px 16px;
   min-height: 0;
 }
-.app-content .grid.g4:has(.metric) .iconbox {
+.app-content .grid:has(> .app-stat) .iconbox {
   display: none;
 }
 .app-content .grid.g4 .metric {
@@ -420,4 +435,30 @@ html:root:root:root .app-content .orb-btn-sm {
 html:root:root:root .app-content .flex:has(> .orb-btn:not(.orb-btn-sm)) > .orb-btn {
   min-height: 44px;
   margin-block: 0;
+}
+
+/* Every panel carries the same header band: title left, actions right. */
+html:root:root:root .app-content .card:not(.flush, .app-stat, .card .card) > .card-heading:first-child {
+  margin: -20px -20px 16px;
+  padding: 10px 20px;
+  min-height: 52px;
+  align-items: center;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.app-content .card > .card-heading:first-child h3 {
+  font-size: 14px;
+  margin: 0;
+}
+
+/* Embedded panels use the same small heading as every other panel. */
+html:root:root:root .app-content .card :is(h1, h2) {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.app-content td .mono,
+.app-content td.mono {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
