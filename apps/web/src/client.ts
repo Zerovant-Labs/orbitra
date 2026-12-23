@@ -4849,7 +4849,9 @@ export const invoiceService = {
     if (!csrf) {
       throw new SessionError(401, { code: "SESSION_REQUIRED", message: "Missing X-Orbitra-CSRF token for session mutation.", nextStep: "Connect your wallet and verify authentication.", retryable: false, traceId: "00000000-0000-4000-8000-000000000000" });
     }
-    const res = await fetch(`${window.location.origin}${treasuryBase(tid)}/attachments`, {
+    const path = `${treasuryBase(tid)}/attachments`;
+    OrbitraSessionClient.assertScopedPath(path);
+    const res = await fetch(`${window.location.origin}${path}`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/pdf", "X-Orbitra-CSRF": csrf, "Idempotency-Key": key },

@@ -1110,6 +1110,14 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
     assert.equal(layoutSource.includes("process.env.ORBITRA_API_UPSTREAM ?? \"http"), false);
   });
 
+  it("refuses a path with an empty treasury id before sending it", () => {
+    const check = session.OrbitraSessionClient.assertScopedPath;
+    assert.throws(() => check("/api/v1/treasuries//suppliers"), /No treasury is selected/);
+    assert.throws(() => check("/api/v1/treasuries/"), /No treasury is selected/);
+    check("/api/v1/treasuries/t1/suppliers?cursor=a//b");
+    check("/api/v1/treasuries");
+  });
+
   it("allows Compose internal http://api:8080 upstream while rejecting untrusted http hosts", async () => {
     assert.equal(parseUpstreamOrigin(undefined), null);
     assert.equal(parseUpstreamOrigin(""), null);

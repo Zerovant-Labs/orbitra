@@ -347,6 +347,20 @@ export class OrbitraSessionClient {
     return !Number.isFinite(exp) || nowMs >= exp;
   }
 
+  /** An empty id would turn `/treasuries/{id}/x` into `//x`, which the service cannot route. */
+  static assertScopedPath(apiPath: string): void {
+    const path = apiPath.split("?")[0]!;
+    if (path.includes("//") || path.endsWith("/")) {
+      throw new SessionError(400, {
+        code: "INVALID_REQUEST",
+        message: "No treasury is selected.",
+        nextStep: "Create or select a treasury first.",
+        retryable: false,
+        traceId: ZERO_TRACE,
+      });
+    }
+  }
+
   async requestJson<T>(
     method: "GET" | "POST" | "PUT" | "DELETE",
     apiPath: string,
@@ -357,6 +371,7 @@ export class OrbitraSessionClient {
       acceptStatuses?: readonly number[];
     }
   ): Promise<{ status: number; data: T; headers: Headers }> {
+    OrbitraSessionClient.assertScopedPath(apiPath);
     const basePath =
       this.#baseUrl.pathname === "/" ? "" : this.#baseUrl.pathname.replace(/\/+$/, "");
     const target = new URL(`${this.#baseUrl.origin}${basePath}${apiPath}`);
