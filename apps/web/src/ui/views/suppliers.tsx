@@ -1,10 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   EMPTY_STATE_COPY,
-  FIXTURE_IDS,
   SCREEN_STATES,
   describeServiceError,
   evaluateInvoiceDecision,
@@ -27,11 +26,35 @@ import {
 import { AppFrame } from "../app-shell";
 import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv } from "./transfer-bits";
 import { ruleNotice, useActorId } from "./approvals";
+import { pickStellarUsdc, type EnvironmentAsset } from "./environment-asset";
+
+export const NO_ASSET_NOTICE = {
+  title: "USDC asset not confirmed",
+  desc: "This environment has not listed its Stellar testnet USDC, so payee and payable writes are off. Reload to retry.",
+};
+
+export function useStellarUsdc(reloadKey: string): EnvironmentAsset | null {
+  const { state, getSessionClient } = useTreasury();
+  const [asset, setAsset] = useState<EnvironmentAsset | null>(null);
+  useEffect(() => {
+    let live = true;
+    setAsset(null);
+    getSessionClient()
+      ?.requestJson<{ items: unknown }>("GET", "/api/v1/assets")
+      .then((r) => live && setAsset(pickStellarUsdc(r.data.items)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [getSessionClient, state.mode, reloadKey]);
+  return asset;
+}
 
 export function SuppliersView() {
   const { guard, getSessionClient } = useTreasury();
   const dir = useSupplierDirectory();
   const actorId = useActorId();
+  const usdc = useStellarUsdc(dir.status);
   const writeGuard = guard("createSupplier", { isWrite: true });
   const verifyGuard = guard("verifyPayee", { isWrite: true });
   const [name, setName] = useState("");
@@ -70,6 +93,7 @@ export function SuppliersView() {
     <AppFrame title="Suppliers" description="Payee changes need independent verification before any payment.">
       <div className="stack">
         <GuardNotice guardResult={writeGuard} />
+        {!usdc && dir.status !== "loading" ? <AlertBox title={NO_ASSET_NOTICE.title} desc={NO_ASSET_NOTICE.desc} tone="warn" /> : null}
         {ruleNotice(note)}
         {dir.error ? <AlertBox title={dir.error.message} desc={dir.error.nextStep} tone="warn" /> : null}
         <Card labelledBy="sup-new-h">
@@ -116,11 +140,11 @@ export function SuppliersView() {
                   <button
                     type="button"
                     className="btn"
-                    disabled={!writeGuard.allowed || !(payeeAddr[s.id] ?? "").trim()}
+                    disabled={!writeGuard.allowed || !usdc || !(payeeAddr[s.id] ?? "").trim()}
                     onClick={() => {
                       const c = getSessionClient();
                       const address = (payeeAddr[s.id] ?? "").trim();
-                      if (c) void run(async () => { await supplierService.revisePayee(c, dir.treasuryId, s.id, { revision: s.revision, network: "stellar:testnet", asset: FIXTURE_IDS.usdcStellarAsset, address }); });
+                      if (c && usdc) void run(async () => { await supplierService.revisePayee(c, dir.treasuryId, s.id, { revision: s.revision, network: "stellar:testnet", asset: usdc.id, address }); });
                     }}
                   >
                     Propose payee
