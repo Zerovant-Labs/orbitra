@@ -1565,7 +1565,41 @@ pub async fn prepare_intent(
                     Some(xdr)
                 }
                 Phase::Mint | Phase::Deposit => {
-                    return Err(ApiError::dependency_unavailable(trace_id));
+                    let (hashes, signer) = {
+                        let s = backend.store.read().expect("backend read lock");
+                        let agg =
+                            check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+                        if body.digest != agg.intent.digest {
+                            return Err(state_conflict(trace_id));
+                        }
+                        let quote = &s
+                            .quotes
+                            .get(&agg.intent.quote_id)
+                            .ok_or_else(|| ApiError::not_found(trace_id))?
+                            .quote;
+                        if quote.route != RouteId::CctpStellarSepoliaUsdcV1 {
+                            return Err(ApiError::dependency_unavailable(trace_id));
+                        }
+                        let hashes: Vec<String> = agg
+                            .chain_txs
+                            .iter()
+                            .rev()
+                            .filter(|t| t.network == NetworkId::StellarTestnet)
+                            .map(|t| t.tx_hash.clone())
+                            .collect();
+                        (hashes, quote.beneficiary.clone())
+                    };
+                    // None: Circle has not attested the burn yet, or no burn is recorded.
+                    let payload = crate::rails::prepare_destination_payload(
+                        &backend.config,
+                        body.phase == Phase::Mint,
+                        &hashes,
+                        &body.digest,
+                        &signer,
+                    )
+                    .await
+                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                    Some(payload)
                 }
                 _ => return Err(ApiError::policy_denied(trace_id)),
             }
@@ -1678,7 +1712,18 @@ pub async fn prepare_intent(
                 src_net
             }
             Phase::Mint | Phase::Deposit => {
-                if !matches!(status, Status::Pending | Status::Delivered) {
+                let ready = if body.phase == Phase::Mint {
+                    matches!(
+                        status,
+                        Status::Finalized | Status::Pending | Status::Delayed | Status::Delivered
+                    )
+                } else {
+                    matches!(
+                        status,
+                        Status::Pending | Status::Delivered | Status::Received
+                    )
+                };
+                if !ready {
                     return Err(state_conflict(trace_id));
                 }
                 dst_net

@@ -699,6 +699,19 @@ impl LiveCircleRail {
         )))
     }
 
+    /// Attested message bytes of a Stellar burn, `None` until Circle has signed it.
+    pub async fn fetch_stellar_burn_message(&self, tx_hash: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+        let base = self.cfg.iris_base_url.trim_end_matches('/');
+        let hash = tx_hash.trim_start_matches("0x");
+        let url = format!("{base}/v2/messages/{STELLAR_TESTNET_DOMAIN}?transactionHash={hash}");
+        let body = self
+            .send_with_retry(|| self.http.get(&url).send())
+            .await
+            .ok()?;
+        let att = parse_attestation_fixture_json(&body).ok()?;
+        extract_iris_bytes_for_nonce(&body, &hex_encode_prefixed(&att.nonce))
+    }
+
     pub async fn observe_live(&self, tx: &ChainTransaction) -> Result<Vec<RailFact>, String> {
         let (src_domain, route, dst_domain, src_network, fee_asset) = match tx.network {
             NetworkId::StellarTestnet => (
