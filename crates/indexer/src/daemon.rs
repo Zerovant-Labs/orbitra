@@ -917,12 +917,13 @@ async fn observe_vault_deposits(
     let rows = sqlx::query(
         "SELECT i.id::text AS intent_id, i.treasury_id::text AS treasury_id, i.digest AS digest,
                 q.beneficiary AS beneficiary, r.id::text AS receipt_id, r.asset AS asset,
-                r.actual::text AS actual, t.height::text AS height, t.tx_hash AS dst_tx
+                r.actual::text AS actual, t.height::text AS height, t.tx_hash AS dst_tx,
+                i.status AS status
          FROM orb_intent i
          JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id
          JOIN orb_receipt r ON r.org_id = i.org_id AND r.intent_id = i.id
          JOIN orb_chain_transaction t ON t.org_id = r.org_id AND t.id = r.tx_id
-         WHERE i.org_id = $1::uuid AND i.status = 'RECEIVED'
+         WHERE i.org_id = $1::uuid AND i.status IN ('RECEIVED', 'ACTION_FAILED', 'RETRY_PENDING')
            AND q.action = 'REFERENCE_DEPOSIT' AND q.route = 'cctp-stellar-sepolia-usdc-v1'
          ORDER BY random() LIMIT 32",
     )
@@ -1005,6 +1006,10 @@ async fn observe_vault_deposits(
             continue;
         }
         let applied = has(VAULT_APPLIED_TOPIC);
+        // With a claim already open only a later `Applied` changes anything.
+        if applied.is_none() && row.get::<String, _>("status") != "RECEIVED" {
+            continue;
+        }
         let Some(log) = applied.or_else(|| has(VAULT_REJECTED_TOPIC)) else {
             // The 24h timeout emits nothing: ask the vault for the claim's state at the finalized block.
             if let Some(evidence) = timed_out_claim(http, url, cfg, &row, actual, finalized).await?
@@ -1112,7 +1117,7 @@ fn api_posting_key(org_id: &str, treasury_id: &str, leg: &str, tx_hash: &str) ->
     format!("0x{}", hex_encode_lower(&sha256_bytes(&pre)))
 }
 
-/// RECEIVED to COMPLETED on the vault's `Applied` event, with the beneficiary credit.
+/// COMPLETED on the vault's `Applied` event, with the beneficiary credit; spends an open claim.
 async fn complete_deposit(
     pool: &PgPool,
     org_id: &str,
@@ -1128,46 +1133,91 @@ async fn complete_deposit(
     let treasury_id: String = row.get("treasury_id");
     let dst_tx: String = row.get("dst_tx");
     let mut tx = begin_runtime_tx(pool, org_id).await?;
-    // The status guard makes a concurrent or repeated observation a no-op.
-    let moved = sqlx::query(
+    // The row lock and status filter make a concurrent or repeated observation a no-op.
+    let prior: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM orb_intent WHERE org_id = $1::uuid AND id = $2::uuid \
+         AND status IN ('RECEIVED', 'ACTION_FAILED', 'RETRY_PENDING') FOR UPDATE",
+    )
+    .bind(org_id)
+    .bind(intent_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?;
+    let Some(prior) = prior else {
+        return Ok(());
+    };
+    sqlx::query(
         "UPDATE orb_intent SET status = 'COMPLETED', revision = revision + 1 \
-         WHERE org_id = $1::uuid AND id = $2::uuid AND status = 'RECEIVED'",
+         WHERE org_id = $1::uuid AND id = $2::uuid",
     )
     .bind(org_id)
     .bind(intent_id)
     .execute(&mut *tx)
     .await
     .map_err(db)?;
-    if moved.rows_affected() != 1 {
-        return Ok(());
-    }
+    // The vault paid out of an open claim: close it, and credit from `claim`, not `opening`.
+    let spent = sqlx::query(
+        "UPDATE orb_recovery_claim SET state = 'SPENT', remaining = 0 \
+         WHERE org_id = $1::uuid AND receipt_id = $2::uuid AND state IN ('FUNDED', 'RECOVERABLE')",
+    )
+    .bind(org_id)
+    .bind(row.get::<String, _>("receipt_id"))
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?
+    .rows_affected()
+        == 1;
+    let (source, leg, key_tx) = if spent {
+        ("claim", "claim_applied", evidence)
+    } else {
+        ("opening", "dest_credit_complete", dst_tx.as_str())
+    };
     insert_ledger_entry_tx(
         &mut tx,
         org_id,
         &treasury_id,
         &row.get::<String, _>("asset"),
         "beneficiary",
-        "opening",
+        source,
         &row.get::<String, _>("actual"),
-        &dst_tx,
-        &api_posting_key(
-            org_id,
-            &treasury_id,
-            &format!("dest_credit_complete:{intent_id}"),
-            &dst_tx,
-        ),
+        key_tx,
+        &api_posting_key(org_id, &treasury_id, &format!("{leg}:{intent_id}"), key_tx),
     )
     .await
     .map_err(projected)?;
-    for (prior, next, kind) in [
-        ("NONE", "ACTION_PENDING", "orbitra.action.action_pending.v1"),
-        ("ACTION_PENDING", "COMPLETED", "orbitra.action.completed.v1"),
-    ] {
+    let from = if prior == "RECEIVED" {
+        "NONE"
+    } else {
+        prior.as_str()
+    };
+    let recovery = spent.then_some((
+        "recovery",
+        "RECOVERABLE",
+        "SPENT",
+        "orbitra.recovery.spent.v1",
+    ));
+    for (machine, prior, next, kind) in [
+        (
+            "action",
+            from,
+            "ACTION_PENDING",
+            "orbitra.action.action_pending.v1",
+        ),
+        (
+            "action",
+            "ACTION_PENDING",
+            "COMPLETED",
+            "orbitra.action.completed.v1",
+        ),
+    ]
+    .into_iter()
+    .chain(recovery)
+    {
         let rev = next_transition_revision_tx(&mut tx, org_id, intent_id)
             .await
             .map_err(projected)?;
         insert_transition_tx(
-            &mut tx, org_id, intent_id, "action", prior, next, "INDEXER", kind, rev, evidence, 0,
+            &mut tx, org_id, intent_id, machine, prior, next, "INDEXER", kind, rev, evidence, 0,
         )
         .await
         .map_err(projected)?;
@@ -8525,6 +8575,23 @@ mod tests {
         let (pool, c, status) = obs_deposit(0x74, |_| {}).await;
         assert_eq!(status, "RECEIVED", "a FUNDED claim is not recoverable yet");
         assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_applied_after_a_claim_spends_it_and_completes() {
+        let (pool, c, status) = obs_deposit(0x76, |w| w.claim_state = 2).await;
+        assert_eq!(status, "ACTION_FAILED");
+        let mut world = ObsWorld::of(&c);
+        world.vault_event = Some(VAULT_APPLIED_TOPIC);
+        obs_cycle(&pool, &c, world.clone()).await;
+        obs_cycle(&pool, &c, world).await;
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "COMPLETED");
+        assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "SPENT 2497500 0");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
+            "beneficiary claim 2497500|claim opening 2497500"
+        );
     }
 
     #[tokio::test]

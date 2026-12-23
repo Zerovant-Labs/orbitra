@@ -1553,29 +1553,28 @@ pub fn settlement_facts(
     let received = sum(&|e| matches!(e.debit, Bucket::Beneficiary | Bucket::Claim));
     let funded = sum(&|e| e.debit == Bucket::Claim);
     // Payouts of this intent's claim carry their own evidence id, so the key is rebuilt per row.
-    let paid_out: u128 = s
-        .ledger
-        .iter()
-        .map(|r| &r.entry)
-        .filter(|e| {
-            e.org_id == org_id
-                && e.treasury_id == treasury_id
-                && e.asset == dst_asset
-                && e.credit == Bucket::Claim
-                && e.posting_key
-                    == derive_scoped_hash(
-                        b"ORBITRA/POST/1",
-                        &[
-                            org_id,
-                            treasury_id,
-                            &format!("claim_reclaim:{id}"),
-                            &e.evidence_id,
-                        ],
-                    )
-        })
-        .map(|e| parse_canonical_amount(&e.amount).unwrap_or(0))
-        .sum();
-    let liability = funded.saturating_sub(paid_out);
+    let paid = |leg: &str| -> u128 {
+        let leg = format!("{leg}:{id}");
+        s.ledger
+            .iter()
+            .map(|r| &r.entry)
+            .filter(|e| {
+                e.org_id == org_id
+                    && e.treasury_id == treasury_id
+                    && e.asset == dst_asset
+                    && e.credit == Bucket::Claim
+                    && e.posting_key
+                        == derive_scoped_hash(
+                            b"ORBITRA/POST/1",
+                            &[org_id, treasury_id, &leg, &e.evidence_id],
+                        )
+            })
+            .map(|e| parse_canonical_amount(&e.amount).unwrap_or(0))
+            .sum()
+    };
+    // A claim the action later spent completes the leg; one paid back does not.
+    let applied = paid("claim_applied");
+    let liability = funded.saturating_sub(applied + paid("claim_reclaim"));
     let mut totals: Vec<AssetBalanceTotals> = Vec::new();
     for e in &entries {
         let a = parse_canonical_amount(&e.amount).unwrap_or(0);
@@ -1607,10 +1606,12 @@ pub fn settlement_facts(
         net,
         received,
         liability,
-        disposition: match (completed, funded > 0 && liability == 0) {
-            (true, _) => "COMPLETED",
-            (false, true) => "RECLAIMED",
-            (false, false) => "CLAIM_FUNDED",
+        // A funded claim can have no action row at all, so `completed` is vacuous for it.
+        disposition: match (funded > 0, liability == 0) {
+            (false, _) if completed => "COMPLETED",
+            (true, true) if applied > 0 => "COMPLETED",
+            (true, true) => "RECLAIMED",
+            _ => "CLAIM_FUNDED",
         },
         source_tx: src.map(|t| t.tx_hash.clone()),
         destination_tx: dst.tx_hash.clone(),

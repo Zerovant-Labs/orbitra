@@ -2677,6 +2677,42 @@ mod a66 {
         assert_eq!((f.disposition, f.liability), ("RECLAIMED", 0));
     }
 
+    /// The indexer opens a claim with no action row: the leg is not COMPLETED until the claim is spent.
+    #[tokio::test]
+    async fn claim_funded_leg_without_an_action_row_is_not_completed() {
+        let e = env().await;
+        let (iid, fact, _, _) = settled_leg(&e.backend, 1, false);
+        let store = &e.backend.store;
+        store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(&iid)
+            .unwrap()
+            .dest_actions
+            .clear();
+        let facts = || {
+            let s = store.read().unwrap();
+            let f = crate::treasury::settlement_facts(&s, ORG, TRE, &fact).unwrap();
+            (f.disposition, f.liability)
+        };
+        assert_eq!(facts(), ("CLAIM_FUNDED", 9_900_000));
+        post_ledger(
+            &mut store.write().unwrap(),
+            ORG,
+            TRE,
+            STELLAR,
+            Bucket::Beneficiary,
+            Bucket::Claim,
+            9_900_000,
+            &h(0xe3),
+            &format!("claim_applied:{iid}"),
+            &iso(NOW),
+        )
+        .unwrap();
+        assert_eq!(facts(), ("COMPLETED", 0));
+    }
+
     /// ACCEPT binds the receipt to the obligation: leg, payee, asset and exact units (APIfix2 finding 3).
     #[tokio::test]
     async fn b2b_05_accept_requires_the_receipt_to_match_leg_payee_asset_and_units() {
