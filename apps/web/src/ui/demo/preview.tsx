@@ -51,16 +51,16 @@ export function QuickPreview({ scenarios }: { scenarios: readonly FixtureScenari
       </nav>
       {/* Panels stay mounted so switching keeps each one's progress. */}
       <div key={run}>
-        <div hidden={view !== "guided"}>
+        <div id="guided" hidden={view !== "guided"}>
           <GuidedJourney />
         </div>
-        <div hidden={view !== "recorded"}>
+        <div id="recorded" hidden={view !== "recorded"}>
           <HistoricalProofPanel />
         </div>
-        <div hidden={view !== "replay"}>
+        <div id="replay" hidden={view !== "replay"}>
           <SettlementReplay scenarios={scenarios} preview />
         </div>
-        <div hidden={view !== "lab"}>
+        <div id="lab" hidden={view !== "lab"}>
           <SettlementLab scenarios={scenarios} />
         </div>
       </div>
