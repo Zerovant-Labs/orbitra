@@ -155,7 +155,8 @@ export async function startStack() {
     const startApi = async () => {
       api = spawn(path.join(repoRoot, "target", "debug", "orbitra-api"), { cwd: work, env: apiEnv, stdio: ["ignore", "pipe", "pipe"] });
       for (const s of [api.stdout, api.stderr]) s.on("data", (c) => (logs.api += c));
-      await waitFor(`${apiUrl}/readyz`, api, "orbitra-api");
+      // Liveness, not /readyz: no indexer runs here, so readiness stays 503 for the seeded organization.
+      await waitFor(`${apiUrl}/healthz`, api, "orbitra-api");
     };
     const stopApi = () => stopChild(api);
     cleanups.push(stopApi);

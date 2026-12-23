@@ -53,7 +53,8 @@ export function PlanEditor({ title, submitLabel, note, initial, role, send, onDo
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (errors.length || !allowed) return;
+    // The service decides who may write, as in ActionForm; the button is disabled for other roles.
+    if (errors.length) return;
     const signature = JSON.stringify([initial?.digest ?? null, plan]);
     setBusy(true);
     setFailure(null);
