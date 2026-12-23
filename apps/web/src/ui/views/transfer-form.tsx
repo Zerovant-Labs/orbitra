@@ -32,7 +32,7 @@ export function TransferForm() {
   const [assetKey, setAssetKey] = useState<AssetKey>("usdcStellar");
   const asset = assetIds[assetKey];
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
-  const [gross, setGross] = useState("10000000");
+  const [gross, setGross] = useLocalDefault(state.mode, "10000000");
   const [beneficiary, setBeneficiary] = useLocalDefault(state.mode, FIXTURE_IDS.sepoliaBeneficiary);
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [quote, setQuote] = useState<Quote | null>(null);
