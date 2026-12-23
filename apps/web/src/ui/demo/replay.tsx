@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FixtureScenario } from "../../docs";
 import { fmt } from "./format";
 import { AlertBox, Button, Card, Icon, Kv, Pill, StatusBadge } from "../primitives";
@@ -173,13 +173,20 @@ function ReplayTimeline({ items, upto }: { items: readonly string[]; upto: numbe
   );
 }
 
-export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureScenario[] }) {
+export function SettlementReplay({ scenarios, preview = false }: { scenarios: readonly FixtureScenario[]; preview?: boolean }) {
   const [id, setId] = useState(scenarios[0]?.id ?? "success");
   const [step, setStep] = useState(() => (scenarios[0]?.milestones.length ?? 1) - 1);
+  const [playing, setPlaying] = useState(false);
   const s = scenarios.find((x) => x.id === id) ?? scenarios[0];
-  if (!s) return null;
-  const last = s.milestones.length - 1;
+  const last = (s?.milestones.length ?? 1) - 1;
   const p = Math.min(step, last);
+  const running = playing && p < last;
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => setStep(p + 1), 2500);
+    return () => clearTimeout(timer);
+  }, [running, p]);
+  if (!s) return null;
   const active = s.milestones[p];
   const receivedAt = s.milestones.indexOf("RECEIVED");
   const credited = receivedAt >= 0 && p >= receivedAt;
@@ -204,6 +211,7 @@ export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureSce
               onClick={() => {
                 setId(x.id);
                 setStep(0);
+                setPlaying(false);
               }}
             >
               {SHORT_NAME[x.id] ?? x.label}
@@ -242,15 +250,27 @@ export function SettlementReplay({ scenarios }: { scenarios: readonly FixtureSce
             Step {p + 1} / {s.milestones.length}
           </span>
           <div className="flex">
-            <Button size="s" onClick={() => setStep(0)}>
+            <Button size="s" onClick={() => { setStep(0); setPlaying(false); }}>
               Reset
             </Button>
+            {preview ? (
+              <>
+                <Button size="s" disabled={p === 0} onClick={() => { setStep(Math.max(0, p - 1)); setPlaying(false); }}>
+                  Back
+                </Button>
+                <Button size="s" disabled={p >= last} onClick={() => setPlaying(!running)}>
+                  <Icon name={running ? "pause" : "play"} size={14} /> {running ? "Pause" : "Play"}
+                </Button>
+              </>
+            ) : null}
             <Button size="s" variant="primary" disabled={p >= last} onClick={() => setStep(Math.min(last, p + 1))}>
               <Icon name="play" size={14} /> Next stage
             </Button>
-            <Link className="btn s" href="/app/transfers">
-              Open transfers <Icon name="arrow" />
-            </Link>
+            {preview ? null : (
+              <Link className="btn s" href="/app/transfers">
+                Open transfers <Icon name="arrow" />
+              </Link>
+            )}
           </div>
         </div>
       </Card>

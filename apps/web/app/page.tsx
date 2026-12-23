@@ -77,6 +77,9 @@ export default function HomePage() {
               <Link href="/docs" className="btn">
                 <Icon name="book" size={17} /> Explore the docs
               </Link>
+              <Link href="/judge" className="btn">
+                Quick preview
+              </Link>
             </div>
             <div className="hero-note">
               <span>
