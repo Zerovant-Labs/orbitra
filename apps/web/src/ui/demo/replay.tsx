@@ -16,7 +16,13 @@ export type LabCaseId =
   | "stale-quote"
   | "lost-response"
   | "approval-rejected"
-  | "capacity-failure";
+  | "capacity-failure"
+  | "altered-recipient"
+  | "duplicate-dispatch"
+  | "revoked-agent"
+  | "stale-oracle"
+  | "role-denial"
+  | "partial-legs";
 export type LabOutcome = "COMPLETED" | "PENDING" | "RECOVERABLE" | "REJECTED" | "UNKNOWN";
 export interface LabResult {
   label: "SIMULATED";
@@ -56,6 +62,12 @@ export const LAB_CASES: Record<LabCaseId, LabCaseSpec> = {
   "lost-response": { label: "Lost submit response", outcome: "UNKNOWN", reason: "SUBMISSION_UNKNOWN", hold: true, resubmit: false, note: "Ambiguous submission is never replayed. Reconcile from chain evidence." },
   "approval-rejected": { label: "Approval rejected", outcome: "REJECTED", reason: "APPROVAL_REJECTED", hold: false, resubmit: false, note: "No hold or debit is made." },
   "capacity-failure": { label: "Destination capacity exceeded", outcome: "RECOVERABLE", reason: "ACTION_CAPACITY_EXCEEDED", hold: true, resubmit: false, note: "Action reverted after receipt. Claim preserved." },
+  "altered-recipient": { label: "Altered recipient", outcome: "REJECTED", reason: "RECIPIENT_NOT_ALLOWED", hold: false, resubmit: false, note: "The treasury contract returns Recipient for a beneficiary outside the policy list." },
+  "duplicate-dispatch": { label: "Duplicate dispatch", outcome: "REJECTED", reason: "REPLAY", hold: false, resubmit: false, note: "The treasury contract returns Replay for a used nonce or intent. The first attempt is unchanged." },
+  "revoked-agent": { label: "Revoked agent", outcome: "REJECTED", reason: "GRANT_REVOKED", hold: false, resubmit: false, note: "The treasury contract returns Approval for an intent under a revoked grant." },
+  "stale-oracle": { label: "Stale price", outcome: "UNKNOWN", reason: "PRICE_UNKNOWN", hold: false, resubmit: false, note: "API risk check only: prices older than 60 s count as unknown. The treasury contract reads no price." },
+  "role-denial": { label: "Auditor tries to approve", outcome: "REJECTED", reason: "ROLE_FORBIDDEN", hold: false, resubmit: false, note: "An auditor session cannot approve. No hold is made." },
+  "partial-legs": { label: "Multi-leg, one leg rejected", outcome: "RECOVERABLE", reason: "LEG_REJECTED", hold: true, resubmit: false, note: "Applied legs stay closed; only the rejected leg can be retried or reclaimed. Model only: multi-leg dispatch is not deployed." },
 };
 export const LAB_CASE_IDS = Object.keys(LAB_CASES) as LabCaseId[];
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { journeyStart, journeyStep, ledger } from "../src/ui/demo/journey.ts";
+import { POLICY, journeyStart, journeyStep, ledger } from "../src/ui/demo/journey.ts";
 
 const run = (...actions) => actions.reduce(journeyStep, journeyStart);
 const paid = [
@@ -12,8 +12,10 @@ const paid = [
 
 test("policy and approval denials", () => {
   assert.equal(run({ type: "propose", amount: 25_001 }).refusal.code, "SINGLE_CAP_EXCEEDED");
-  assert.equal(run({ type: "propose", amount: 1_999 }).refusal.code, "FEE_CEILING_EXCEEDED");
-  for (const amount of [Number.NaN, 0, 2_000.5]) assert.equal(run({ type: "propose", amount }).refusal.code, "AMOUNT_INVALID");
+  // The fee cap is an absolute amount, so a small payment is not refused as a percentage.
+  assert.equal(run({ type: "propose", amount: 1_999 }).refusal, null);
+  assert.ok(POLICY.single <= POLICY.daily && POLICY.daily <= POLICY.exposure);
+  for (const amount of [Number.NaN, 0, 10, 2_000.5]) assert.equal(run({ type: "propose", amount }).refusal.code, "AMOUNT_INVALID");
   const twice = run(paid[0], paid[1], paid[1]);
   assert.equal(twice.refusal.code, "DUPLICATE_APPROVAL");
   assert.equal(twice.phase, "APPROVE");

@@ -9,7 +9,8 @@ export const CASE = {
   network: "Stellar Testnet to Sepolia (simulated)",
 } as const;
 // Whole simulated USDC. shortcut: integers only, use 7-decimal BigInt if real amounts ever feed this.
-export const POLICY = { single: 25_000, daily: 50_000, outstanding: 30_000, quorum: 2, feeBps: 50 } as const;
+// As the treasury-policy contract applies them: per payment <= daily <= exposure, fee cap absolute.
+export const POLICY = { single: 25_000, daily: 50_000, exposure: 100_000, quorum: 2, feeCap: 10 } as const;
 export const FEE = 10;
 
 export type Phase = "PROPOSE" | "APPROVE" | "DELIVER" | "CLAIM" | "CLOSED";
@@ -34,15 +35,9 @@ const usdc = (n: number) => `${n.toLocaleString("en-US")} USDC`;
 export function policyRefusal(amount: number): Journey["refusal"] {
   if (!Number.isSafeInteger(amount) || amount <= FEE)
     return { code: "AMOUNT_INVALID", detail: `Enter a whole amount above the ${usdc(FEE)} fee.` };
-  for (const [code, rule, limit] of [
-    ["SINGLE_CAP_EXCEEDED", "single payment cap", POLICY.single],
-    ["OUTSTANDING_CAP_EXCEEDED", "outstanding cap", POLICY.outstanding],
-    ["DAILY_CAP_EXCEEDED", "daily cap", POLICY.daily],
-  ] as const)
-    if (amount > limit)
-      return { code, detail: `Rule: ${rule}. Observed: ${usdc(amount)}. Limit: ${usdc(limit)}. Next: lower the amount.` };
-  if (FEE * 10_000 > amount * POLICY.feeBps)
-    return { code: "FEE_CEILING_EXCEEDED", detail: `Rule: fee ceiling 0.5%. Observed: ${usdc(FEE)} on ${usdc(amount)}. Next: raise the amount to at least ${usdc((FEE * 10_000) / POLICY.feeBps)}.` };
+  // One payment cannot pass daily or exposure without first passing the per-payment cap.
+  if (amount > POLICY.single)
+    return { code: "SINGLE_CAP_EXCEEDED", detail: `Rule: single payment cap ${usdc(POLICY.single)}. Observed: ${usdc(amount)}. Next: lower the amount.` };
   return null;
 }
 

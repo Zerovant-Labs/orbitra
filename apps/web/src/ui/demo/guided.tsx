@@ -120,7 +120,12 @@ export function GuidedJourney() {
             <Kv label="Recipient">{CASE.beneficiary}</Kv>
             <Kv label="Network">{CASE.network}</Kv>
             <Kv label="Fee">{usdc(FEE)}</Kv>
-            <Kv label="Policy">Single {usdc(POLICY.single)} · daily {usdc(POLICY.daily)} · fee 0.5%</Kv>
+            <Kv label="Per payment">{usdc(POLICY.single)} · treasury-policy contract, every payment</Kv>
+            <Kv label="Daily">{usdc(POLICY.daily)} · contract: sent this UTC day plus all open holds</Kv>
+            <Kv label="Exposure">{usdc(POLICY.exposure)} · contract: all ever sent per asset plus open holds; it does not go down</Kv>
+            <Kv label="Fee ceiling">{usdc(POLICY.feeCap)} per payment · contract: a fixed amount, not a percentage</Kv>
+            <Kv label="Approvals">{POLICY.quorum} · contract counts policy approvers</Kv>
+            <p className="small">This preview simulates those checks. Nothing reaches a contract.</p>
             <Kv label="Remaining daily allowance">
               {usdc(POLICY.daily - (s.phase === "PROPOSE" || s.phase === "APPROVE" ? 0 : s.amount))}
             </Kv>
