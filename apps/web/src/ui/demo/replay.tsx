@@ -197,7 +197,7 @@ export function SettlementReplay({ scenarios, preview = false }: { scenarios: re
         <div className="card-heading">
           <div>
             <h3>Interactive settlement replay</h3>
-            <p className="small">Local fixture · deterministic recording, not a new live transaction</p>
+            <p className="small">SIMULATED · synthetic local fixture, not a historical or live transaction</p>
           </div>
           <StatusBadge status={active} />
         </div>
@@ -230,7 +230,11 @@ export function SettlementReplay({ scenarios, preview = false }: { scenarios: re
               <Kv label="Actual asset fee">{fmt(s.actualFee, 6)} USDC</Kv>
               <Kv label="Destination credit">{credited ? `${fmt(s.actualCredit, 6)} USDC` : "Not yet observed"}</Kv>
               <Kv label="Claim remaining">
-                {active === "RECOVERABLE" ? `${fmt(s.claimRemaining, 6)} USDC` : active === "RECLAIMED" ? "0.000000 USDC" : "-"}
+                {active === "RECOVERABLE"
+                  ? `${fmt(s.claimRemaining, 6)} USDC`
+                  : active === "RECLAIMED"
+                    ? `Before reclaim ${fmt(s.actualCredit, 6)} USDC, after reclaim 0.000000 USDC`
+                    : "-"}
               </Kv>
               <Kv label="Fixture status">
                 <StatusBadge status={active} />
@@ -238,7 +242,7 @@ export function SettlementReplay({ scenarios, preview = false }: { scenarios: re
             </Card>
             <AlertBox title="Exact evidence boundary" tone="warn">
               {active === "RECOVERABLE"
-                ? "The eligible claim is held on Sepolia. The bridge transfer is final."
+                ? "The eligible claim is held on Sepolia. After a capacity rejection the beneficiary can reclaim at once. The bridge transfer is final."
                 : active === "DENIED"
                   ? "No hold or debit is made when the policy denies an intent."
                   : `Replay moves through recorded local fixture stages. Intent ${s.intentId} is a synthetic fixture ID.`}
@@ -327,10 +331,10 @@ export function SettlementLab({ scenarios }: { scenarios: readonly FixtureScenar
       </Card>
       <Card>
         <div className="card-heading">
-          <h3>Historical replay</h3>
-          {replay ? <Pill tone={replay.label === "HISTORICAL" ? "brand" : "warn"}>{replay.label}</Pill> : null}
+          <h3>Synthetic replay</h3>
+          <Pill tone="warn">SIMULATED</Pill>
         </div>
-        <p className="small">Sanitized amounts and versions only. Fixture-derived record, not a live output.</p>
+        <p className="small">Recomputes a synthetic fixture record. Not a historical or live transaction.</p>
         {replay ? (
           <Kv label="Parity">
             {replay.parity} · {replay.reasonCode}
