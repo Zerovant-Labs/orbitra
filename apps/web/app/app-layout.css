@@ -5,18 +5,18 @@ html:root:root:root:root:root .app-content :is(.card, .number-card) {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 20px;
+  padding: var(--pad);
 }
 html:root:root:root:root:root .app-content .card .card {
   background: var(--surface2);
-  padding: 14px;
+  padding: var(--pad);
 }
 html:root:root:root:root:root .app-content .card.flush {
   padding: 0;
   overflow: hidden;
 }
 html:root:root:root:root:root .app-content .card.flush > .card-heading {
-  padding: 16px 20px 0;
+  padding: 12px var(--pad) 0;
 }
 
 /* One rhythm between blocks, aligned at the top. */
@@ -39,7 +39,7 @@ html:root:root:root:root:root .app-content .card.flush > .card-heading {
   align-items: stretch;
 }
 html:root:root:root:root:root .app-content .stack > .card:has(> details.task) {
-  padding: 12px 20px;
+  padding: 12px var(--pad);
 }
 html:root:root:root:root:root .app-content .stack > .card:has(> details.task) + .card:has(> details.task) {
   margin-top: -16px;
@@ -188,7 +188,7 @@ html:root:root:root:root:root .app-content .stack > .card:has(> details.task):ha
 .feature-index ul {
   list-style: none;
   margin: 0;
-  padding: 6px;
+  padding: 8px;
 }
 .feature-index li > * {
   display: flex;
@@ -255,7 +255,7 @@ html:root:root:root:root:root .app-content .grid:has(> .app-stat) > * {
   border: 0;
   background: none;
   border-radius: 0;
-  padding: 12px 16px;
+  padding: 12px var(--pad);
   min-height: 0;
 }
 .app-content .grid:has(> .app-stat) .iconbox {
@@ -295,7 +295,7 @@ html:root:root:root:root:root .app-content .grid:has(> .app-stat) > * {
   font-size: 15px;
 }
 html:root:root:root:root:root .app-content .card:has(> details.task) {
-  padding: 10px 16px;
+  padding: 12px var(--pad);
 }
 
 /* One spacing rule for buttons: they never touch the control above or beside them.
@@ -371,7 +371,7 @@ html:root:root:root:root:root .app-content .task-list > .card {
   border-bottom: 1px solid var(--line);
   border-radius: 0;
   background: none;
-  padding: 12px 16px;
+  padding: 12px var(--pad);
 }
 html:root:root:root:root:root .app-content .task-list > .card:last-child {
   border-bottom: 0;
@@ -439,8 +439,8 @@ html:root:root:root .app-content .flex:has(> .orb-btn:not(.orb-btn-sm)) > .orb-b
 
 /* Every panel carries the same header band: title left, actions right. */
 html:root:root:root .app-content .card:not(.flush, .app-stat, .card .card) > .card-heading:first-child {
-  margin: -20px -20px 16px;
-  padding: 10px 20px;
+  margin: calc(var(--pad) * -1) calc(var(--pad) * -1) var(--pad);
+  padding: 12px var(--pad);
   min-height: 52px;
   align-items: center;
   background: var(--surface2);
@@ -461,4 +461,40 @@ html:root:root:root .app-content .card :is(h1, h2) {
 .app-content td.mono {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/*
+ * Card anatomy, one for every boxed surface: 16px on all sides, header band 12px 16px,
+ * rows 12px 16px, flush tables 16px at the outer cells.
+ */
+.app-content {
+  --pad: 16px;
+}
+html:root:root:root:root:root:root .app-content :is(.card:not(.flush, :has(> details.task)), .number-card, .orb-panel, .grid:has(> .app-stat) > *) {
+  padding: var(--pad);
+}
+html:root:root:root:root:root:root .app-content .data-note {
+  padding: 12px var(--pad);
+}
+.app-content .card fieldset {
+  padding: var(--pad);
+}
+.app-content .card.flush :is(th, td):first-child {
+  padding-inline-start: var(--pad);
+}
+.app-content .card.flush :is(th, td):last-child {
+  padding-inline-end: var(--pad);
+}
+html:root:root:root:root:root:root .app-content .orb-panel .orb-btn {
+  min-height: 40px;
+  height: 40px;
+  margin-block: 0;
+}
+/* Titles inside any panel stay at panel-title size. */
+html:root:root:root:root:root:root .app-content .orb-panel :is(h1, h2) {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+html:root:root:root:root:root:root .app-content .card :is(h2, h3) {
+  font-size: 14px;
 }
