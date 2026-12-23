@@ -51,13 +51,13 @@ interface LightTheme {
 const THEMES: Record<HeroLight, LightTheme> = {
   ember: {
     base: "#1e1e1f",
-    glowInner: "rgba(157, 180, 245, 0.07)",
+    glowInner: "rgba(99, 179, 237, 0.07)",
     glowMid: "rgba(185, 168, 238, 0.04)",
     glowOuter: "rgba(30,30,31, 0)",
     smoke: ["#3a3a3e", "#48484d", "#535765", "#2f2f33"],
     smokeAlpha: 0.4,
     embers: [
-      { core: "#f4f4f6", glow: "rgba(157, 180, 245, 0.6)", trail: "rgba(157, 180, 245, 0)" },
+      { core: "#f4f4f6", glow: "rgba(99, 179, 237, 0.6)", trail: "rgba(99, 179, 237, 0)" },
       { core: "#f4f4f6", glow: "rgba(185, 168, 238, 0.55)", trail: "rgba(185, 168, 238, 0)" },
       { core: "#f4f4f6", glow: "rgba(111, 207, 208, 0.5)", trail: "rgba(111, 207, 208, 0)" },
     ],
@@ -71,7 +71,7 @@ const THEMES: Record<HeroLight, LightTheme> = {
     smoke: ["#ffffff", "#ececee", "#e2e2e6", "#e8eaf1"],
     smokeAlpha: 0.26,
     embers: [
-      { core: "#ffffff", glow: "rgba(63, 95, 196, 0.3)", trail: "rgba(63, 95, 196, 0)" },
+      { core: "#ffffff", glow: "rgba(23, 105, 170, 0.3)", trail: "rgba(23, 105, 170, 0)" },
       { core: "#ffffff", glow: "rgba(106, 82, 179, 0.28)", trail: "rgba(106, 82, 179, 0)" },
       { core: "#ffffff", glow: "rgba(15, 124, 128, 0.26)", trail: "rgba(15, 124, 128, 0)" },
     ],
