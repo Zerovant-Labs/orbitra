@@ -370,6 +370,8 @@ pub struct BackendStore {
     pub idempotency: BTreeMap<(String, String, String, String), IdempotencyRecord>,
     /// Keys whose effect is still only in memory; the snapshot transaction commits both together.
     pub pending_claims: Vec<IdemClaim>,
+    /// TESTNET: the indexer observes USDC balances, so a missing observation denies (AUD-18).
+    pub require_usdc_observation: bool,
 }
 
 impl BackendStore {
@@ -4949,13 +4951,19 @@ pub fn evaluate_policy_predicates(
         reasons.push("EXCEEDS_EXPOSURE_LIMIT".to_owned());
     }
     let mut observation = String::new();
-    // shortcut: a missing observation still passes because nothing writes observations yet;
-    // deny it once the indexer records balances (AUD-18).
-    if let Some(row) = s.balances.get(&(
+    // shortcut: only registered USDC is observed; other assets still pass without an observation.
+    let row = s.balances.get(&(
         t_row.treasury.org_id.clone(),
         req.account_id.clone(),
         req.asset.clone(),
-    )) {
+    ));
+    if row.is_none()
+        && s.require_usdc_observation
+        && [STELLAR_USDC_ASSET_ID, SEPOLIA_USDC_ASSET_ID].contains(&req.asset.as_str())
+    {
+        reasons.push("BALANCE_STALE".to_owned());
+    }
+    if let Some(row) = row {
         let o = &row.obs;
         observation = [&o.observed, &o.observed_at, &o.height, &o.block_hash]
             .map(String::as_str)

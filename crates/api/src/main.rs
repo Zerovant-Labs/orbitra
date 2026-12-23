@@ -3258,6 +3258,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut backend = BackendState::from_env();
             backend.config.epoch = config.epoch.clone();
             backend.config.rails.mode = "TESTNET".to_owned();
+            backend
+                .store
+                .write()
+                .expect("write")
+                .require_usdc_observation = true;
             backend.config.rails.routes_enabled = config.routes_enabled.iter().cloned().collect();
             if let Some(ref url) = config.soroban_rpc_url {
                 backend.config.rails.soroban_rpc_url = url.clone();
