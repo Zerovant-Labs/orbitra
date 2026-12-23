@@ -1,0 +1,60 @@
+/* In-app layout only. Colors, type and radii come from the theme tokens in theme.css / orbitra-ui.css. */
+
+/* Panels: each block of a screen is a bounded surface instead of a rule across the page. */
+html:root:root:root:root:root .app-content :is(.card, .number-card) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+html:root:root:root:root:root .app-content .card .card {
+  background: var(--surface2);
+  padding: 14px;
+}
+html:root:root:root:root:root .app-content .card.flush {
+  padding: 0;
+  overflow: hidden;
+}
+html:root:root:root:root:root .app-content .card.flush > .card-heading {
+  padding: 16px 20px 0;
+}
+
+/* One rhythm between blocks, aligned at the top. */
+.app-content :is(.stack, .grid, .app-split) {
+  gap: 16px;
+}
+.app-content .app-split {
+  align-items: start;
+}
+.app-content .app-head h1 {
+  font-size: clamp(24px, 2.2vw, 30px);
+}
+.app-content .app-head p {
+  margin-top: 4px;
+  font-size: 13.5px;
+}
+
+/* Operation pages: collapsed tasks form a tile board; the open one takes the full row. */
+.app-content .stack:has(> .card > details.task) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+}
+.app-content .stack:has(> .card > details.task) > :not(:has(> details.task)),
+.app-content .stack > .card:has(> details.task[open]) {
+  grid-column: 1 / -1;
+}
+.app-content .card > details.task[open] {
+  animation: none;
+}
+
+/* Empty and unavailable states stay small. */
+.app-content .empty {
+  padding: 20px 12px;
+  min-height: 0;
+}
+.app-content .alert {
+  padding: 10px 14px;
+}
+.app-content .workbench {
+  margin-top: 24px;
+}

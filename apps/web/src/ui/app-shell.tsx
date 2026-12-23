@@ -19,6 +19,7 @@
  * `.app-content` is the page's <main id="main-content"> (skip link target).
  */
 
+import "../../app/app-layout.css";
 import { PageSkeleton } from "./skeleton";
 import { openCommandMenu } from "./command-menu";
 import Link from "next/link";
@@ -424,7 +425,94 @@ export function AppFrame({
           </div>
 
           <div className="stack" style={{ marginBottom: 18 }}>
-            <details className="workbench" open={state.simulatedState !== "normal" || undefined}>
+            
+
+            {state.simulatedState !== "normal" ? (
+              <FeedbackBanner
+                stateKey={state.simulatedState}
+                nextStep={
+                  state.simulatedState === "stale"
+                    ? "Use Refresh observations before preparing or signing."
+                    : state.simulatedState === "unknown"
+                    ? "Inspect original hash in Transfers; do not resend."
+                    : undefined
+                }
+              />
+            ) : null}
+            {state.load.failed.length > 0 ? (
+              <FeedbackBanner
+                stateKey="partial"
+                nextStep={`Could not load: ${state.load.failed.join(", ")}. Those records may be missing or out of date. Refresh before relying on them.`}
+              />
+            ) : null}
+            {state.load.forbidden.length > 0 ? (
+              <FeedbackBanner stateKey="forbidden" nextStep={`Your role cannot read: ${state.load.forbidden.join(", ")}.`} />
+            ) : null}
+          </div>
+
+          {dataPending ? (
+            <PageSkeleton label={SCREEN_STATES.loading} stats={pathname === "/app"} />
+          ) : loadFailed ? (
+            <section className="card stack">
+              <FeedbackBanner stateKey="error" nextStep="The Orbitra service did not answer. Retry or check Service status." />
+              <div>
+                <Button onClick={() => window.location.reload()}>Try again</Button>
+              </div>
+            </section>
+          ) : requireMembership && !membershipValid ? (
+            <section className="card" aria-labelledby="membership-gate-h">
+              <div className="empty">
+                <div className="iconbox">
+                  <Icon name="lock" size={23} />
+                </div>
+                <h3 id="membership-gate-h">Session authentication required</h3>
+                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
+                  <FeedbackBanner
+                    stateKey={state.role === "PUBLIC" && state.walletConnected ? "forbidden" : "disconnected"}
+                    nextStep="Open Onboarding to authenticate your wallet and confirm active treasury membership before viewing private records."
+                  />
+                </div>
+                <ButtonLink
+                  variant="primary"
+                  href={`/app/onboarding?returnTo=${encodeURIComponent(sanitizeReturnPath(pathname))}`}
+                >
+                  Open onboarding <Icon name="arrow" />
+                </ButtonLink>
+              </div>
+            </section>
+          ) : !routeAllowedForRole(pathname, state.role) ? (
+            <section className="card" aria-labelledby="route-denied-h">
+              <div className="empty">
+                <div className="iconbox">
+                  <Icon name="lock" size={23} />
+                </div>
+                <h3 id="route-denied-h">Not available to role {state.role}</h3>
+                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
+                  <FeedbackBanner
+                    stateKey="forbidden"
+                    nextStep="Switch to an authorized role or ask a treasury admin. The server enforces access independently."
+                  />
+                </div>
+                <ButtonLink variant="primary" href="/app">
+                  Back to overview <Icon name="arrow" />
+                </ButtonLink>
+              </div>
+            </section>
+          ) : state.simulatedState === "loading" ? (
+            <PageSkeleton stats={pathname === "/app"} />
+          ) : state.simulatedState === "error" ? (
+            <section className="card stack">
+              <FeedbackBanner stateKey="error" nextStep="Retry loading or check /status for service health." />
+              <div>
+                <Button onClick={() => setSimulatedState("normal")}>Try again</Button>
+              </div>
+            </section>
+          ) : (
+            <div className="stack">{children}</div>
+          )}
+
+          {/* Session and fixture controls sit below the work, not above it. */}
+          <details className="workbench" open={state.simulatedState !== "normal" || undefined}>
               <summary>
                 <Icon name="alert" size={16} />
                 <b>{isLocal ? "Local fixture workspace" : "Live testnet workspace"}</b>
@@ -538,91 +626,6 @@ export function AppFrame({
             )}
 
             </details>
-
-            {state.simulatedState !== "normal" ? (
-              <FeedbackBanner
-                stateKey={state.simulatedState}
-                nextStep={
-                  state.simulatedState === "stale"
-                    ? "Use Refresh observations before preparing or signing."
-                    : state.simulatedState === "unknown"
-                    ? "Inspect original hash in Transfers; do not resend."
-                    : undefined
-                }
-              />
-            ) : null}
-            {state.load.failed.length > 0 ? (
-              <FeedbackBanner
-                stateKey="partial"
-                nextStep={`Could not load: ${state.load.failed.join(", ")}. Those records may be missing or out of date. Refresh before relying on them.`}
-              />
-            ) : null}
-            {state.load.forbidden.length > 0 ? (
-              <FeedbackBanner stateKey="forbidden" nextStep={`Your role cannot read: ${state.load.forbidden.join(", ")}.`} />
-            ) : null}
-          </div>
-
-          {dataPending ? (
-            <PageSkeleton label={SCREEN_STATES.loading} stats={pathname === "/app"} />
-          ) : loadFailed ? (
-            <section className="card stack">
-              <FeedbackBanner stateKey="error" nextStep="The Orbitra service did not answer. Retry or check Service status." />
-              <div>
-                <Button onClick={() => window.location.reload()}>Try again</Button>
-              </div>
-            </section>
-          ) : requireMembership && !membershipValid ? (
-            <section className="card" aria-labelledby="membership-gate-h">
-              <div className="empty">
-                <div className="iconbox">
-                  <Icon name="lock" size={23} />
-                </div>
-                <h3 id="membership-gate-h">Session authentication required</h3>
-                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
-                  <FeedbackBanner
-                    stateKey={state.role === "PUBLIC" && state.walletConnected ? "forbidden" : "disconnected"}
-                    nextStep="Open Onboarding to authenticate your wallet and confirm active treasury membership before viewing private records."
-                  />
-                </div>
-                <ButtonLink
-                  variant="primary"
-                  href={`/app/onboarding?returnTo=${encodeURIComponent(sanitizeReturnPath(pathname))}`}
-                >
-                  Open onboarding <Icon name="arrow" />
-                </ButtonLink>
-              </div>
-            </section>
-          ) : !routeAllowedForRole(pathname, state.role) ? (
-            <section className="card" aria-labelledby="route-denied-h">
-              <div className="empty">
-                <div className="iconbox">
-                  <Icon name="lock" size={23} />
-                </div>
-                <h3 id="route-denied-h">Not available to role {state.role}</h3>
-                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
-                  <FeedbackBanner
-                    stateKey="forbidden"
-                    nextStep="Switch to an authorized role or ask a treasury admin. The server enforces access independently."
-                  />
-                </div>
-                <ButtonLink variant="primary" href="/app">
-                  Back to overview <Icon name="arrow" />
-                </ButtonLink>
-              </div>
-            </section>
-          ) : state.simulatedState === "loading" ? (
-            <PageSkeleton stats={pathname === "/app"} />
-          ) : state.simulatedState === "error" ? (
-            <section className="card stack">
-              <FeedbackBanner stateKey="error" nextStep="Retry loading or check /status for service health." />
-              <div>
-                <Button onClick={() => setSimulatedState("normal")}>Try again</Button>
-              </div>
-            </section>
-          ) : (
-            <div className="stack">{children}</div>
-          )}
-
           <div className="notice-footer between wraprow">
             <span>
               {isLocal
