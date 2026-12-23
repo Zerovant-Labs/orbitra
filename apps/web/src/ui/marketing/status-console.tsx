@@ -4,7 +4,7 @@ import { Orbitra, OrbitraUnavailableError } from "@orbitra/sdk";
 import { SkeletonRows } from "../skeleton";
 import { useCallback, useEffect, useState } from "react";
 import type { CanonicalRouteEntry } from "../../docs";
-import { probe, type ProbeResult } from "../../probe";
+import { probe, routeFields, type ProbeResult } from "../../probe";
 import { AlertBox, Card, Coin, Icon, Pill, toRouteView, type Tone } from "./kit";
 
 interface CheckState {
@@ -218,6 +218,14 @@ export function StatusConsole({
               </div>
             </div>
             <div className="small">{routesObserved ? "Last observed" : "Manifest record, not a probe"}: {checkedAt}</div>
+            <details className="small">
+              <summary>Details</summary>
+              {routeFields(routesObserved ? v.reason : null, indexing.status).map(([label, value]) => (
+                <div key={label}>
+                  {label}: {value}
+                </div>
+              ))}
+            </details>
           </div>
         ))}
       </Card>

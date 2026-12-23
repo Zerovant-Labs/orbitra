@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { probe } from "../../apps/web/src/probe.ts";
+import { probe, routeFields } from "../../apps/web/src/probe.ts";
 
 const reply = (body: string, status: number) => (async () => new Response(body, { status })) as typeof fetch;
 
@@ -18,5 +18,14 @@ test("status probe separates degraded, proxy error, non-JSON and timeout from OK
     const got = await probe("/readyz", fetcher);
     assert.equal(got.status, status);
     assert.match(got.reason, reason);
+  }
+});
+
+test("route fields show only observed data and never invent lag, incident or proof", () => {
+  const stale = Object.fromEntries(routeFields(null, "UNKNOWN"));
+  assert.match(stale["Route report"]!, /^Unknown/);
+  assert.equal(Object.fromEntries(routeFields("rail disabled", "OK"))["Route report"], "rail disabled");
+  for (const label of ["Finality lag", "Incident", "Last successful transfer", "Proof revision"]) {
+    assert.equal(stale[label], "Not published by this API");
   }
 });
