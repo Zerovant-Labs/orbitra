@@ -111,7 +111,7 @@ function Limits({ r3, treasuryId, role }: R4Ctx) {
         actions={[
           propose("SET_LIMITS", "Set limits", [
             atoms("payeeCap", "Cap per payee"),
-            { name: "groups", label: "Payee groups", type: "json", help: 'Up to 16: [{"id":"…","aliases":["0x…"]}]. Aliases share one cap. Use [] for none.' },
+            { name: "groups", label: "Payee groups", type: "json", help: 'Up to 16: [{"id":"…","aliases":["0x…"]}]. Aliases share one cap. [] is allowed only when the cap per payee is 0.' },
             atoms("riskAt", "Higher quorum from cumulative amount"),
             { name: "riskQuorum", label: "Higher quorum size", type: "int" },
             atoms("weekly", "Weekly limit"),

@@ -48,9 +48,10 @@ export function AgentsView() {
   const scopedProposals = state.proposals.filter((p) => p.treasuryId === state.activeTreasuryId);
   const activeGrant = scopedDelegations.find((d) => !d.revoked) ?? null;
   // SET-07: a proposal may only draw on an enabled account of the active treasury.
-  const accountInTreasury = state.accounts.some(
-    (a) => a.id === accountId.trim() && a.treasuryId === state.activeTreasuryId && a.enabled,
-  );
+  // An agent cannot list accounts, so with nothing to compare against the server decides.
+  const accountInTreasury = state.accounts.length === 0
+    ? accountId.trim() !== ""
+    : state.accounts.some((a) => a.id === accountId.trim() && a.treasuryId === state.activeTreasuryId && a.enabled);
 
   const delegateGuard = guard("delegate", { expectedNetwork: "stellar:testnet" });
   const revokeGuard = guard("revokeDelegation", { expectedNetwork: "stellar:testnet" });
