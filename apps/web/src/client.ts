@@ -4940,32 +4940,37 @@ export const allocationService = {
 
 export type AllocateStage = "plan" | "bind" | "reserve";
 export type AllocateResult =
-  | { ok: true; plan: Plan; bound: RevisionAck; allocation: Allocation }
+  | { ok: true; plan?: Plan; bound?: RevisionAck; allocation?: Allocation }
   | { ok: false; stage: AllocateStage; error: ApiError; plan?: Plan; bound?: RevisionAck };
 
-/** plan -> bind -> reserve. Stops at the first failure; never retries a later stage after an earlier one failed. */
+/**
+ * With a quote: plan -> bind, and binding itself holds every leg. Without one: a direct reserve.
+ * Never both, because the server refuses a second hold on a reserved invoice.
+ */
 export async function allocateInvoice(
   c: OrbitraSessionClient,
   tid: string,
   a: { invoiceId: string; plan: CreatePlanInput; nonce: string; payeeId: string; legId: string; factId: string; amount: string; milestoneId?: string },
 ): Promise<AllocateResult> {
+  if (!a.plan.quoteId) {
+    try {
+      const allocation = await allocationService.reserve(c, tid, a.invoiceId, { payeeId: a.payeeId, legId: a.legId, factId: a.factId, amount: a.amount, ...(a.milestoneId ? { milestoneId: a.milestoneId } : {}) });
+      return { ok: true, allocation };
+    } catch (e) {
+      return { ok: false, stage: "reserve", error: describeServiceError(e) };
+    }
+  }
   let plan: Plan;
   try {
     plan = await allocationService.createPlan(c, tid, a.invoiceId, a.plan);
   } catch (e) {
     return { ok: false, stage: "plan", error: describeServiceError(e) };
   }
-  let bound: RevisionAck;
   try {
-    bound = await allocationService.bindPlan(c, tid, plan.id, { revision: plan.revision, digest: plan.digest, nonce: a.nonce });
+    const bound = await allocationService.bindPlan(c, tid, plan.id, { revision: plan.revision, digest: plan.digest, nonce: a.nonce });
+    return { ok: true, plan, bound };
   } catch (e) {
     return { ok: false, stage: "bind", error: describeServiceError(e), plan };
-  }
-  try {
-    const allocation = await allocationService.reserve(c, tid, a.invoiceId, { payeeId: a.payeeId, legId: a.legId, factId: a.factId, amount: a.amount, ...(a.milestoneId ? { milestoneId: a.milestoneId } : {}) });
-    return { ok: true, plan, bound, allocation };
-  } catch (e) {
-    return { ok: false, stage: "reserve", error: describeServiceError(e), plan, bound };
   }
 }
 
