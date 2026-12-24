@@ -63,7 +63,7 @@ export async function fetchChainTimeMs(
 }
 
 // shortcut: R2.1 manifest vault; if the API runs another vault the beneficiary check yields unknown. Expose the address from the API when that happens.
-export const ORBITRA_VAULT_ADDRESS = process.env.NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS || "0x1324eE360C5e0B18fc793DE9712F3266447Da7BA";
+export const ORBITRA_VAULT_ADDRESS = process.env.NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS || "0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe";
 
 /** Read-only `claims(bytes32)` on the vault. null = unknown: failed read, no claim, spent, or another beneficiary. */
 export async function fetchVaultClaim(

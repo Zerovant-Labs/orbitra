@@ -308,7 +308,7 @@ export function verifyEvidenceBundle({ rootDir, manifestPath }) {
 
 function main() {
   const args = process.argv.slice(2);
-  let manifestPath = process.env.ORBITRA_TESTNET_MANIFEST || process.env.ORBITRA_MANIFEST || "config/testnet.manifest.json";
+  let manifestPath = process.env.ORBITRA_TESTNET_MANIFEST || process.env.ORBITRA_MANIFEST || "config/testnet.r2.1.manifest.json";
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--manifest" && args[i + 1]) {
       manifestPath = args[++i];
