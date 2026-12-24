@@ -1925,6 +1925,7 @@ pub fn encode_vault_execute(digest: &str, attempt: u32) -> Option<Vec<u8>> {
     Some(calldata)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_dispatch_payload(
     cfg: &BackendConfig,
     agg: &IntentAggregate,
