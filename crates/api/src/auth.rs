@@ -3100,6 +3100,11 @@ pub fn simulation_refused_auth() -> bool {
     CONTRACT_ERROR.try_with(Cell::take).ok().flatten() == Some(1)
 }
 
+/// The contract error code of the last failed simulation, if it failed on one. Clears it.
+pub fn take_contract_error() -> Option<u32> {
+    CONTRACT_ERROR.try_with(Cell::take).ok().flatten()
+}
+
 pub async fn contract_error_scope(
     req: axum::extract::Request,
     next: axum::middleware::Next,
