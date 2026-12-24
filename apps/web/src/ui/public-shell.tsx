@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { DISCLAIMER } from "../disclaimer";
 import { CommandMenu, openCommandMenu, type CommandSection } from "./command-menu";
 import { Icon, Pill } from "./home/icon";
 import {  EthMark, StellarMark } from "./home/orbit-art";
@@ -107,19 +108,21 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
 
   return (
     <>
-      {pathname === "/" ? (
-        <aside className="sitebanner" aria-label="Environment notice">
-          <Pill tone={testnet ? "brand" : "warn"}>{testnet ? "Testnet deployment" : "Local fixture mode"}</Pill>
-          <span>
-            {testnet
-              ? "Live testnet proof \u00b7 CCTP V2 \u00b7 OFT V2 \u00b7 Axelar ITS"
-              : "CCTP transfers verified on testnet, Stellar to Sepolia and back. This preview runs on sample data."}
-          </span>
-          <Link href="/demo" className="textlink">
-            {testnet ? "View proof records" : "View fixture walkthrough"} {"\u2192"}
-          </Link>
-        </aside>
-      ) : null}
+      <aside className="sitebanner" aria-label="Environment notice">
+        <strong>{DISCLAIMER}</strong>
+        {pathname === "/" ? (
+          <>
+            <span>
+              {testnet
+                ? "Recorded testnet transactions: CCTP V2, OFT V2 and Axelar ITS. Dates differ; see each record."
+                : "CCTP transfers verified on testnet, Stellar to Sepolia and back. This preview runs on sample data."}
+            </span>
+            <Link href="/demo" className="textlink">
+              {testnet ? "View proof records" : "View fixture walkthrough"} {"\u2192"}
+            </Link>
+          </>
+        ) : null}
+      </aside>
       <header className={`pub-header ${scrolled ? "is-scrolled" : ""}`.trim()}>
         <div className="wrap pub-nav">
           <Logo />

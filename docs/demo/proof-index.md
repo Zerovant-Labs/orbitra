@@ -1,5 +1,7 @@
 # Proof Index
 
+> Superseding note, 2026-12-24: the values below are the dated R2.1 set. The current manifest names a newer CCTP set ([addresses](../reference/contract-addresses.md#current-manifest-2026-12-24), [web record](../testing/web-verification.md)).
+
 ## R4 CCTP round trip (2026-12-23, CLI-driven)
 
 Record with all transactions: [cctp-live.md](../../evidence/e01/testnet/cctp-live.md). Source `5567fe0`. The API, indexer and web app were not in the run.
@@ -10,7 +12,7 @@ Record with all transactions: [cctp-live.md](../../evidence/e01/testnet/cctp-liv
 | Stellar to Sepolia, 2 USDC, rejected and reclaimed | dispatch [`00e680fe...`](https://stellar.expert/explorer/testnet/tx/00e680feed2771af52fb7a988ccaba505ae905857c0db9c9c7774c396c9ab1cf), reclaim [`0x541e4ea1...`](https://sepolia.etherscan.io/tx/0x541e4ea190d22f170db0053ca8b437da880705093777dfc4cc5ca39a4f1874bd) |
 | Sepolia to Stellar, 2 USDC | burn [`0x50bb4e6d...`](https://sepolia.etherscan.io/tx/0x50bb4e6dd35d4a90cc9edc350b7918c9a28fb10a0e92eae03724344fdc200d19), `mint_and_forward` [`8156acc6...`](https://stellar.expert/explorer/testnet/tx/8156acc6f7af8a36c8677ea6b8c52f63b63d68635f0e6630ab5128e055861e0b) |
 
-Every deployed address and transaction hash below comes directly from [config/testnet.manifest.json](../../config/testnet.manifest.json), verified official primary sources, and [evidence/lead/live/L01.json](../../evidence/lead/live/L01.json) through [L08.json](../../evidence/lead/live/L08.json).
+Every deployed address and transaction hash below comes directly from [config/testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json), verified official primary sources, and [evidence/lead/live/L01.json](../../evidence/lead/live/L01.json) through [L08.json](../../evidence/lead/live/L08.json).
 
 **Labeling rule:** `L01`-`L08` are **`HISTORICAL R2.1`** testnet proofs (commit `563cc69461721fc04ed391f0e806f5b3ff4a2f8f`, observed `2026-12-18T17:00:30Z`). Fresh R3 proofs (`L-R3-01`..`L-R3-13`) are **`PENDING`**.
 

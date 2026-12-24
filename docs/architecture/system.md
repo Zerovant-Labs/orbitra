@@ -95,7 +95,7 @@ flowchart LR
 
 ## Testnet Runtime Endpoints
 
-From [testnet.manifest.json](../../config/testnet.manifest.json) (`mode: "TESTNET"`, `revision: "R2.1"`):
+From [testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json) (`mode: "TESTNET"`, `revision: "R2.1"`):
 
 | Service | URL |
 | --- | --- |
@@ -116,7 +116,7 @@ All 4 routes operate in `EXACT_IN` mode on `TESTNET` with `quoteSeconds: 120`, `
 | `oft-stellar-sepolia-orblz-v1` | `LZ_OFT_V2` | `stellar:testnet` (EID `40600`) -> `eip155:11155111` (EID `40161`) | `ORBLZ` (`7` / `6`, reject dust) | `10` / `10,000,000` | `TRANSFER` | `false` | `UNVERIFIED` / `false` (blocker `B02`) |
 | `its-stellar-sepolia-orbax-v1` | `AXELAR_ITS` | `stellar:testnet` (`stellar-2026-q1-2`) -> `eip155:11155111` (`ethereum-sepolia`) | `ORBAX` (`6` / `6`, exact) | `1` / `1,000,000` | `TRANSFER` | `false` | `UNVERIFIED` / `false` (blocker `B03`) |
 
-> **Spec vs manifest note:** [route-matrix.yaml](../../spec/route-matrix.yaml) marks each static route entry `enabled: false` with blockers `B01`-`B03` pending live verification gates. [testnet.manifest.json](../../config/testnet.manifest.json) lists all 4 route IDs in `routesEnabled` for the historical R2.1 testnet environment. Do not treat a route entry or testnet deployment as mainnet-ready or audited.
+> **Spec vs manifest note:** [route-matrix.yaml](../../spec/route-matrix.yaml) marks each static route entry `enabled: false` with blockers `B01`-`B03` pending live verification gates. [testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json) lists all 4 route IDs in `routesEnabled` for the historical R2.1 testnet environment. Do not treat a route entry or testnet deployment as mainnet-ready or audited.
 
 ## Unsupported Capabilities and Scope Exception
 

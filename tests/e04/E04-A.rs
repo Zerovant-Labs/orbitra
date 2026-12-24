@@ -936,3 +936,19 @@ mod f04_final_credit_tests {
         );
     }
 }
+
+// The public route table: this rail's limits must equal spec/route-matrix.yaml.
+#[test]
+fn route_matrix_matches_rail_limits() {
+    let matrix = include_str!("../../spec/route-matrix.yaml");
+    let row = |route: &str| {
+        matrix
+            .split("- route_id: ")
+            .find(|r| r.starts_with(route))
+            .unwrap_or_else(|| panic!("{route} missing"))
+    };
+    let oft = row("oft-stellar-sepolia-orblz-v1");
+    let max = crate::packet::OUTBOUND_MAX_ATOMIC_STELLAR;
+    assert!(oft.contains(&format!("maximumAtomic: {max}\n")));
+    assert!(oft.contains("decimals:\n  - 7\n  - 6\n"));
+}

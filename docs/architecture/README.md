@@ -5,7 +5,7 @@
 This directory documents Orbitra's system architecture, trust boundaries, cross-chain settlement sequences, PostgreSQL schema, Soroban contract interface, and R3 architectural decisions.
 
 All facts trace directly to the canonical repository sources:
-- [testnet.manifest.json](../../config/testnet.manifest.json) (R2.1 testnet addresses and runtime endpoints)
+- [testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json) (R2.1 testnet addresses and runtime endpoints)
 - [route-matrix.yaml](../../spec/route-matrix.yaml) (4 directed routes across 3 rails)
 - [lib.rs](../../contracts/stellar/treasury-policy/src/lib.rs) (`TreasuryPolicy` Soroban public interface)
 - [0001_foundation.sql](../../migrations/0001_foundation.sql) (34 baseline RLS tables)
@@ -40,7 +40,7 @@ flowchart LR
 
 ## Snapshot: Historical R2.1 and Merged R3 Status
 
-- **Historical R2.1 baseline (`L01..L08`):** Deployed testnet contracts listed in [testnet.manifest.json](../../config/testnet.manifest.json) under epoch `0x1111111111111111111111111111111111111111111111111111111111111111` (revision `R2.1`, spec digest `e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`).
+- **Historical R2.1 baseline (`L01..L08`):** Deployed testnet contracts listed in [testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json) under epoch `0x1111111111111111111111111111111111111111111111111111111111111111` (revision `R2.1`, spec digest `e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`).
 - **Completed R3 integration items (live on `https://orbitra.zerovant-labs.tech`):**
   - Per-treasury contract isolation via user-signed `CreateContractV2` + indexer auto-discovery (`ADR-R3-02`, partial `L-R3-02` `CDSJ2VM6...` tx `946e0b47...`).
   - Real SEP-10 XDR Ed25519 verification (`Keypair.verify` + `ed25519-dalek`), EIP-4361 SIWE EIP-191 secp256k1 recovery, and OS CSPRNG token generation in `crates/api` (`ADR-R3-01`).

@@ -18,13 +18,15 @@ Orbitra exposes OpenAPI `3.1.0` JSON endpoints (`API 1.0.0`) over same-origin HT
 
 Responses conform strictly to `spec/openapi.yaml` and `packages/generated-types`.
 
+Every registered method and path is listed in [Registered API routes](https://github.com/Zerovant-Labs/orbitra/blob/main/docs/developers/routes.md), with the OpenAPI operations that the API does not serve.
+
 ## Failure path
 
 Reusing an `Idempotency-Key` with a changed body returns `409 IDEMPOTENCY_MISMATCH`. The deployed release has no webhook endpoints. R4 adds them locally; see [Events and webhooks](./events-webhooks.md).
 
 ## Related evidence
 
-Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and `config/testnet.manifest.json` (`ORBITRA_MODE=TESTNET`; omitted when `ORBITRA_MODE=LOCAL`).
+Live testnet proof records `L01`-`L08` across Circle CCTP V2, LayerZero OFT V2, and Axelar ITS are published in [Release evidence](/docs/reference/release-evidence) and `config/testnet.r2.1.manifest.json` (`ORBITRA_MODE=TESTNET`; omitted when `ORBITRA_MODE=LOCAL`).
 
 ## R3 API extension (12 operations)
 

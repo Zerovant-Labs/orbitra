@@ -827,3 +827,20 @@ mod f05_bound_observation {
         )));
     }
 }
+
+// The public route table: this rail's limits must equal spec/route-matrix.yaml.
+#[test]
+fn route_matrix_matches_rail_limits() {
+    let matrix = include_str!("../../spec/route-matrix.yaml");
+    let row = |route: &str| {
+        matrix
+            .split("- route_id: ")
+            .find(|r| r.starts_with(route))
+            .unwrap_or_else(|| panic!("{route} missing"))
+    };
+    let its = row("its-stellar-sepolia-orbax-v1");
+    let max = crate::ORBAX_MAX_ATOMIC;
+    assert!(its.contains(&format!("maximumAtomic: {max}\n")));
+    let d = crate::ORBAX_DECIMALS;
+    assert!(its.contains(&format!("decimals:\n  - {d}\n  - {d}\n")));
+}

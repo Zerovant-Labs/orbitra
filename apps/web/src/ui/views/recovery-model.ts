@@ -7,6 +7,7 @@ const REASONS: Record<string, string> = {
   RECLAIM_TIMELOCK_ELAPSED: "The reclaim delay has passed.",
   RECLAIM_TIMELOCK_ACTIVE: "The treasury is paused and the reclaim delay has not passed.",
   SUBMISSION_UNKNOWN: "An earlier retry or reclaim has no confirmed outcome. No new attempt until it resolves.",
+  CLAIM_RECOVERABLE: "The claim is funded. Only its beneficiary can act on it.",
   NOT_CLAIM_BENEFICIARY: "Only the claim beneficiary, or the member who linked that address, can act.",
   NO_RECOVERABLE_CLAIM: "No funded claim is recoverable.",
 };
@@ -14,6 +15,10 @@ const REASONS: Record<string, string> = {
 export function recoveryReason(code: string): string {
   return REASONS[code] ?? code;
 }
+
+// The deposit contract's capacity is immutable, so a rejected amount is rejected on every retry.
+export const CAPACITY_REJECTED_REASON =
+  "The deposit contract rejected this amount as above its fixed capacity, so a retry cannot succeed. Reclaim the funds to the beneficiary.";
 
 export function recoveryActions(input: {
   mayRetry: boolean;
@@ -24,9 +29,11 @@ export function recoveryActions(input: {
   busy: boolean;
   /** null when chain time is unknown: the API flag and the contract then decide. */
   timelockElapsed: boolean | null;
+  /** The vault recorded a capacity rejection for this claim. */
+  capacityRejected?: boolean;
 }): { retry: boolean; reclaim: boolean } {
   return {
-    retry: !input.busy && input.retryAllowed && input.mayRetry,
+    retry: !input.busy && !input.capacityRejected && input.retryAllowed && input.mayRetry,
     reclaim: !input.busy && input.reclaimAllowed && input.mayReclaim && input.timelockElapsed !== false,
   };
 }
@@ -71,7 +78,7 @@ export async function fetchVaultClaim(
   beneficiary: string,
   fetcher: typeof fetch = fetch,
   url: string = RECOVERY_RPC_URL
-): Promise<{ fundedAtMs: number; recoverable: boolean } | null> {
+): Promise<{ fundedAtMs: number; recoverable: boolean; capacityRejected: boolean } | null> {
   const hex = digest.replace(/^0x/, "");
   if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
   try {
@@ -95,7 +102,8 @@ export async function fetchVaultClaim(
     const state = Number(`0x${word(5)}`);
     if (`0x${word(0).slice(24)}`.toLowerCase() !== beneficiary.toLowerCase()) return null;
     if (!Number.isSafeInteger(seconds) || seconds <= 0 || (state !== 1 && state !== 2)) return null;
-    return { fundedAtMs: seconds * 1000, recoverable: state === 2 };
+    // An attempt that left the claim unspent can only be a capacity rejection; a timed-out claim has none.
+    return { fundedAtMs: seconds * 1000, recoverable: state === 2, capacityRejected: state === 2 && Number(`0x${word(4)}`) > 0 };
   } catch {
     return null;
   }

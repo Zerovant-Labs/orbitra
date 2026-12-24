@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertBox, Button, Card, Field, Kv, Pill } from "../primitives";
 import { CASE, FEE, POLICY, journeyStart, journeyStep, ledger, type Journey, type JourneyAction, type Phase } from "./journey";
 
@@ -13,6 +13,13 @@ const TITLES: Record<Phase, string> = {
   CLOSED: "Claim closed",
 };
 const ORDER = Object.keys(TITLES) as Phase[];
+const NEXT: Record<Phase, string> = {
+  PROPOSE: "the finance operator",
+  APPROVE: "two approvers",
+  DELIVER: "the vault, which attempts the deposit",
+  CLAIM: "only the beneficiary",
+  CLOSED: "nobody; the claim is closed",
+};
 const usdc = (n: number) => `${n.toLocaleString("en-US")} USDC`;
 
 export function GuidedJourney() {
@@ -20,20 +27,32 @@ export function GuidedJourney() {
   const [history, setHistory] = useState<Journey[]>([journeyStart]);
   const [amount, setAmount] = useState(String(journeyStart.amount));
   const s = history[history.length - 1] ?? journeyStart;
-  const act = (a: JourneyAction) => setHistory([...history, journeyStep(s, a)]);
+  const [wentBack, setWentBack] = useState(false);
+  const act = (a: JourneyAction) => {
+    setWentBack(false);
+    setHistory([...history, journeyStep(s, a)]);
+  };
   const books = ledger(s);
   const step = ORDER.indexOf(s.phase) + 1;
+  // The button just pressed disappears with its step; keep keyboard users on the new one.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (moved.current) heading.current?.focus();
+    moved.current = true;
+  }, [s.phase]);
 
   return (
     <Card>
       <div className="card-heading">
         <div>
-          <h3>
+          <h3 ref={heading} tabIndex={-1}>
             {CASE.invoice}: {TITLES[s.phase]}
           </h3>
           <p className="small">
             {CASE.org} paying {CASE.supplier} · step {step} of {ORDER.length}
           </p>
+          <p className="small">Acts next: {NEXT[s.phase]}.</p>
         </div>
         <Pill tone="warn">SIMULATED</Pill>
       </div>
@@ -87,27 +106,36 @@ export function GuidedJourney() {
             </>
           ) : null}
 
-          {s.phase === "CLAIM" || s.phase === "CLOSED" ? (
+          {s.phase === "CLAIM" ? (
             <>
               <p className="small">
-                Delivery succeeded. The deposit failed with ACTION_CAPACITY_EXCEEDED. Only the beneficiary ({CASE.beneficiary}) can resolve the claim of{" "}
-                {usdc(s.amount - FEE)}. Recovery never reverses the bridge transfer.
+                Delivery succeeded. The deposit failed with ACTION_CAPACITY_EXCEEDED. Only the beneficiary ({CASE.beneficiary}) can resolve
+                the claim of {usdc(s.amount - FEE)}. Recovery never reverses the bridge transfer.
               </p>
               <div className="flex wraprow">
-                {s.phase === "CLAIM" ? (
-                  <Button disabled={s.capacityCleared} onClick={() => act({ type: "clearCapacity" })}>
-                    {s.capacityCleared ? "Capacity cleared" : "Simulate capacity clearing"}
-                  </Button>
-                ) : null}
-                <Button onClick={() => act({ type: "retry" })}>{s.phase === "CLOSED" ? "Replay retry" : "Retry deposit"}</Button>
-                <Button onClick={() => act({ type: "reclaim" })}>{s.phase === "CLOSED" ? "Replay reclaim" : "Reclaim to beneficiary"}</Button>
+                <Button disabled={s.capacityCleared} onClick={() => act({ type: "clearCapacity" })}>
+                  {s.capacityCleared ? "Capacity cleared" : "Simulate capacity clearing"}
+                </Button>
+                <Button onClick={() => act({ type: "retry" })}>Retry deposit</Button>
+                <Button onClick={() => act({ type: "reclaim" })}>Reclaim to beneficiary</Button>
               </div>
             </>
           ) : null}
 
+          {s.phase === "CLOSED" ? (
+            <p>
+              <strong>
+                {s.resolution === "RECLAIMED"
+                  ? `${CASE.beneficiary} received ${usdc(books.reclaimed)} on Sepolia (simulated).`
+                  : `${usdc(books.applied)} was applied to the deposit on Sepolia (simulated).`}
+              </strong>{" "}
+              The claim is closed. A second retry or reclaim is refused and moves nothing.
+            </p>
+          ) : null}
+
           <div aria-live="polite">
             {s.refusal ? (
-              <AlertBox title={`Denied: ${s.refusal.code}`} tone="error">
+              <AlertBox title={`${wentBack ? "Previous example. " : ""}Denied: ${s.refusal.code}`} tone="error">
                 {s.refusal.detail}
               </AlertBox>
             ) : null}
@@ -144,11 +172,11 @@ export function GuidedJourney() {
       </div>
 
       <div className="between wraprow" style={{ marginTop: 16 }}>
-        <Button size="s" disabled={history.length === 1} onClick={() => setHistory(history.slice(0, -1))}>
+        <Button size="s" disabled={history.length === 1} onClick={() => { setWentBack(true); setHistory(history.slice(0, -1)); }}>
           Back
         </Button>
         <span className="flex wraprow">
-          <Button size="s" onClick={() => { setHistory([journeyStart]); setAmount(String(journeyStart.amount)); }}>
+          <Button size="s" onClick={() => { setWentBack(false); setHistory([journeyStart]); setAmount(String(journeyStart.amount)); }}>
             Start over
           </Button>
           <Link className="btn s" href="/app/onboarding">

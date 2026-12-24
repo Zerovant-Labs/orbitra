@@ -20,8 +20,17 @@ export function QuickPreview({ scenarios }: { scenarios: readonly FixtureScenari
   const [run, setRun] = useState(0);
   const [view, setView] = useState<string>("guided");
   useEffect(() => {
-    const hash = window.location.hash.slice(1);
-    if (VIEWS.some(([id]) => id === hash)) setView(hash);
+    const sync = () => {
+      const hash = window.location.hash.slice(1);
+      setView(VIEWS.some(([id]) => id === hash) ? hash : "guided");
+    };
+    sync();
+    window.addEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    return () => {
+      window.removeEventListener("hashchange", sync);
+      window.removeEventListener("popstate", sync);
+    };
   }, []);
   return (
     <div className="stack">
@@ -44,7 +53,7 @@ export function QuickPreview({ scenarios }: { scenarios: readonly FixtureScenari
       </div>
       <nav className="preview-tabs" aria-label="Preview sections">
         {VIEWS.map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>
+          <button key={id} type="button" aria-pressed={view === id} onClick={() => { window.history.replaceState(window.history.state, "", `#${id}`); setView(id); }}>
             {label}
           </button>
         ))}

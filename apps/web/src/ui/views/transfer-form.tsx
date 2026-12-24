@@ -37,6 +37,9 @@ export function TransferForm() {
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [createdIntentId, setCreatedIntentId] = useState<string | null>(null);
+  // Inputs the shown quote was requested for. Any edit hides the quote, its intent and its decision.
+  // shortcut: an older reply arriving after a newer request is not detected; add a request id if seen.
+  const [quotedFor, setQuotedFor] = useState("");
   const [decision, setDecision] = useState<Decision | null>(null);
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
@@ -62,14 +65,19 @@ export function TransferForm() {
     if (state.lastSimulationDecision) setDecision(state.lastSimulationDecision);
   }, [state.lastSimulationDecision]);
 
+  const inputs = JSON.stringify([route, accountId, assetKey, beneficiary, gross, action]);
+  const current = quotedFor === inputs;
   const activePolicy = state.policies.find(
     (p) => p.treasuryId === state.activeTreasuryId && p.state === "ACTIVE",
   );
   const routeMeta = getRouteMeta(route);
   const quoteGuard = guard("quote", { hasActiveGrant: state.delegations.some((d) => !d.revoked) });
+  const balance = state.balances.find(
+    (b) => b.observation.treasuryId === state.activeTreasuryId && b.observation.accountId === accountId && b.observation.asset === asset,
+  );
   const createGuard = guard("createIntent", {
     requiresFreshQuote: true,
-    quoteExpiresAt: quote?.expiresAt,
+    quoteExpiresAt: current ? quote?.expiresAt : undefined,
   });
   const evalGuard = guard("evaluate");
   // A beneficiary that is a known supplier payee must be its latest verified version.
@@ -87,7 +95,7 @@ export function TransferForm() {
 
   const steps = ["Route & amount", "Quote", "Policy check", "Approval", "Dispatch"];
   const stepClass = (i: number) =>
-    i === 0 ? (quote ? "done" : "active") : i === 1 ? (quote ? (createdIntentId ? "done" : "active") : "") : i === 2 ? (createdIntentId ? (decision ? "done" : "active") : "") : i === 3 && decision ? "active" : "";
+    i === 0 ? (quote && current ? "done" : "active") : i === 1 ? (quote && current ? (createdIntentId ? "done" : "active") : "") : i === 2 ? (createdIntentId && current ? (decision ? "done" : "active") : "") : i === 3 && decision && current ? "active" : "";
 
   function handleRouteSelect(nextRoute: RouteId) {
     setRoute(nextRoute);
@@ -258,7 +266,10 @@ export function TransferForm() {
                 onClick={() => {
                   const res = requestQuote(route, accountId, asset, gross, beneficiary, action);
                   setFeedback(res.guard);
-                  if (res.quote) setQuote(res.quote);
+                  setQuotedFor(inputs);
+                  setQuote(res.quote ?? null);
+                  setCreatedIntentId(null);
+                  setDecision(null);
                 }}
               >
                 Get quote
@@ -274,7 +285,7 @@ export function TransferForm() {
               <button
                 type="button"
                 className="btn primary"
-                disabled={!createGuard.allowed || !quote || !activePolicy || payeeBlocked}
+                disabled={!createGuard.allowed || !quote || !current || !activePolicy || payeeBlocked}
                 onClick={() => {
                   if (!quote || !activePolicy) return;
                   const res = createTransferIntent(quote.id, activePolicy.id);
@@ -287,7 +298,7 @@ export function TransferForm() {
               <button
                 type="button"
                 className="btn"
-                disabled={!evalGuard.allowed || !createdIntentId}
+                disabled={!evalGuard.allowed || !createdIntentId || !current}
                 onClick={() => {
                   if (!createdIntentId) return;
                   const res = evaluateTransferIntent(createdIntentId);
@@ -299,17 +310,17 @@ export function TransferForm() {
                 Check policy
               </button>
             </div>
-            {decision ? <p style={{ marginTop: 12 }}>{decision.reasons.join(" ")}</p> : null}
+            {decision && current ? <p style={{ marginTop: 12 }}>{decision.reasons.join(" ")}</p> : null}
           </Card>
         </div>
 
         <div className="stack">
           <div id="quote-summary">
-            {quote ? (
+            {quote && current ? (
               <Card>
                 <CardHead title="Quote preview" action={<Pill label="Quote" tone="brand" />} />
                 <Kv label="Route"><code>{quote.route}</code></Kv>
-                <Kv label="Fee estimate"><span className="num">{quote.fee}</span></Kv>
+                <Kv label="Fee estimate"><span className="num">{formatAtomicAmount(quote.fee, routeMeta.sourceDecimals)} {routeMeta.symbol} ({quote.fee})</span></Kv>
                 <Kv label="Fee ceiling"><span className="num">{quote.feeCap}</span></Kv>
                 <Kv label="Minimum receipt"><span className="num">{formatAtomicAmount(quote.minimum, routeMeta.destDecimals)} ({quote.minimum})</span></Kv>
                 <Kv label="Expiry">
@@ -317,7 +328,7 @@ export function TransferForm() {
                 </Kv>
                 <AlertBox
                   title="Review required"
-                  desc="A quote is not authorization. Create an intent and check policy before admin approval."
+                  desc="A quote is not authorization. Create an intent and check policy before admin approval. A dispatched source transfer cannot be reversed."
                 />
               </Card>
             ) : (
@@ -330,6 +341,15 @@ export function TransferForm() {
           <Card labelledBy="nt-approval-h">
             <CardHead title="Approval" id="nt-approval-h" />
             <Kv label="Active policy">{activePolicy ? <Pill label={activePolicy.state} tone="success" /> : "None"}</Kv>
+            {balance ? (
+              <Kv label="Source balance">
+                <span className="num">
+                  {formatAtomicAmount(balance.available, routeMeta.sourceDecimals)} available, {formatAtomicAmount(balance.held, routeMeta.sourceDecimals)} held {routeMeta.symbol}
+                </span>
+              </Kv>
+            ) : (
+              <Kv label="Source balance">Not observed</Kv>
+            )}
             <Kv label="Replay protection">Single-use nonce</Kv>
             <Kv label="Destination action">
               {routeMeta.supportsVaultRecovery ? "OrbitraVault verified deposit" : "Direct destination settlement"}

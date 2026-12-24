@@ -817,3 +817,15 @@ describe("A81 settlement lab and replay (REL-01..03)", async () => {
     assert.match(fs.readFileSync(path.join(WEB_DIR, "src/ui/demo/preview.tsx"), "utf8"), /<SettlementLab/);
   });
 });
+
+describe("pending signing request on identity change", () => {
+  test("is dropped only when the wallet that had to sign it is swapped out", async () => {
+    const { signerReplaced } = await import("../../apps/web/src/client.ts");
+    const prepared = { signer: "GSIGNER" };
+    assert.equal(signerReplaced(prepared, "GSIGNER", "GOTHER"), true);
+    assert.equal(signerReplaced(prepared, "GSIGNER", "GSIGNER"), false);
+    // Switching to the required signer keeps the request.
+    assert.equal(signerReplaced(prepared, "GOTHER", "GSIGNER"), false);
+    assert.equal(signerReplaced(null, "GSIGNER", "GOTHER"), false);
+  });
+});

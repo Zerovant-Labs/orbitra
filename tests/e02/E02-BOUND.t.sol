@@ -52,4 +52,31 @@ contract VaultRecoveryEdgeTest is VaultFixture {
         _expect13OnRetryAndReclaim(2);
         require(token.balanceOf(ALICE) == CAPACITY + 1, "paid other than once");
     }
+
+    function testRejectedClaimRefusesWrongAccountAndStaleAttempt() external {
+        _fund(CAPACITY + 1);
+        VMF.prank(ALICE);
+        vault.execute(D, 1);
+
+        // Still before the 24h delay: the rejection alone made the claim recoverable.
+        VMF.expectRevert(_err(1));
+        vault.execute(D, 2);
+        VMF.expectRevert(_err(1));
+        vault.reclaim(D);
+        for (uint32 bad = 0; bad <= 3; bad += bad == 0 ? 1 : 2) {
+            VMF.prank(ALICE);
+            VMF.expectRevert(_err(13));
+            vault.execute(D, bad);
+        }
+
+        // The capacity is immutable, so a retry of the same net is rejected again; only reclaim pays.
+        VMF.prank(ALICE);
+        vault.execute(D, 2);
+        (,,,,, uint8 state) = vault.claims(D);
+        require(state == 2 && token.balanceOf(address(vault)) == CAPACITY + 1, "retry moved funds");
+        VMF.prank(ALICE);
+        vault.reclaim(D);
+        require(token.balanceOf(ALICE) == CAPACITY + 1, "reclaim not exact net");
+        require(token.balanceOf(address(vault)) == 0, "funds left behind");
+    }
 }

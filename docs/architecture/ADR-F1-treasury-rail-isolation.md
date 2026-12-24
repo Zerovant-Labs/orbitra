@@ -2,13 +2,13 @@
 
 - **Status:** Proposed (R3 Closure-2 Architecture Gate)
 - **Scope:** Soroban contracts (`treasury-policy`, `rail-cctp`, `rail-layerzero`, `rail-axelar`), Sepolia contracts (`OrbitraVault.sol`, `OrbitraTestOFT.sol`), Rust API (`crates/api/src/rails.rs`, `crates/api/src/treasury.rs`), deployment tooling (`scripts/testnet/deploy-r3-treasury.sh`), and R3 manifest template (`config/testnet.r3.manifest.example.json`).
-- **Immutability Invariant:** `evidence/lead/` and `config/testnet.manifest.json` (R2.1 baseline) are frozen provenance artifacts and MUST NOT be modified or overwritten.
+- **Immutability Invariant:** `evidence/lead/` and `config/testnet.r2.1.manifest.json` (R2.1 baseline) are frozen provenance artifacts and MUST NOT be modified or overwritten.
 
 ---
 
 ## 1. Context
 
-Orbitra's frozen R2.1 testnet baseline is recorded in `config/testnet.manifest.json`:
+Orbitra's frozen R2.1 testnet baseline is recorded in `config/testnet.r2.1.manifest.json`:
 - `contracts.stellar.treasuryPolicy`: `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`
 - `contracts.stellar.railCctp`: `CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`
 - `contracts.stellar.railLayerzero`: `CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`
@@ -60,7 +60,7 @@ Deploying `T1` and `T2` against shared `r3_default_rails` or a single `orbitraVa
 Without altering existing Soroban or Solidity contract ABIs:
 
 ### Option A (Primary): Full 1:1 Isolated Stack for Both `T1` and `T2`
-- **R2.1 (`config/testnet.manifest.json`, `evidence/lead/`):** Frozen, never mutated.
+- **R2.1 (`config/testnet.r2.1.manifest.json`, `evidence/lead/`):** Frozen, never mutated.
 - **R3 Treasury `T1`:** Dedicated `TreasuryPolicy(T1)` + `rail-cctp(T1)` + `rail-layerzero(T1)` + `rail-axelar(T1)` + `OrbitraVault(T1)` + `OrbitraTestOFT(T1)`.
 - **R3 Treasury `T2`:** Dedicated `TreasuryPolicy(T2)` (`epoch_2 != epoch_1`, distinct `admins_2`, `operators_2`) + `rail-cctp(T2)` + `rail-layerzero(T2)` + `rail-axelar(T2)` + `OrbitraVault(T2)` + `OrbitraTestOFT(T2)`.
 
@@ -83,5 +83,5 @@ Soroban `CreateContractV2` derives contract IDs deterministically from `(network
 ## 5. Backend & Tooling Alignment
 
 - `ApiRailConfig` (`crates/api/src/rails.rs`) currently carries global `vault_evm`, `lz_oft_contract`, `lz_sepolia_oft`, `r3_policy_wasm_hash`, and `r3_default_rails` for single-treasury TESTNET operation (`crates/api/src/treasury.rs:2040`).
-- Multi-treasury R3 deployment must isolate per-treasury bindings by `treasury_policy` in `config/testnet.r3.manifest.json` (modeled in `config/testnet.r3.manifest.example.json`) and validate disjointness from `config/testnet.manifest.json` (R2.1) and sibling treasuries.
+- Multi-treasury R3 deployment must isolate per-treasury bindings by `treasury_policy` in `config/testnet.r3.manifest.json` (modeled in `config/testnet.r3.manifest.example.json`) and validate disjointness from `config/testnet.r2.1.manifest.json` (R2.1) and sibling treasuries.
 - `scripts/testnet/deploy-r3-treasury.sh` enforces dry-run by default, requires `--execute` for chain/manifest writes, validates pairwise disjointness against all IDs in `config/testnet.manifest.json` and sibling entries in `config/testnet.r3.manifest.json`, refuses edits to `evidence/lead/` or `config/testnet.manifest.json`, and uses exact `OftRailContract::__constructor` arguments (`--treasury`, `--endpoint`, `--xlm_sac`, `--sac_token`, `--remote_peer_b32`, `--epoch`).
