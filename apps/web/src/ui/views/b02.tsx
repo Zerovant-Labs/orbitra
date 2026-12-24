@@ -118,7 +118,7 @@ function Limits({ r3, treasuryId, role }: R4Ctx) {
             atoms("monthly", "Monthly limit"),
           ]),
           propose("SET_POOL", "Set department pool", [
-            { name: "poolId", label: "Pool id" },
+            { name: "poolId", label: "Pool id", help: "0x and 64 hex, not all zero." },
             atoms("cap", "Pool cap"),
             { name: "members", label: "Member addresses (1 to 8)", type: "list" },
           ]),
