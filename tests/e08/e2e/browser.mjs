@@ -15,8 +15,9 @@ export function loadPlaywright() {
   }
 }
 
-/** Optional accessibility engine: a directory containing an installed axe-core. */
-export const axePath = () => (process.env.ORBITRA_AXE_CORE ? path.join(process.env.ORBITRA_AXE_CORE, "axe.min.js") : null);
+/** Accessibility engine: the pinned axe-core dev dependency; ORBITRA_AXE_CORE overrides its directory. */
+export const axePath = () =>
+  process.env.ORBITRA_AXE_CORE ? path.join(process.env.ORBITRA_AXE_CORE, "axe.min.js") : require.resolve("axe-core/axe.min.js");
 
 export const launch = (tlsPort) =>
   loadPlaywright().chromium.launch({
