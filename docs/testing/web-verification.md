@@ -198,7 +198,67 @@ Treasury contract errors: 1 Auth, 2 Version, 3 Paused, 4 Expired, 5 Route, 6 Amo
 - Intent `496b986f-419d-4b17-bf2d-6eb9e90e64b6`: deposit rejected (vault pair with 0.5 USDC capacity), then reclaimed from the web to `RECLAIMED`.
 - Sepolia reclaim: `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`.
 - Fixed: a Sepolia beneficiary could never retry or reclaim (migration 0034, `linked_by`; old address links need one relink), web compared the wrong beneficiary, indexer ignored `Reclaimed`.
-- Retry is still not tested live.
+- Retry was tested later, see below.
+
+## Treasury setup, inbound and refusals (2026-12-24)
+
+Web = the running build on `:3000`. Signing used the scripted test wallets.
+
+### Sepolia to Stellar, complete from the web: intent `b6ddb1f8-6ebd-4ea8-8abf-c2d2a900076f`
+
+No CLI mint and no manual SQL. Treasury `CD3UVLFBAQ4752GLAZFCAYMLTGOYJCAPDU327AHM7R3OM3VYQV35IGHH`, 1.1 USDC.
+
+| Step | Transaction |
+|---|---|
+| Sepolia `depositForBurnWithHook` | `0x12745f85a5b0bfbca7f8fc97c34f384d3bf2f41811bb10ff115d86edb771d010` |
+| Stellar `mint_and_forward` | `2abf6b87da8dd47b47807ebb0be2314bc14dce7c5a348293cef7af3f2459fed9` |
+
+The quote lives 120 s. Approval and both Sepolia signatures must fit inside it, or the step is refused with `STALE_QUOTE`.
+
+### New treasury and rails: `Recovery Drill Treasury`
+
+Contract `CB64MD2LWZ2OUVJWY2HHWR2PGNWMLBALOLMUUCOFR4ECKJQ6OYUDUUA5`. Created and funded from the web (5 USDC, `e55fc1d50ef64f5ef96764b103c89a54fd9886e4a25c9fa8ad19acc4f5e44969`). Rails from `wire-cctp-rail.sh` with its own vault `0xF5d94c706482e18F17580542d98Cd9714F6fE180` (reference deposit capacity 1 USDC).
+
+The setup card no longer deploys a rail that copies another treasury's vault. Funding stays disabled until the rail's vault answers `sourceTreasury()` with this treasury, and the card shows the script to run. This card change was unit tested, not clicked.
+
+### Retry after a rejected deposit: intent `9981df96-4ef2-4eee-962b-7c2e18fca31e`
+
+1.5 USDC against a 1 USDC deposit capacity. The capacity is immutable, so a retry can only be refused again.
+
+| Step | Transaction |
+|---|---|
+| Sepolia mint | `0x75a77f1dfab7e58e3fff6f927b6690d6a8cf7092c11c7c46311a79b357697b95` |
+| Apply deposit, `Rejected(15)` | `0x7f8cae3246b5562038d6789443c438148198efac31d58c30e248e4dce040d227` |
+| Retry, attempt 2, `Rejected(15)` | `0x596e6d954cb7d69ed088572070f72cc11498a7534e2bd51945189493ea30db52` |
+
+While the retry was unconfirmed, the recovery view refused another one (`mayRetry: false`, unknown submission).
+
+RETRY_RESULT
+
+Fixed on the way:
+
+- A retry signed the wrong vault attempt and always reverted. The API now reads `claims().lastAttempt`.
+- A second rejection left the intent in `RETRY_PENDING`. The indexer now returns it to `ACTION_FAILED`.
+- A claim beneficiary linked on another treasury of the same organization could not act (`NOT_CLAIM_BENEFICIARY`). The link now counts organization-wide.
+- The selected treasury reverted to the first one on every page change.
+
+The retry and the recovery fixes ran on a second API (`:8083`) and a second indexer built from this change. The `:8082` API and `:3000` web still run the old build.
+
+### Refusals seen from the web
+
+| Attempt | Result |
+|---|---|
+| 3.5 USDC quote | 422 `INVALID_AMOUNT`, testnet route limit is 2 USDC |
+| Beneficiary not in the policy | 422 `POLICY_DENIED` |
+| Quote older than 120 s | Create intent blocked, "Get a new quote." |
+| Reserve above the daily cap | 422 `POLICY_DENIED` |
+
+Not run live: a duplicate approval by one signer (the contract refuses it with `Replay`) and agent over-budget or revoked-grant proposals.
+
+### Still blocked or open
+
+- LayerZero and Axelar fresh transfers: no local identity holds ORBLZ or ORBAX.
+- A second treasury cannot link a wallet already linked in the organization; the API answers with a generic 409. A quote without a linked account answers with a generic 400.
 
 ## Signed record
 

@@ -2352,13 +2352,13 @@ pub async fn get_receipt(
 
 /// The claim beneficiary, or the user whose proof linked that address to this treasury. The
 /// transaction itself is still signed by the beneficiary's wallet.
+// The link is org-wide, not per treasury: an address binds to one treasury only, and the vault checks msg.sender.
 fn may_act_for(s: &BackendStore, agg: &IntentAggregate, user: &User, beneficiary: &str) -> bool {
     beneficiary.eq_ignore_ascii_case(&user.wallet)
         || s.accounts.values().any(|a| {
             a.linked_by.as_deref() == Some(user.id.as_str())
                 && a.binding.enabled
                 && a.binding.org_id == agg.intent.org_id
-                && a.binding.treasury_id == agg.intent.treasury_id
                 && a.binding.address.eq_ignore_ascii_case(beneficiary)
         })
 }
@@ -2461,9 +2461,6 @@ pub async fn retry_intent(
         .await
         .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
     let chain_attempt = crate::rails::vault_last_attempt(&vault_cfg, &body.digest).await;
-    if chain_attempt.is_none() && auth.mode == orbitra_rail_common::Mode::Testnet {
-        return Err(ApiError::dependency_unavailable(trace_id));
-    }
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
@@ -2513,6 +2510,10 @@ pub async fn retry_intent(
             && (vault_cfg.rails.vault_evm == [0u8; 20]
                 || vault_cfg.rails.vault_evm == crate::rails::DEFAULT_LOCAL_VAULT_EVM)
         {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
+        // Without the vault's own count a retry would sign an attempt that reverts.
+        if chain_attempt.is_none() && auth.mode == orbitra_rail_common::Mode::Testnet {
             return Err(ApiError::dependency_unavailable(trace_id));
         }
         let (_, dst_net) = route_networks(&route);
