@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { EMPTY_STATE_COPY, FIXTURE_IDS, TOAST_COPY, buildJournalExport, exposureFromLedger, snapshotDigest, useTreasury } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Asset, Button, Card, Empty, Icon, Stat, Table, Toolbar, ToolbarSpacer, Pill } from "../primitives";
+import { intentIdByEvidence } from "../../intent-amount";
 import { Reports } from "./more-ops";
 import { R4Only } from "./r4-bits";
 
@@ -58,6 +60,7 @@ export function LedgerView() {
     </Button>
   );
 
+  const intentOf = intentIdByEvidence(state.intents);
   return (
     <AppFrame title="Reconciliation" description="Compare actual movements and fees in each asset.">
       <div className="stack">
@@ -117,12 +120,17 @@ export function LedgerView() {
           ) : (
             <Table
               label="Ledger postings"
-              heads={["Asset", "Debit", "Credit", "Amount", "Occurred at"]}
+              heads={["Asset", "Debit", "Credit", "Amount", "Intent", "Occurred at"]}
               rows={shown.map((entry) => [
                 <Asset key="a" symbol={entry.asset} />,
                 entry.debit,
                 entry.credit,
                 <span key="n" className="num">{entry.amount}</span>,
+                intentOf(entry.evidenceId) ? (
+                  <Link key="i" href={`/app/transfers/${intentOf(entry.evidenceId)}`} className="textlink mono" title={intentOf(entry.evidenceId)}>
+                    {intentOf(entry.evidenceId).slice(0, 8)}
+                  </Link>
+                ) : "—",
                 <span key="t" className="num">{entry.occurredAt}</span>,
               ])}
             />

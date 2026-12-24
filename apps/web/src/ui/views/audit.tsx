@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SCREEN_STATES, SNAPSHOT_MAX_AGE_MS, TOAST_COPY, auditChainBreak, parseTimestampMs, snapshotDigest, useTreasury, verifyPublicShare, type PublicVerifyOutcome } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Button, Card, Empty, Icon, Pill, Table, Toolbar, ToolbarSpacer } from "../primitives";
+import { intentIdByEvidence } from "../../intent-amount";
 
 function downloadJsonSnapshot(filename: string, payload: unknown, onDone: () => void) {
   try {
@@ -24,6 +26,10 @@ function downloadJsonSnapshot(filename: string, payload: unknown, onDone: () => 
   }
 }
 
+function IntentLink({ id }: { id: string }) {
+  return id ? <Link href={`/app/transfers/${id}`} className="textlink mono" title={id}>{id.slice(0, 8)}</Link> : <span>—</span>;
+}
+
 export function AuditView() {
   const { state, guard, setToast } = useTreasury();
   const events = state.audit.filter((e) => e.treasuryId === state.activeTreasuryId);
@@ -32,11 +38,12 @@ export function AuditView() {
   const [query, setQuery] = useState("");
   const [actor, setActor] = useState("");
   const actors = Array.from(new Set(events.map((e) => e.actor)));
+  const intentOf = intentIdByEvidence(state.intents);
   const q = query.trim().toLowerCase();
   const filtered = events.filter(
     (e) =>
       (!actor || e.actor === actor) &&
-      (!q || [e.kind, e.actor, e.traceId, e.digest].some((v) => String(v).toLowerCase().includes(q)))
+      (!q || [e.kind, e.actor, e.traceId, e.digest, intentOf(e.evidenceId)].some((v) => String(v).toLowerCase().includes(q)))
   );
   const chainBreak = auditChainBreak(events);
   const asOfMs = parseTimestampMs(state.lastObservedAt);
@@ -103,10 +110,11 @@ export function AuditView() {
           ) : (
             <Table
               label="Audit events"
-              heads={["Actor", "Kind", "Occurred at", "Digest", "Trace ID"]}
+              heads={["Actor", "Kind", "Intent", "Occurred at", "Digest", "Trace ID"]}
               rows={filtered.map((ev) => [
                 <Pill key="a" tone="info">{ev.actor}</Pill>,
                 <b key="k">{ev.kind}</b>,
+                <IntentLink key="i" id={intentOf(ev.evidenceId)} />,
                 <span key="t" className="num">{ev.occurredAt}</span>,
                 <code key="d">{ev.digest}</code>,
                 <code key="r">{ev.traceId}</code>,

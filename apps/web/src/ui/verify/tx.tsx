@@ -27,7 +27,8 @@ export function TxCheckView() {
   }
 
   useEffect(() => {
-    const given = new URLSearchParams(window.location.search).get("hash");
+    const query = new URLSearchParams(window.location.search);
+    const given = query.get("tx") ?? query.get("hash");
     if (given) {
       setHash(given);
       void check(given);
