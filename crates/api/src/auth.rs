@@ -261,7 +261,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             ErrorCode::DependencyUnavailable,
-            &format!("This treasury has no working CCTP rail. An administrator must set it up under Treasuries, or run scripts/testnet/wire-cctp-rail.sh {treasury}."),
+            &format!("This treasury has no working CCTP rail and Sepolia vault. An administrator must run scripts/testnet/wire-cctp-rail.sh {treasury} with its admin identity and epoch."),
             "Deploy the treasury's CCTP rail, then request a new quote.",
             false,
             trace_id.into(),

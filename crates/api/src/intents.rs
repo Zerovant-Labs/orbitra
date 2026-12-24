@@ -579,6 +579,10 @@ pub async fn create_intent(
         return Ok(cached);
     }
 
+    // The signed handler is this treasury's own reference deposit.
+    let vault_cfg = crate::rails::config_for_treasury(&backend.config, &t_row.treasury.contract)
+        .await
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let intent_id = auth.new_uuid();
@@ -727,7 +731,7 @@ pub async fn create_intent(
             parse_hex32(&grant_id_str).ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
         let beneficiary_bytes = bound_beneficiary(&quote_row.quote.beneficiary);
         let handler = if quote_row.quote.action == Action::ReferenceDeposit {
-            parse_evm_bytes(&backend.config.reference_deposit_evm)
+            parse_evm_bytes(&vault_cfg.reference_deposit_evm)
                 .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?
         } else {
             [0u8; 20]
@@ -1404,8 +1408,21 @@ pub async fn prepare_intent(
                 .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
             (agg, q_row.quote, quote_hash, t_row, signer)
         };
+        let vault_cfg =
+            crate::rails::config_for_treasury(&backend.config, &snap.3.treasury.contract)
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        if snap.1.route == RouteId::CctpStellarSepoliaUsdcV1
+            && crate::rails::is_route_live_enabled(&vault_cfg, &snap.1.route)
+            && !crate::rails::vault_serves(&vault_cfg, &snap.3.treasury.contract).await
+        {
+            return Err(ApiError::cctp_rail_missing(
+                &snap.3.treasury.contract,
+                trace_id,
+            ));
+        }
         let built = crate::rails::prepare_dispatch_payload(
-            &backend.config,
+            &vault_cfg,
             &snap.0,
             &snap.1,
             snap.2,
@@ -1452,184 +1469,195 @@ pub async fn prepare_intent(
         None
     };
 
-    let testnet_phase_xdr =
-        if auth.mode == orbitra_rail_common::Mode::Testnet && body.phase != Phase::Dispatch {
-            match body.phase {
-                Phase::Reserve => {
-                    let snap = {
-                        let s = backend.store.read().expect("backend read lock");
-                        let agg =
-                            check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-                        if body.digest != agg.intent.digest {
-                            return Err(state_conflict(trace_id));
-                        }
-                        let has_hold = agg
-                            .reservation
-                            .as_ref()
-                            .is_some_and(|r| r.state == ReservationState::Held);
-                        let t_row = s
-                            .treasuries
-                            .get(&agg.intent.treasury_id)
-                            .ok_or_else(|| ApiError::not_found(trace_id))?;
-                        let pol_row = s
-                            .policies
-                            .get(&agg.intent.policy_id)
-                            .ok_or_else(|| ApiError::not_found(trace_id))?;
-                        let deadline_secs =
-                            parse_rfc3339_utc_seconds(&agg.intent.deadline).unwrap_or(0);
-                        if agg.intent.status != Status::Authorized
-                            || has_hold
-                            || t_row.treasury.paused
-                            || t_row.spend_suppressed
-                            || pol_row.policy.state != PolicyState::Active
-                            || now >= deadline_secs
-                        {
-                            return Err(state_conflict(trace_id));
-                        }
-                        // The contract needs the proposer's signature too: an operator proposer
-                        // is the source account; any other proposer signs an auth entry.
-                        let signer = crate::proposer_auth::reserve_operator(
-                            &t_row.operators,
-                            &t_row.admins,
-                            &agg.bound.proposer,
+    let testnet_phase_xdr = if auth.mode == orbitra_rail_common::Mode::Testnet
+        && body.phase != Phase::Dispatch
+    {
+        match body.phase {
+            Phase::Reserve => {
+                let snap = {
+                    let s = backend.store.read().expect("backend read lock");
+                    let agg =
+                        check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+                    if body.digest != agg.intent.digest {
+                        return Err(state_conflict(trace_id));
+                    }
+                    let has_hold = agg
+                        .reservation
+                        .as_ref()
+                        .is_some_and(|r| r.state == ReservationState::Held);
+                    let t_row = s
+                        .treasuries
+                        .get(&agg.intent.treasury_id)
+                        .ok_or_else(|| ApiError::not_found(trace_id))?;
+                    let pol_row = s
+                        .policies
+                        .get(&agg.intent.policy_id)
+                        .ok_or_else(|| ApiError::not_found(trace_id))?;
+                    let deadline_secs =
+                        parse_rfc3339_utc_seconds(&agg.intent.deadline).unwrap_or(0);
+                    if agg.intent.status != Status::Authorized
+                        || has_hold
+                        || t_row.treasury.paused
+                        || t_row.spend_suppressed
+                        || pol_row.policy.state != PolicyState::Active
+                        || now >= deadline_secs
+                    {
+                        return Err(state_conflict(trace_id));
+                    }
+                    // The contract needs the proposer's signature too: an operator proposer
+                    // is the source account; any other proposer signs an auth entry.
+                    let signer = crate::proposer_auth::reserve_operator(
+                        &t_row.operators,
+                        &t_row.admins,
+                        &agg.bound.proposer,
+                    )
+                    .cloned()
+                    .unwrap_or_else(|| ctx.session.user.wallet.clone());
+                    let auth_entries = if signer == agg.bound.proposer {
+                        Vec::new()
+                    } else {
+                        crate::proposer_auth::reserve_auth_entries(
+                            agg,
+                            &t_row.treasury.contract,
+                            &signer,
+                            now,
                         )
+                        .ok_or_else(|| ApiError::proposer_authorization_missing(trace_id))?
+                    };
+                    require_authorization_fresh(&s, agg, now, false)
+                        .map_err(|f| f.into_api(trace_id))?;
+                    let quote = s
+                        .quotes
+                        .get(&agg.intent.quote_id)
+                        .map(|q| q.quote.clone())
+                        .ok_or_else(|| ApiError::not_found(trace_id))?;
+                    (
+                        t_row.treasury.contract.clone(),
+                        signer,
+                        agg.bound.clone(),
+                        agg.intent.clone(),
+                        quote,
+                        auth_entries,
+                    )
+                };
+                let op_sc = crate::rails::encode_sc_address(&snap.1)
+                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                let intent_sc = crate::rails::encode_bound_intent_scval(&snap.2)
+                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                let xdr = crate::rails::try_prepare_soroban_invoke_with_auth(
+                    &backend.config.rails.soroban_rpc_url,
+                    &snap.1,
+                    &snap.0,
+                    "reserve",
+                    &[op_sc, intent_sc],
+                    &snap.5,
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                verify_signing_payload(
+                    &xdr,
+                    &PayloadExpectation {
+                        bound: &snap.2,
+                        quote: &snap.4,
+                        intent: &snap.3,
+                        signer: &snap.1,
+                        treasury_contract: &snap.0,
+                        soroban_method: "reserve",
+                    },
+                )
+                .map_err(|f| f.into_api(trace_id))?;
+                Some(xdr)
+            }
+            Phase::Void => {
+                let snap = {
+                    let s = backend.store.read().expect("backend read lock");
+                    let agg =
+                        check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+                    if body.digest != agg.intent.digest {
+                        return Err(state_conflict(trace_id));
+                    }
+                    if !voidable(agg) {
+                        return Err(state_conflict(trace_id));
+                    }
+                    let t_row = s
+                        .treasuries
+                        .get(&agg.intent.treasury_id)
+                        .ok_or_else(|| ApiError::not_found(trace_id))?;
+                    let signer = t_row
+                        .admins
+                        .first()
                         .cloned()
                         .unwrap_or_else(|| ctx.session.user.wallet.clone());
-                        let auth_entries = if signer == agg.bound.proposer {
-                            Vec::new()
-                        } else {
-                            crate::proposer_auth::reserve_auth_entries(
-                                agg,
-                                &t_row.treasury.contract,
-                                &signer,
-                                now,
-                            )
-                            .ok_or_else(|| ApiError::proposer_authorization_missing(trace_id))?
-                        };
-                        require_authorization_fresh(&s, agg, now, false)
-                            .map_err(|f| f.into_api(trace_id))?;
-                        let quote = s
-                            .quotes
-                            .get(&agg.intent.quote_id)
-                            .map(|q| q.quote.clone())
-                            .ok_or_else(|| ApiError::not_found(trace_id))?;
-                        (
-                            t_row.treasury.contract.clone(),
-                            signer,
-                            agg.bound.clone(),
-                            agg.intent.clone(),
-                            quote,
-                            auth_entries,
-                        )
-                    };
-                    let op_sc = crate::rails::encode_sc_address(&snap.1)
-                        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                    let intent_sc = crate::rails::encode_bound_intent_scval(&snap.2)
-                        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                    let xdr = crate::rails::try_prepare_soroban_invoke_with_auth(
-                        &backend.config.rails.soroban_rpc_url,
-                        &snap.1,
-                        &snap.0,
-                        "reserve",
-                        &[op_sc, intent_sc],
-                        &snap.5,
-                    )
-                    .await
+                    let digest32 = parse_hex32(&body.digest)
+                        .ok_or_else(|| ApiError::invalid_request(trace_id))?;
+                    (t_row.treasury.contract.clone(), signer, digest32)
+                };
+                let admin_sc = crate::rails::encode_sc_address(&snap.1)
                     .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                    verify_signing_payload(
-                        &xdr,
-                        &PayloadExpectation {
-                            bound: &snap.2,
-                            quote: &snap.4,
-                            intent: &snap.3,
-                            signer: &snap.1,
-                            treasury_contract: &snap.0,
-                            soroban_method: "reserve",
-                        },
-                    )
-                    .map_err(|f| f.into_api(trace_id))?;
-                    Some(xdr)
-                }
-                Phase::Void => {
-                    let snap = {
-                        let s = backend.store.read().expect("backend read lock");
-                        let agg =
-                            check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-                        if body.digest != agg.intent.digest {
-                            return Err(state_conflict(trace_id));
-                        }
-                        if !voidable(agg) {
-                            return Err(state_conflict(trace_id));
-                        }
-                        let t_row = s
-                            .treasuries
-                            .get(&agg.intent.treasury_id)
-                            .ok_or_else(|| ApiError::not_found(trace_id))?;
-                        let signer = t_row
-                            .admins
-                            .first()
-                            .cloned()
-                            .unwrap_or_else(|| ctx.session.user.wallet.clone());
-                        let digest32 = parse_hex32(&body.digest)
-                            .ok_or_else(|| ApiError::invalid_request(trace_id))?;
-                        (t_row.treasury.contract.clone(), signer, digest32)
-                    };
-                    let admin_sc = crate::rails::encode_sc_address(&snap.1)
-                        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                    let digest_sc = crate::rails::encode_sc_bytes(&snap.2);
-                    let xdr = crate::rails::try_prepare_soroban_invoke_xdr(
-                        &backend.config.rails.soroban_rpc_url,
-                        &snap.1,
-                        &snap.0,
-                        "void",
-                        &[admin_sc, digest_sc],
-                    )
-                    .await
-                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                    Some(xdr)
-                }
-                Phase::Mint | Phase::Deposit => {
-                    let (hashes, signer) = {
-                        let s = backend.store.read().expect("backend read lock");
-                        let agg =
-                            check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-                        if body.digest != agg.intent.digest {
-                            return Err(state_conflict(trace_id));
-                        }
-                        let quote = &s
-                            .quotes
-                            .get(&agg.intent.quote_id)
-                            .ok_or_else(|| ApiError::not_found(trace_id))?
-                            .quote;
-                        if quote.route != RouteId::CctpStellarSepoliaUsdcV1 {
-                            return Err(ApiError::dependency_unavailable(trace_id));
-                        }
-                        let hashes: Vec<String> = agg
-                            .chain_txs
-                            .iter()
-                            .rev()
-                            .filter(|t| t.network == NetworkId::StellarTestnet)
-                            .map(|t| t.tx_hash.clone())
-                            .collect();
-                        (hashes, quote.beneficiary.clone())
-                    };
-                    // None: Circle has not attested the burn yet, or no burn is recorded.
-                    let payload = crate::rails::prepare_destination_payload(
-                        &backend.config,
-                        body.phase == Phase::Mint,
-                        &hashes,
-                        &body.digest,
-                        &signer,
-                    )
-                    .await
-                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                    Some(payload)
-                }
-                _ => return Err(ApiError::policy_denied(trace_id)),
+                let digest_sc = crate::rails::encode_sc_bytes(&snap.2);
+                let xdr = crate::rails::try_prepare_soroban_invoke_xdr(
+                    &backend.config.rails.soroban_rpc_url,
+                    &snap.1,
+                    &snap.0,
+                    "void",
+                    &[admin_sc, digest_sc],
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                Some(xdr)
             }
-        } else {
-            None
-        };
+            Phase::Mint | Phase::Deposit => {
+                let (hashes, signer, treasury_id) = {
+                    let s = backend.store.read().expect("backend read lock");
+                    let agg =
+                        check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+                    if body.digest != agg.intent.digest {
+                        return Err(state_conflict(trace_id));
+                    }
+                    let quote = &s
+                        .quotes
+                        .get(&agg.intent.quote_id)
+                        .ok_or_else(|| ApiError::not_found(trace_id))?
+                        .quote;
+                    if quote.route != RouteId::CctpStellarSepoliaUsdcV1 {
+                        return Err(ApiError::dependency_unavailable(trace_id));
+                    }
+                    let hashes: Vec<String> = agg
+                        .chain_txs
+                        .iter()
+                        .rev()
+                        .filter(|t| t.network == NetworkId::StellarTestnet)
+                        .map(|t| t.tx_hash.clone())
+                        .collect();
+                    (
+                        hashes,
+                        quote.beneficiary.clone(),
+                        agg.intent.treasury_id.clone(),
+                    )
+                };
+                let org = &ctx.session.user.org_id;
+                let t_row = check_treasury_exists(backend, org, &treasury_id, trace_id)?;
+                let vault_cfg =
+                    crate::rails::config_for_treasury(&backend.config, &t_row.treasury.contract)
+                        .await
+                        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                // None: Circle has not attested the burn yet, or no burn is recorded.
+                let payload = crate::rails::prepare_destination_payload(
+                    &vault_cfg,
+                    body.phase == Phase::Mint,
+                    &hashes,
+                    &body.digest,
+                    &signer,
+                )
+                .await
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+                Some(payload)
+            }
+            _ => return Err(ApiError::policy_denied(trace_id)),
+        }
+    } else {
+        None
+    };
 
     let prepared = {
         // Checked again under the supplier lock and held until the preparation is stored, so no release can
@@ -2315,6 +2343,18 @@ pub async fn retry_intent(
         return Ok(cached);
     }
 
+    let treasury_id = {
+        let store = backend.store.read().expect("backend read lock");
+        check_intent_access(&store, &ctx.session.user.org_id, intent_id, trace_id)?
+            .intent
+            .treasury_id
+            .clone()
+    };
+    let org = &ctx.session.user.org_id;
+    let t_row = check_treasury_exists(backend, org, &treasury_id, trace_id)?;
+    let vault_cfg = crate::rails::config_for_treasury(&backend.config, &t_row.treasury.contract)
+        .await
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
@@ -2366,8 +2406,8 @@ pub async fn retry_intent(
             return Err(unsupported_route(trace_id));
         }
         if auth.mode == orbitra_rail_common::Mode::Testnet
-            && (backend.config.rails.vault_evm == [0u8; 20]
-                || backend.config.rails.vault_evm == crate::rails::DEFAULT_LOCAL_VAULT_EVM)
+            && (vault_cfg.rails.vault_evm == [0u8; 20]
+                || vault_cfg.rails.vault_evm == crate::rails::DEFAULT_LOCAL_VAULT_EVM)
         {
             return Err(ApiError::dependency_unavailable(trace_id));
         }
@@ -2391,7 +2431,7 @@ pub async fn retry_intent(
             let mut attempt_word = [0u8; 32];
             attempt_word[28..32].copy_from_slice(&attempt.to_be_bytes());
             calldata.extend_from_slice(&attempt_word);
-            let vault_addr = format!("0x{}", hex_lower(&backend.config.rails.vault_evm));
+            let vault_addr = format!("0x{}", hex_lower(&vault_cfg.rails.vault_evm));
             crate::rails::encode_evm_json_envelope(
                 network_str(&dst_net),
                 &signer,
@@ -2494,6 +2534,18 @@ pub async fn reclaim_intent(
         return Ok(cached);
     }
 
+    let treasury_id = {
+        let store = backend.store.read().expect("backend read lock");
+        check_intent_access(&store, &ctx.session.user.org_id, intent_id, trace_id)?
+            .intent
+            .treasury_id
+            .clone()
+    };
+    let org = &ctx.session.user.org_id;
+    let t_row = check_treasury_exists(backend, org, &treasury_id, trace_id)?;
+    let vault_cfg = crate::rails::config_for_treasury(&backend.config, &t_row.treasury.contract)
+        .await
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
@@ -2544,8 +2596,8 @@ pub async fn reclaim_intent(
             return Err(unsupported_route(trace_id));
         }
         if auth.mode == orbitra_rail_common::Mode::Testnet
-            && (backend.config.rails.vault_evm == [0u8; 20]
-                || backend.config.rails.vault_evm == crate::rails::DEFAULT_LOCAL_VAULT_EVM)
+            && (vault_cfg.rails.vault_evm == [0u8; 20]
+                || vault_cfg.rails.vault_evm == crate::rails::DEFAULT_LOCAL_VAULT_EVM)
         {
             return Err(ApiError::dependency_unavailable(trace_id));
         }
@@ -2566,7 +2618,7 @@ pub async fn reclaim_intent(
             let mut calldata = Vec::with_capacity(36);
             calldata.extend_from_slice(&selector[..4]);
             calldata.extend_from_slice(&digest_bytes);
-            let vault_addr = format!("0x{}", hex_lower(&backend.config.rails.vault_evm));
+            let vault_addr = format!("0x{}", hex_lower(&vault_cfg.rails.vault_evm));
             crate::rails::encode_evm_json_envelope(
                 network_str(&dst_net),
                 &signer,

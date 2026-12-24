@@ -235,6 +235,23 @@ impl DaemonConfig {
         }
     }
 
+    /// This config with the vault and reference deposit of the treasury's own CCTP rail; the
+    /// configured pair stays only where the chain names none. `Err` = chain unreadable, so wait.
+    async fn for_treasury(&self, contract: &str) -> Result<DaemonConfig, String> {
+        let mut cfg = self.clone();
+        let found = orbitra_rail_cctp::rpc::treasury_vault(
+            &cfg.soroban_rpc_url,
+            contract,
+            cfg.request_timeout,
+        )
+        .await?;
+        if let Some((vault, deposit)) = found {
+            cfg.vault_evm = vault;
+            cfg.reference_deposit_evm = deposit;
+        }
+        Ok(cfg)
+    }
+
     /// With a pool, a CCTP burn observation loads its durable pre-burn evidence first; without one
     /// (or with no row) the rail has no evidence and stays Pending. `burn` is what the stored intent
     /// dispatched; without it an outbound CCTP mint also stays Pending.
@@ -911,7 +928,7 @@ async fn observe_vault_deposits(
     org_id: &str,
 ) -> Result<(), String> {
     let url = cfg.sepolia_rpc_url.trim();
-    if url.is_empty() || cfg.vault_evm == [0; 20] {
+    if url.is_empty() {
         return Ok(());
     }
     let db = |e: sqlx::Error| format!("vault observation failed: {e}");
@@ -921,8 +938,9 @@ async fn observe_vault_deposits(
         "SELECT i.id::text AS intent_id, i.treasury_id::text AS treasury_id, i.digest AS digest,
                 q.beneficiary AS beneficiary, r.id::text AS receipt_id, r.asset AS asset,
                 r.actual::text AS actual, t.height::text AS height, t.tx_hash AS dst_tx,
-                i.status AS status
+                i.status AS status, tr.contract AS contract
          FROM orb_intent i
+         JOIN orb_treasury tr ON tr.org_id = i.org_id AND tr.id = i.treasury_id
          JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id
          JOIN orb_receipt r ON r.org_id = i.org_id AND r.intent_id = i.id
          JOIN orb_chain_transaction t ON t.org_id = r.org_id AND t.id = r.tx_id
@@ -947,8 +965,16 @@ async fn observe_vault_deposits(
     )
     .await?;
     let finalized = hex_quantity(&head["number"]).ok_or("finalized block number missing")?;
-    let vault = hex_encode_prefixed(&cfg.vault_evm);
     for row in rows {
+        // shortcut: two Soroban reads per open deposit; cache per treasury if rows pile up.
+        let Ok(cfg) = cfg.for_treasury(&row.get::<String, _>("contract")).await else {
+            continue;
+        };
+        if cfg.vault_evm == [0; 20] {
+            continue;
+        }
+        let cfg = &cfg;
+        let vault = hex_encode_prefixed(&cfg.vault_evm);
         let intent_id: String = row.get("intent_id");
         let digest: String = row.get("digest");
         let actual: u128 = row
@@ -5887,6 +5913,16 @@ async fn run_observe_job(
     cfg: &DaemonConfig,
     job: &mut LeasedJob,
 ) -> Result<(usize, bool), String> {
+    let own;
+    let cfg = if matches!(
+        job.route,
+        RouteId::CctpStellarSepoliaUsdcV1 | RouteId::CctpSepoliaStellarUsdcV1
+    ) {
+        own = cfg.for_treasury(&job.contract).await?;
+        &own
+    } else {
+        cfg
+    };
     let proof = match renew_job_lease(pool, job).await? {
         Some(known) => known,
         None => match prove_dispatch(http, cfg, job).await? {

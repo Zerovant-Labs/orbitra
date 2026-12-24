@@ -279,6 +279,62 @@ pub fn is_route_live_enabled(cfg: &BackendConfig, route: &RouteId) -> bool {
     cfg.rails.mode == "TESTNET" && cfg.rails.routes_enabled.contains(route_id_str(route))
 }
 
+/// `cfg` with the Sepolia vault and reference deposit of this treasury's own CCTP rail. The
+/// configured pair stays only where the chain names none; an unreadable chain fails closed.
+pub async fn config_for_treasury(cfg: &BackendConfig, treasury: &str) -> Option<BackendConfig> {
+    let mut cfg = cfg.clone();
+    if cfg.rails.mode == "TESTNET" {
+        let found = orbitra_rail_cctp::rpc::treasury_vault(
+            &cfg.rails.soroban_rpc_url,
+            treasury,
+            Duration::from_secs(5),
+        )
+        .await
+        .ok()?;
+        if let Some((vault, deposit)) = found {
+            cfg.rails.vault_evm = vault;
+            cfg.reference_deposit_evm = format!("0x{}", hex_lower(&deposit));
+        }
+    }
+    Some(cfg)
+}
+
+/// Whether the configured vault mints this treasury's burns. A vault is immutably bound to one
+/// source treasury, so burning toward another one would strand the funds.
+pub async fn vault_serves(cfg: &BackendConfig, treasury: &str) -> bool {
+    let Ok(id) = decode_stellar_strkey(treasury, Some(StellarAddressKind::Contract)) else {
+        return false;
+    };
+    let selector = orbitra_rail_cctp::prepare::keccak256(b"sourceTreasury()");
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_call",
+        "params": [{
+            "to": format!("0x{}", hex_lower(&cfg.rails.vault_evm)),
+            "data": format!("0x{}", hex_lower(&selector[..4])),
+        }, "latest"]
+    });
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+    else {
+        return false;
+    };
+    let Ok(resp) = client
+        .post(cfg.rails.sepolia_rpc_url.trim())
+        .json(&body)
+        .send()
+        .await
+    else {
+        return false;
+    };
+    let val: serde_json::Value = resp.json().await.unwrap_or_default();
+    val.get("result")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|r| r.eq_ignore_ascii_case(&format!("0x{}", hex_lower(&id))))
+}
+
 fn build_cctp_client(cfg: &BackendConfig) -> Result<LiveCircleRail, String> {
     let ref_dep = parse_evm_address_hex(&cfg.reference_deposit_evm)
         .map_err(|_| "cctp reference deposit address is not configured".to_owned())?;
@@ -1925,6 +1981,7 @@ pub fn encode_vault_execute(digest: &str, attempt: u32) -> Option<Vec<u8>> {
     Some(calldata)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_dispatch_payload(
     cfg: &BackendConfig,
     agg: &IntentAggregate,
