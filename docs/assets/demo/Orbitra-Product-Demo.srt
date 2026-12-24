@@ -1,40 +1,64 @@
 1
-00:00:00,500 --> 00:00:12,366
-This is Orbitra: a policy controlled treasury that pays across chains, from Stellar Testnet to Ethereum Sepolia. It is a hackathon prototype. Test tokens only, not audited.
+00:00:00,500 --> 00:00:12,166
+This is Orbitra: a policy controlled treasury that pays across chains, from Stellar Testnet to Ethereum Sepolia. It runs on testnet, with test tokens, and it is not audited.
 
 2
-00:00:12,866 --> 00:00:21,966
+00:00:12,666 --> 00:00:21,766
 A bridge can deliver the money and the deposit can still fail. Orbitra keeps those funds set aside for the rightful recipient, to retry or to reclaim.
 
 3
-00:00:22,466 --> 00:00:35,732
-This guided preview is simulated, so a judge needs no wallet. Ask for more than the single payment cap, and the policy refuses. Nothing is signed. Lower the amount, and two approvers approve that exact payment.
+00:00:22,266 --> 00:00:35,033
+The Quick Preview is simulated, so it needs no wallet. Ask for more than the single payment cap, and the policy refuses. Nothing is signed. Lower the amount, and two approvers approve that exact payment.
 
 4
-00:00:36,232 --> 00:00:44,366
+00:00:35,533 --> 00:00:43,666
 Here the funds arrive, but the deposit fails because capacity is full. The claim is held, and the beneficiary reclaims it.
 
 5
-00:00:44,866 --> 00:00:57,066
-Now the real records. These transfers ran on testnet through our web app, signed by a scripted test wallet. Slow steps were completed earlier, because Sepolia finality takes several minutes.
+00:00:44,166 --> 00:00:53,866
+Now inside the app, signed in on testnet. Balances are read per asset. Anything the app cannot confirm is flagged for reconciliation, not guessed.
 
 6
-00:00:57,566 --> 00:01:04,432
-A one USDC payment leaves the Stellar treasury contract. The public explorer shows it succeeded.
+00:00:54,366 --> 00:01:06,933
+Each treasury has a spending policy, enforced on chain. Here: three USDC per payment, four per day, one allowed recipient, and a named approver. An active version cannot be edited.
 
 7
-00:01:04,932 --> 00:01:15,464
-The verify page reads the chain live. The deposit succeeded on Sepolia, and the hash is in our published evidence. An independent explorer shows the same transaction.
+00:01:07,433 --> 00:01:15,599
+Approvals bind to the exact payment, and an operator then dispatches it. In these runs, a scripted test wallet did the signing.
 
 8
-00:01:15,964 --> 00:01:23,664
-This is a real recovery. A deposit was rejected, the vault held the claim, and the beneficiary reclaimed the funds.
+00:01:16,099 --> 00:01:26,899
+A completed transfer keeps its timeline: approval, hold, dispatch on Stellar, delivery on Sepolia, then the deposit, each step with its evidence hash.
 
 9
-00:01:24,164 --> 00:01:39,764
-Circle CCTP has run in both directions; the reverse direction needed one manual step. LayerZero and Axelar have earlier testnet proofs, not run through this web app. No mainnet, no audit, and real browser wallets are not yet tested.
+00:01:27,399 --> 00:01:36,066
+On this one, the deposit failed. The claim stayed open until the beneficiary reclaimed the funds, and the timeline records both.
 
 10
-00:01:40,264 --> 00:01:46,798
+00:01:36,566 --> 00:01:42,266
+Every action lands in the audit history, and the ledger reconciles each asset separately.
+
+11
+00:01:42,766 --> 00:01:54,966
+Now the real records. These transfers ran on testnet through our web app, signed by a scripted test wallet. Slow steps were completed earlier, because Sepolia finality takes several minutes.
+
+12
+00:01:55,466 --> 00:02:02,333
+A one USDC payment leaves the Stellar treasury contract. The public explorer shows it succeeded.
+
+13
+00:02:02,833 --> 00:02:13,332
+The verify page reads the chain live. The deposit succeeded on Sepolia, and the hash is in our published evidence. An independent explorer shows the same transaction.
+
+14
+00:02:13,832 --> 00:02:21,532
+This is a real recovery. A deposit was rejected, the vault held the claim, and the beneficiary reclaimed the funds.
+
+15
+00:02:22,032 --> 00:02:37,632
+Circle CCTP has run in both directions; the reverse direction needed one manual step. LayerZero and Axelar have earlier testnet proofs, not run through this web app. No mainnet, no audit, and real browser wallets are not yet tested.
+
+16
+00:02:38,132 --> 00:02:44,665
 Orbitra. Policy before payment, proof after it, and a way back when the destination fails.
 

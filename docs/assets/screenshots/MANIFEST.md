@@ -5,7 +5,7 @@ Captured 2026-12-24 with Playwright from a local production build in **local fix
 | File | Route |
 |---|---|
 | `home-desktop-light.png` | `/` |
-| `judge-desktop-light.png` | `/judge` |
+| `preview-desktop-light.png` | `/judge` |
 | `product-desktop-light.png` | `/product` |
 | `integrations-desktop-light.png` | `/integrations` |
 | `demo-desktop-light.png` | `/demo` |

@@ -1,6 +1,6 @@
 # Security
 
-Orbitra is a **public testnet prototype** (`stellar:testnet` and Ethereum Sepolia `eip155:11155111`). It is **unaudited** and restricted to **test assets only**. Do not use mainnet keys, real customer funds, or production credentials.
+Orbitra is a **public testnet release** (`stellar:testnet` and Ethereum Sepolia `eip155:11155111`). It is **unaudited** and restricted to **test assets only**. Do not use mainnet keys, real customer funds, or production credentials.
 
 ## Reporting Vulnerabilities
 

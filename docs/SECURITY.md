@@ -1,6 +1,6 @@
 # Security Model
 
-Orbitra is an **unaudited testnet prototype** on Stellar Testnet and Ethereum Sepolia. It handles test assets only. There is no mainnet deployment, no independent audit, and no support for real-value funds. Boundaries and open items are listed in [LIMITATIONS.md](LIMITATIONS.md). To report a vulnerability, follow the root [SECURITY.md](../SECURITY.md).
+Orbitra is an **testnet release that is not audited** on Stellar Testnet and Ethereum Sepolia. It handles test assets only. There is no mainnet deployment, no independent audit, and no support for real-value funds. Boundaries and open items are listed in [LIMITATIONS.md](LIMITATIONS.md). To report a vulnerability, follow the root [SECURITY.md](../SECURITY.md).
 
 ## Authority model
 

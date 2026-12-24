@@ -110,7 +110,7 @@ export const FOOTER_GROUPS: readonly FooterGroup[] = [
     title: "Zerovant Labs",
     links: [
       { label: "About Orbitra", href: "/about" },
-      { label: "Prototype privacy", href: "/privacy" },
+      { label: "Privacy", href: "/privacy" },
       { label: "Testnet terms", href: "/terms" },
     ],
   },
@@ -884,7 +884,7 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "sourceFile": "docs/security/limitations.md",
     "section": "Security",
     "title": "Limitations",
-    "description": "Prototype scope boundaries, unaudited status, and non-reversible transfer conditions.",
+    "description": "Scope boundaries, unaudited status, and non-reversible transfer conditions.",
     "authority": "reviewed planning specification"
   },
   {
@@ -935,7 +935,7 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "sourceFile": "docs/faq.md",
     "section": "Reference",
     "title": "Frequently asked questions",
-    "description": "Answers on test assets, conditional recovery, agent boundaries, and prototype readiness.",
+    "description": "Answers on test assets, conditional recovery, agent boundaries, and readiness.",
     "authority": "reviewed planning specification"
   },
   {
@@ -1009,84 +1009,34 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "authority": "repository architecture docs"
   },
   {
-    "id": "hackathon/overview",
-    "slug": ["hackathon", "overview"],
-    "href": "/docs/hackathon/overview",
-    "sourceFile": "docs/hackathon/README.md",
-    "section": "Hackathon",
-    "title": "Full Orbit package",
-    "description": "DoraHacks Stellar Hacks: Full Orbit overview, event timeline, and submission index.",
-    "authority": "hackathon submission package"
+    "id": "demo/overview",
+    "slug": ["demo", "overview"],
+    "href": "/docs/demo/overview",
+    "sourceFile": "docs/demo/README.md",
+    "section": "Demo",
+    "title": "Demo",
+    "description": "Walkthrough, video and recorded testnet transactions.",
+    "authority": "repository demo docs"
   },
   {
-    "id": "hackathon/demo-script",
-    "slug": ["hackathon", "demo-script"],
-    "href": "/docs/hackathon/demo-script",
-    "sourceFile": "docs/hackathon/demo-script.md",
-    "section": "Hackathon",
-    "title": "Judge walkthrough and demo script",
-    "description": "Step-by-step live judge walkthrough covering policy checks, rails, and recovery.",
-    "authority": "hackathon submission package"
+    "id": "demo/demo-script",
+    "slug": ["demo", "demo-script"],
+    "href": "/docs/demo/demo-script",
+    "sourceFile": "docs/demo/demo-script.md",
+    "section": "Demo",
+    "title": "Walkthrough script",
+    "description": "Step-by-step walkthrough covering policy checks, settlement and recovery.",
+    "authority": "repository demo docs"
   },
   {
-    "id": "hackathon/judging-map",
-    "slug": ["hackathon", "judging-map"],
-    "href": "/docs/hackathon/judging-map",
-    "sourceFile": "docs/hackathon/judging-map.md",
-    "section": "Hackathon",
-    "title": "Judging rubric map",
-    "description": "Mapping of Orbitra capabilities to the 100-point Full Orbit rubric.",
-    "authority": "hackathon submission package"
-  },
-  {
-    "id": "hackathon/presentation-outline",
-    "slug": ["hackathon", "presentation-outline"],
-    "href": "/docs/hackathon/presentation-outline",
-    "sourceFile": "docs/hackathon/presentation-outline.md",
-    "section": "Hackathon",
-    "title": "Presentation outline",
-    "description": "Ten-slide outline anchored to verified testnet contracts and receipts.",
-    "authority": "hackathon submission package"
-  },
-  {
-    "id": "hackathon/proof-index",
-    "slug": ["hackathon", "proof-index"],
-    "href": "/docs/hackathon/proof-index",
-    "sourceFile": "docs/hackathon/proof-index.md",
-    "section": "Hackathon",
+    "id": "demo/proof-index",
+    "slug": ["demo", "proof-index"],
+    "href": "/docs/demo/proof-index",
+    "sourceFile": "docs/demo/proof-index.md",
+    "section": "Demo",
     "title": "Proof index",
-    "description": "Historical R2.1 L01-L08 receipts alongside pending R3 L-R3-01..L-R3-13 matrix.",
-    "authority": "hackathon submission package"
-  },
-  {
-    "id": "hackathon/release-checklist",
-    "slug": ["hackathon", "release-checklist"],
-    "href": "/docs/hackathon/release-checklist",
-    "sourceFile": "docs/hackathon/release-checklist.md",
-    "section": "Hackathon",
-    "title": "Pre-deadline release checklist",
-    "description": "Verification and hygiene checklist before the 2026-12-29 Full Orbit deadline.",
-    "authority": "hackathon submission package"
-  },
-  {
-    "id": "hackathon/submission",
-    "slug": ["hackathon", "submission"],
-    "href": "/docs/hackathon/submission",
-    "sourceFile": "docs/hackathon/submission.md",
-    "section": "Hackathon",
-    "title": "DoraHacks submission draft",
-    "description": "Public submission narrative separating verified testnet proof from open items.",
-    "authority": "hackathon submission package"
-  },
-  {
-    "id": "hackathon/team-and-contributions",
-    "slug": ["hackathon", "team-and-contributions"],
-    "href": "/docs/hackathon/team-and-contributions",
-    "sourceFile": "docs/hackathon/team-and-contributions.md",
-    "section": "Hackathon",
-    "title": "Team and contributions",
-    "description": "Zerovant Labs ownership map across contracts, backend, SDKs, and web.",
-    "authority": "hackathon submission package"
+    "description": "Recorded testnet transactions and open items.",
+    "authority": "repository demo docs"
   }
 ];
 
@@ -1100,7 +1050,7 @@ export const DOC_SECTIONS: readonly string[] = [
   "Security",
   "Reference",
   "Architecture",
-  "Hackathon",
+  "Demo",
 ];
 
 export interface LoadedDoc {
