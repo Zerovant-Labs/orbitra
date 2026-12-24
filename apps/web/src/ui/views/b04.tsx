@@ -185,7 +185,7 @@ function Mandates(ctx: R4Ctx) {
               { name: "merchants", label: 'Merchants: [{"alias","recipient","verified"}]', type: "json" },
               { name: "networks", label: "Networks", type: "list" },
               { name: "actions", label: "Actions", type: "list" },
-              { name: "decisionKey", label: "Decision public key" },
+              { name: "decisionKey", label: "Decision public key (0x + 64 hex)" },
               { name: "departmentId", label: "Department id", optional: true },
               { name: "machine", label: 'Machine signer: {"key","epoch","destination"}', type: "json", optional: true },
               { name: "defense", label: 'Defense grant: {"route","trigger","ttlSecs"}', type: "json", optional: true },
