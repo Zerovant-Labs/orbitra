@@ -103,6 +103,8 @@ export const SCREEN_STATES: Record<ScreenStateKey, string> = {
   expired: "Quote expired. Get a new quote.",
 };
 
+export const TESTNET_DISCLAIMER = "public testnet; unaudited; test assets only";
+
 export const EMPTY_STATE_COPY = {
   approvals: "No requests need your approval.",
   claims: "No eligible claims are available.",
@@ -989,7 +991,13 @@ const SIGNED_OUT = {
   lastCreatedIntentId: null,
   activePreparation: null,
   pendingGovernanceContext: null,
+  lastObservedAt: "",
 };
+
+/** True when the wallet that had to sign a pending preparation has been swapped for another one. */
+export function signerReplaced(prepared: Pick<Prepared, "signer"> | null, previousAddress: string, nextAddress: string): boolean {
+  return prepared !== null && previousAddress === prepared.signer && nextAddress !== previousAddress;
+}
 
 function makeTransition(
   subjectId: string,
@@ -1818,6 +1826,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             walletConnected: scope.networkMatched,
             activeNetwork: scope.networkId,
             activeAddress: scope.address,
+            ...(signerReplaced(prev.activePreparation, prev.activeAddress, scope.address)
+              ? { activePreparation: null, pendingGovernanceContext: null }
+              : {}),
             toast: lastErrMsg ?? prev.toast,
           };
         });
