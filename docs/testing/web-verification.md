@@ -238,7 +238,7 @@ RETRY_RESULT
 Fixed on the way:
 
 - A retry signed the wrong vault attempt and always reverted. The API now reads `claims().lastAttempt`.
-- A second rejection left the intent in `RETRY_PENDING`. The indexer now returns it to `ACTION_FAILED`.
+- Nothing observed a Sepolia retry, so it stayed unconfirmed and blocked every further retry and reclaim. The indexer now closes it on the final `Rejected`. A retry that reverts emits no event and still blocks the web actions.
 - A claim beneficiary linked on another treasury of the same organization could not act (`NOT_CLAIM_BENEFICIARY`). The link now counts organization-wide.
 - The selected treasury reverted to the first one on every page change.
 
