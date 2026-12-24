@@ -6,7 +6,7 @@ Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Ste
 
 ## Product demo preview
 
-Walkthrough (`1:47`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), then recorded testnet transfers, a reclaim, and the explorers.
+Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), the signed-in workspace, then recorded testnet transfers, a reclaim, and the explorers.
 
 <p align="center">
 <a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
