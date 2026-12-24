@@ -891,6 +891,18 @@ async fn sync_org(
     Ok(())
 }
 
+/// reqwest prints only "error sending request"; the cause says why.
+fn error_chain(e: reqwest::Error) -> String {
+    let e = e.without_url();
+    let mut text = e.to_string();
+    let mut source = std::error::Error::source(&e);
+    while let Some(cause) = source {
+        text.push_str(&format!(": {cause}"));
+        source = cause.source();
+    }
+    text
+}
+
 async fn sepolia_call(
     http: &reqwest::Client,
     url: &str,
@@ -903,7 +915,7 @@ async fn sepolia_call(
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| format!("{method}: {}", e.without_url()))?
+        .map_err(|e| format!("{method}: {}", error_chain(e)))?
         .json()
         .await
         .map_err(|e| format!("{method}: {}", e.without_url()))?;
@@ -985,6 +997,13 @@ async fn observe_vault_deposits(
             .get::<String, _>("height")
             .parse()
             .map_err(|_| "receipt height is not a block number".to_owned())?;
+        // The submit path records the mint before it is mined (height 0): never scan from genesis.
+        if from == 0 {
+            let dst: String = row.get("dst_tx");
+            let receipt =
+                sepolia_call(http, url, "eth_getTransactionReceipt", json!([dst])).await?;
+            from = hex_quantity(&receipt["blockNumber"]).ok_or("mint receipt has no block")?;
+        }
         if from > finalized {
             continue;
         }
