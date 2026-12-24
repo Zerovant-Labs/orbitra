@@ -473,6 +473,7 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         destination_id.clone(),
         crate::treasury::AccountRow {
             row_no: 1_000,
+            linked_by: None,
             binding: AccountBinding {
                 id: destination_id.clone(),
                 org_id: ORG_A.to_owned(),
@@ -1064,6 +1065,37 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         }
     );
     assert_eq!(op_reclaim.status, StatusCode::FORBIDDEN);
+
+    // Whoever proved control of the beneficiary address may act; nobody else may.
+    let set_linker = |user: Option<&str>| {
+        for a in backend.store.write().unwrap().accounts.values_mut() {
+            if a.binding.address == EVM_BENEFICIARY {
+                a.linked_by = user.map(str::to_owned);
+            }
+        }
+    };
+    set_linker(Some(USER_ADMIN_A));
+    let linked_r = send_http(
+        addr,
+        "GET",
+        &format!("/api/v1/intents/{}/recovery", intent.id),
+        &[("Cookie", &admin_a.cookie)],
+        None,
+    )
+    .await;
+    let linked = parse_json!(linked_r, Recovery);
+    assert!(linked.may_retry && linked.may_reclaim);
+    let not_linker = send_http(
+        addr,
+        "GET",
+        &format!("/api/v1/intents/{}/recovery", intent.id),
+        &[("Cookie", &op_a.cookie)],
+        None,
+    )
+    .await;
+    let not_linker = parse_json!(not_linker, Recovery);
+    assert!(!not_linker.may_reclaim && not_linker.reason == "NOT_CLAIM_BENEFICIARY");
+    set_linker(None);
 
     // R4: admin is not the claim beneficiary -> 403; then bind the claim to the admin wallet.
     let admin_not_ben = authed_post!(
