@@ -35,6 +35,8 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 - **Narrated video (`2:45`, 1080p MP4):** [assets/demo/Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
 - **Subtitles (`.srt`):** [assets/demo/Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
 
+For the short click-by-click version see the [walkthrough](demo/demo-script.md).
+
 ## Read this first: how the live proofs were produced
 
 - The live transactions below are `HISTORICAL R2.1`. The operator ran them with harness scripts, the `stellar` CLI and `forge`/RPC calls using funded testnet identities held by the operator.

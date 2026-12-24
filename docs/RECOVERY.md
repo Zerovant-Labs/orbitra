@@ -36,7 +36,7 @@ A `RECOVERABLE` claim can be retried with `execute` (next attempt number) or rec
 - Who pays: the beneficiary pays Sepolia gas for `execute` and `reclaim`.
 - Not guaranteed: settlement time, provider liveness, or any recovery outside the vault.
 
-A later run on new contracts (2026-12-23, CLI) also rejected a 2 USDC deposit and reclaimed it: [record](../evidence/e01/testnet/cctp-live.md). The 24h timeout path has no live proof.
+A later run on new contracts (2026-12-23, CLI) also rejected a 2 USDC deposit and reclaimed it: [record](../evidence/e01/testnet/cctp-live.md). The 24h timeout path has no live proof. On 2026-12-24 a rejected deposit was reclaimed from the web app ([record](testing/web-verification.md)); retry was not tested.
 
 ## Live example (`L04`)
 
@@ -49,7 +49,7 @@ A later run on new contracts (2026-12-23, CLI) also rejected a 2 USDC deposit an
 
 ## API and app surface
 
-`GET /api/v1/intents/{intentId}/recovery` lists eligible claims and supported actions; `POST .../retry` and `POST .../reclaim` prepare the beneficiary-signed Sepolia transactions. The app exposes these on `/app/recovery`. Signing is by the beneficiary's own Sepolia wallet; Orbitra does not hold that key. Actions unavailable for a route are not offered.
+`GET /api/v1/intents/{intentId}/recovery` lists eligible claims and supported actions; `POST .../retry` and `POST .../reclaim` prepare the beneficiary-signed Sepolia transactions. The app exposes these on `/app/recovery`. Signing is by the beneficiary's own Sepolia wallet; Orbitra does not hold that key. The API allows these calls for the signed-in member whose wallet proof linked the beneficiary `0x` address (migration `0034`, `linked_by`); others get `403`. Relink an address added before that migration. Actions unavailable for a route are not offered.
 
 ## Related
 

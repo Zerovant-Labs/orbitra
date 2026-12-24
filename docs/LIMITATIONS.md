@@ -39,21 +39,30 @@ Orbitra is built for cross-chain treasury workflows between Stellar Testnet and 
 - **Off-chain database non-authoritative:** PostgreSQL 17 with forced RLS tracks accounting reservations, projections, and reconciliation state, and never authorizes token movement on-chain.
 - **No independent audit or mainnet support:** Mainnet deployment, real-value stablecoins, and arbitrary smart contract custody are excluded.
 
-## 4. R4 Local Work
+## 4. R4 Work
 
-R4 code is not released and has no independent review. Testnet records are limited ([version matrix](VERSIONS.md)):
+R4 code is not released and has no independent review. Testnet records are limited ([version matrix](VERSIONS.md)). The first is a CLI run:
 
 - One CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`) with new contracts ([record](../evidence/e01/testnet/cctp-live.md)): 1 USDC executed and withdrawn, 2 USDC rejected for capacity and reclaimed, 2 USDC sent back to Stellar. Refusals were simulations only.
-- Contracts were driven by CLI. The API, indexer and web app were not in the run. `config/testnet.manifest.json` still names the R2.1 contracts.
+- Contracts were driven by CLI. The API, indexer and web app were not in that run. `config/testnet.manifest.json` still names the R2.1 contracts.
 - Admin and operator are single local keys (1-of-1).
 - Not proven: LayerZero, Axelar, fast finality, a non-zero CCTP fee, the 24h timeout reclaim, pause during flight.
 - An [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) used one admin key and an instance with no activated policy, holds or claims.
 
+The web app, API and indexer were then run on testnet on 2026-12-23 to 2026-12-24 ([web verification record](testing/web-verification.md)). Limits of that run:
+
+- A scripted wallet signed with CLI keys. No real browser extension was used.
+- Sepolia to Stellar completed with a CLI mint. The in-app **Mint on Stellar** button has not been run end to end.
+- Recovery retry, web CCTP rail setup, webhook delivery and the double-burn guard were not exercised live.
+- LayerZero and Axelar transfers were blocked (no key holds the test tokens). Intent V2 is not used by the API or web.
+- A web-created treasury needs its own Sepolia vault pair and CCTP rail ([script](../scripts/testnet/README.md#cctp-rail-for-a-web-created-treasury)).
+- One Sepolia address links to only one organization. Address links made before migration `0034` must be relinked before retry or reclaim.
+
 Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
 
 - No example has run on a clean host. Sandbox isolation is not verified.
-- The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event whose amount equals the received amount moves the intent to `COMPLETED` (`55440ee`). A reclaim sent outside the app leaves the intent `RECEIVED`. Not run against a live chain, and the API reclaim gate was not run end to end.
-- The indexer writes balance observations for enabled bound accounts about every 30 seconds, USDC only. Rows are never pruned, and the API loads them all at hydrate. The Stellar balance is read at the latest ledger.
+- The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event moves the intent to `COMPLETED` when the amount matches (`55440ee`); a finalized `Reclaimed` event moves it to `RECLAIMED` (`613e756`). Rejection and web reclaim ran live once; the 24h timeout and retry did not.
+- The indexer writes balance observations for enabled bound accounts about every 30 seconds, USDC only. Rows are never pruned; the API loads only the newest per account and asset. The Stellar balance is read at the latest ledger.
 - CCTP burn observation cannot see outflows made by signers outside Orbitra preparations. Without a pre-burn snapshot it stays pending.
 - Webhooks are delivered at least once to verified HTTPS endpoints, one request at a time, only when `ORBITRA_WEBHOOK_SECRET_KEY` is set. Tested against a local test double only; no external endpoint has received one.
 - Migration `0029` erases plaintext webhook secrets and disables those endpoints. Register them again.

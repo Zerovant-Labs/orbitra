@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased (R3 merged into `main`)
+## Unreleased
+
+- Porcelain web theme, task-grouped app sidebar, one wallet setup popup, `/judge` quick preview and `/verify` transaction check.
+- Per-treasury Sepolia vault pair and CCTP rail; `Mint on Sepolia`, deposit and `Mint on Stellar` steps on the transfer page.
+- A second `prepare` of a step that already has a sent hash returns `409`; a quote over the rail limit returns `422` in `TESTNET`.
+- The member who linked a `0x` beneficiary can retry or reclaim (migration `0034`; older links need one relink). The indexer records `Reclaimed`.
+- Governance signing, pause, admin rotation and multi-party approval fixes.
+- [Web verification record](docs/testing/web-verification.md) and a new narrated demo video.
+
+## R3 (merged into `main`)
 
 - Deployed public testnet cutover at `https://orbitra.zerovant-labs.tech` with TLS/HTTPS nginx, HTTP-to-HTTPS redirect, strict CSP (`no-store`/`noindex` on `/app*` and `/api*`), `orbitra-api`, `orbitra-indexer`, `orbitra-web`, and PostgreSQL 17 (`38/38` forced-RLS tables across `migrations/0001..0006`).
 - Added SEP-10 Ed25519 XDR (`Keypair.verify` + Rust `ed25519-dalek`) and EIP-4361 SIWE (EIP-191 low-S) wallet authentication with fail-closed `TESTNET` origin checks, OS CSPRNG nonces, rate limiting, and restart-safe session/challenge/invite persistence.

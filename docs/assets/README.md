@@ -16,7 +16,7 @@ Repository-native SVGs and screenshots used by the root [README](../../README.md
 | `diagrams/architecture.svg` | System components and trust boundaries. |
 | `diagrams/security-boundaries.svg` | Authorization and security boundaries. |
 | `diagrams/use-cases.svg` | Treasury management use cases. |
-| `demo/Orbitra-Product-Demo.mp4` | Narrated 1080p walkthrough (`1:47`). |
+| `demo/Orbitra-Product-Demo.mp4` | Narrated 1080p walkthrough (`2:45`, light theme). |
 | `demo/Orbitra-Product-Demo.srt` | English subtitles synchronized to the demo video. |
 | `demo/orbitra-demo-preview.gif` | Animated GitHub preview linking to the full MP4 walkthrough. |
 | `screenshots/` | Application screenshots, light theme. See [MANIFEST](screenshots/MANIFEST.md). |
