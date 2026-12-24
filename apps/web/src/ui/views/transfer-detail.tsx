@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   SCREEN_STATES,
   formatAtomicAmount,
@@ -30,6 +30,7 @@ import {
   QuoteClock,
   RefTimeline,
 } from "./transfer-bits";
+import { heldAmount } from "../../intent-amount";
 
 type CopyStatus = "idle" | "copied" | "failed";
 
@@ -71,13 +72,22 @@ function RawAmount({ amount, decimals, symbol }: { amount: string; decimals: num
 }
 
 export function TransferDetailView({ intentId }: { intentId: string }) {
-  const { state, guard, prepareIntentOperation, cancelTransferIntent } = useTreasury();
+  const { state, guard, prepareIntentOperation, cancelTransferIntent, refreshIfIntentChanged } = useTreasury();
   const [cancelReason, setCancelReason] = useState("Superseded prior to dispatch");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
   const bundle = state.intents.find(
     (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId,
   );
+  // Confirmations arrive through the indexer, so watch until the intent is terminal.
+  const watched = state.mode === "TESTNET" && bundle && !DEFAULT_TERMINAL_STATUSES.has(bundle.intent.status) ? bundle.intent : null;
+  const watchedStatus = watched?.status;
+  const watchedRevision = watched?.revision;
+  useEffect(() => {
+    if (watchedStatus === undefined || watchedRevision === undefined) return;
+    const poll = window.setInterval(() => void refreshIfIntentChanged(intentId, watchedStatus, watchedRevision), 8_000);
+    return () => window.clearInterval(poll);
+  }, [intentId, watchedStatus, watchedRevision, refreshIfIntentChanged]);
   const title = "Transfer details";
   const description = "Follow source finality, receipt and destination action separately.";
   const back = (
@@ -135,8 +145,6 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
     destinationPhase || (nextPhase === "DISPATCH" && bundle.route === "cctp-sepolia-stellar-usdc-v1")
       ? "eip155:11155111"
       : "stellar:testnet";
-  const expectedDispatchNetwork: NetworkId =
-    bundle.route === "cctp-sepolia-stellar-usdc-v1" ? "eip155:11155111" : "stellar:testnet";
 
   const resume = planSigningResume({
     status: bundle.intent.status,
@@ -151,11 +159,12 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
     nowMs: Date.now(),
   });
   const prepGuard = guard("prepare", { expectedNetwork: expectedPrepNetwork, hasUnknownSubmission: isUnknown });
-  const submitGuard = guard("submit", { expectedNetwork: expectedDispatchNetwork, hasUnknownSubmission: isUnknown });
   const cancelGuard = guard("cancel", { hasUnknownSubmission: isUnknown });
 
   const awaitsDispatch = ["AWAITING_APPROVAL", "AUTHORIZED", "RESERVED"].includes(bundle.intent.status);
   const quoteExpired = quoteSecondsLeft(bundle.quoteExpiresAt, Date.now()) === 0;
+
+  const sourceGross = bundle.sourceGross || heldAmount(state.ledger, bundle.timeline);
 
   const unknownHash = state.unknownTxHashes[bundle.intent.id];
   const proofHashes = Array.from(
@@ -197,8 +206,8 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
 
         <Card labelledBy="td-amount-h">
           <CardHead title="Amount" id="td-amount-h" />
-          {bundle.sourceGross ? (
-            <RawAmount amount={bundle.sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
+          {sourceGross ? (
+            <RawAmount amount={sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
           ) : (
             <p className="small">{NOT_REPORTED}</p>
           )}
@@ -347,14 +356,6 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                     : destinationPhase === "DEPOSIT"
                     ? "Apply deposit"
                     : "Prepare transaction"}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={!submitGuard.allowed || isUnknown || isFinal}
-                  onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, "DISPATCH"))}
-                >
-                  Submit reference
                 </button>
                 <button
                   type="button"

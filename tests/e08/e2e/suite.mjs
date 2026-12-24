@@ -371,7 +371,7 @@ export async function runSuite({ browser, stack, data, shots }) {
     });
     await check("J03", "a final transfer offers no signing or cancellation", async () => {
       await go(admin.page, `/transfers/${data.intents.completed}`);
-      for (const name of ["Prepare transaction", "Submit reference", "Cancel intent"]) {
+      for (const name of ["Prepare transaction", "Cancel intent"]) {
         assert(await admin.page.getByRole("button", { name }).isDisabled(), `${name} is enabled on a completed transfer`);
       }
     });
@@ -389,7 +389,7 @@ export async function runSuite({ browser, stack, data, shots }) {
     await check("J05", "unknown submission blocks resending", async () => {
       await go(admin.page, `/transfers/${data.intents.unknown}`);
       await main(admin.page).getByText("Submission unresolved. Do not send again.").first().waitFor();
-      for (const name of ["Prepare transaction", "Submit reference", "Cancel intent"]) assert(await admin.page.getByRole("button", { name }).isDisabled(), `${name} enabled`);
+      for (const name of ["Prepare transaction", "Cancel intent"]) assert(await admin.page.getByRole("button", { name }).isDisabled(), `${name} enabled`);
       for (const route of ["", "/transfers", "/policies", "/agents", "/settings"]) {
         await go(admin.page, route);
         await main(admin.page).getByText("Checking the original transaction").first().waitFor();

@@ -37,7 +37,7 @@ use stellar_xdr::curr::{
 const DEFAULT_POLL_SECS: u64 = 5;
 const DEFAULT_WORKER_ID: &str = "orbitra-indexer-daemon";
 /// Cadence for a job whose delivery deadline passed without a verdict.
-const UNRESOLVED_RETRY_SECS: i32 = 900;
+const UNRESOLVED_RETRY_SECS: i32 = 60;
 /// Intent states in which a dispatched transfer still waits for its receipt.
 const LIVE_INTENT_STATUSES: &[&str] = &["FINALIZED", "PENDING", "DELAYED", "DELIVERED"];
 const CONSECUTIVE_FAILURE_GAP_THRESHOLD: i32 = 3;
@@ -5463,6 +5463,19 @@ async fn ensure_dispatch_jobs(
     .execute(&mut **tx)
     .await
     .map_err(|e| format!("ensure dispatch jobs failed: {e}"))?;
+    // A mint or deposit submitted since the last look is checked now, not after the backoff.
+    // (finish_job_tx sets lease_until to the time of that last look.)
+    sqlx::query(
+        "UPDATE orb_outbox_job o SET due_at = now() \
+         WHERE o.org_id = $1::uuid AND o.topic = 'observe.source' AND o.outcome IN ('PENDING','UNKNOWN') \
+           AND o.due_at > now() AND o.lease_until <= now() \
+           AND EXISTS (SELECT 1 FROM orb_preparation p WHERE p.org_id = o.org_id AND p.subject_id = o.subject_id \
+                       AND p.phase IN ('MINT','DEPOSIT') AND p.submitted_at > o.lease_until)",
+    )
+    .bind(org_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| format!("wake submitted jobs failed: {e}"))?;
     Ok(())
 }
 
@@ -8996,6 +9009,13 @@ mod tests {
         assert_eq!(r.dead_lettered, 1);
         assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "UNKNOWN");
         assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "DELAYED");
+        obs_exec(&pool, &c, "UPDATE orb_outbox_job SET due_at = now() + interval '1 hour' WHERE org_id = $1::uuid").await;
+        obs_exec(&pool, &c, "UPDATE orb_preparation SET phase = 'MINT', submitted_at = now() + interval '1 second' WHERE org_id = $1::uuid").await;
+        let mut tx = begin_runtime_tx(&pool, &c.org).await.unwrap();
+        ensure_dispatch_jobs(&mut tx, &c.org).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(obs_text(&pool, &c, "SELECT (due_at <= now())::text FROM orb_outbox_job WHERE org_id = $1::uuid LIMIT 1").await, "true");
+        obs_exec(&pool, &c, "UPDATE orb_preparation SET phase = 'DISPATCH', submitted_at = now() - interval '31 minutes' WHERE org_id = $1::uuid").await;
         assert_eq!(
             obs_text(
                 &pool,
