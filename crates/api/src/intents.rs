@@ -2386,7 +2386,7 @@ fn recovery_view(
             && p.org_id == agg.intent.org_id
             && matches!(p.phase, Phase::Retry | Phase::Reclaim)
             && p.tx_hash.is_some()
-            && p.projection_state != "APPLIED"
+            && !matches!(p.projection_state.as_str(), "APPLIED" | "FAILED")
     });
     if unknown {
         return (false, false, "SUBMISSION_UNKNOWN");
@@ -2460,12 +2460,18 @@ pub async fn retry_intent(
     let vault_cfg = crate::rails::config_for_treasury(&backend.config, &t_row.treasury.contract)
         .await
         .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+    // Stored attempt sequences count every phase; the vault accepts only its own last attempt + 1.
+    let vault_attempt = if auth.mode == orbitra_rail_common::Mode::Testnet {
+        crate::rails::vault_last_attempt(&vault_cfg, &body.digest).await
+    } else {
+        None
+    };
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
-        let (treasury_id, quote_id, intent_digest, status, claim_beneficiary, attempt) = {
+        let (treasury_id, quote_id, intent_digest, status, claim_beneficiary, last_attempt) = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
             let claim = agg
                 .recovery_claims
@@ -2481,7 +2487,7 @@ pub async fn retry_intent(
                 agg.intent.digest.clone(),
                 agg.intent.status.clone(),
                 claim.beneficiary.clone(),
-                agg.last_action_attempt + 1,
+                agg.last_action_attempt,
             )
         };
         if body.digest != intent_digest || status != Status::ActionFailed {
@@ -2511,6 +2517,10 @@ pub async fn retry_intent(
         {
             return Err(ApiError::dependency_unavailable(trace_id));
         }
+        if auth.mode == orbitra_rail_common::Mode::Testnet && vault_attempt.is_none() {
+            return Err(ApiError::dependency_unavailable(trace_id));
+        }
+        let attempt = vault_attempt.unwrap_or(last_attempt).saturating_add(1);
         let (_, dst_net) = route_networks(&route);
         let signer = claim_beneficiary;
         let nonce = hex_prefixed(&sha256(format!("retry:{intent_id}:{prep_id}").as_bytes()));

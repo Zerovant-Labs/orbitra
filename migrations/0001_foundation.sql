@@ -1,8 +1,11 @@
+-- Roles are cluster-wide: two databases migrating a cold cluster at once both see it missing.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'orbitra_runtime') THEN
     CREATE ROLE orbitra_runtime NOLOGIN;
   END IF;
+EXCEPTION WHEN duplicate_object OR unique_violation THEN
+  NULL;
 END
 $$;
 CREATE TABLE orb_organization (
