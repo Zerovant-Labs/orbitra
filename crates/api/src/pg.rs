@@ -5845,17 +5845,34 @@ mod tests {
             .execute(pg.pool())
         };
         observe(1).await.expect("insert observation");
-        let one = pg
-            .hydrate_store(&BackendState::empty())
-            .await
-            .expect("hydrate");
-        observe(2).await.expect("insert observation");
-        observe(3).await.expect("insert observation");
-        let recovered = BackendState::empty();
-        assert_eq!(pg.hydrate_store(&recovered).await.expect("hydrate"), one);
+        // The hydrate count spans every org and other tests insert concurrently, so look for one
+        // quiet window where another observation of this account adds nothing to it.
+        let mut recovered = BackendState::empty();
+        let mut unchanged = false;
+        for height in (2..40u32).step_by(2) {
+            let before = pg
+                .hydrate_store(&BackendState::empty())
+                .await
+                .expect("hydrate");
+            observe(height).await.expect("insert observation");
+            observe(height + 1).await.expect("insert observation");
+            recovered = BackendState::empty();
+            if pg.hydrate_store(&recovered).await.expect("hydrate") == before {
+                unchanged = true;
+                break;
+            }
+        }
+        assert!(unchanged, "older balance observations were hydrated too");
+        let newest: i64 = sqlx::query_scalar(
+            "SELECT max(height)::bigint FROM orb_balance_observation WHERE account_id = $1::uuid",
+        )
+        .bind(acc)
+        .fetch_one(pg.pool())
+        .await
+        .expect("newest height");
         let store = recovered.store.read().unwrap();
         let key = (org.to_owned(), acc.to_owned(), "usdc".to_owned());
-        assert_eq!(store.balances[&key].obs.observed, "3");
+        assert_eq!(store.balances[&key].obs.observed, newest.to_string());
     }
 
     #[test]
