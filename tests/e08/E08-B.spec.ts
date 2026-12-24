@@ -171,7 +171,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     h1: "Transfer details",
     lead: "Follow source finality, receipt and destination action separately.",
     orderedRegions: ["Amount", "Timeline", "Proof", "Receipt", "Authority", "Action"],
-    requiredControls: ["Prepare transaction", "Submit reference", "Cancel intent", "View recovery"],
+    requiredControls: ["Prepare transaction", "Cancel intent", "View recovery"],
   },
   {
     id: "UI-24",

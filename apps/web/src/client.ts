@@ -1754,6 +1754,8 @@ export interface TreasuryContextValue {
   confirmPreparedWithWallet: (result: SubmitReferenceResult) => void;
   getSessionClient: () => OrbitraSessionClient | null;
   refreshWorkspace: (treasuryId?: string) => Promise<void>;
+  /** Re-read the workspace only when the server's copy of this intent has moved. */
+  refreshIfIntentChanged: (intentId: string, status: IntentStatus, revision: number) => Promise<void>;
   walletController: OrbitraWalletController | null;
   walletPickerOpen: boolean;
   openWalletPicker: () => void;
@@ -2389,6 +2391,18 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       void hydrateWorkspaceFromApi(client, treasuryId);
     }
   }, [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, state.sessionAuthenticated]);
+
+  const refreshIfIntentChanged = useCallback(
+    async (intentId: string, status: IntentStatus, revision: number) => {
+      const client = getSessionClient();
+      if (!client) return;
+      const latest = await client.fetchIntent(intentId).catch(() => null);
+      if (latest && (latest.status !== status || latest.revision !== revision)) {
+        await hydrateWorkspaceFromApi(client, latest.treasuryId);
+      }
+    },
+    [getSessionClient, hydrateWorkspaceFromApi]
+  );
 
   const refreshObservations = useCallback(() => {
     const client = getSessionClient();
@@ -4505,6 +4519,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       confirmPreparedWithWallet,
       getSessionClient,
       refreshWorkspace,
+      refreshIfIntentChanged,
       walletController,
       walletPickerOpen,
       openWalletPicker,
@@ -4556,6 +4571,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       confirmPreparedWithWallet,
       getSessionClient,
       refreshWorkspace,
+      refreshIfIntentChanged,
       walletController,
       walletPickerOpen,
       openWalletPicker,
