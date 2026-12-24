@@ -1507,6 +1507,22 @@ async fn advance_inbound(
         &burn_block_hash,
     );
     let burn_id = store_chain_tx(&mut tx, &burn).await?;
+    // The message row is what ties the burn to the intent when the API reloads it.
+    let message_hash = hex_encode_prefixed(&sha256_bytes(&message));
+    let message_id: String = sqlx::query_scalar(
+        "INSERT INTO orb_provider_message (id, org_id, intent_id, route, source_tx_id, message_key, payload_hash, outcome) \
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'cctp-sepolia-stellar-usdc-v1', $3::uuid, $4, $4, $5) \
+         ON CONFLICT (intent_id) DO UPDATE SET outcome = EXCLUDED.outcome \
+         RETURNING id::text",
+    )
+    .bind(org_id)
+    .bind(&intent_id)
+    .bind(&burn_id)
+    .bind(&message_hash)
+    .bind(if minted.is_some() { "CONFIRMED" } else { "PENDING" })
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db)?;
     let (evidence, transitions) = match minted {
         None => (
             burn_tx.clone(),
@@ -1515,19 +1531,6 @@ async fn advance_inbound(
         Some((ledger, block, hash, credited)) => {
             let mint = chain_tx(NetworkId::StellarTestnet, &hash, ledger, &block);
             let mint_id = store_chain_tx(&mut tx, &mint).await?;
-            let message_hash = hex_encode_prefixed(&sha256_bytes(&message));
-            let message_id: String = sqlx::query_scalar(
-                "INSERT INTO orb_provider_message (id, org_id, intent_id, route, source_tx_id, message_key, payload_hash, outcome) \
-                 VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'cctp-sepolia-stellar-usdc-v1', $3::uuid, $4, $4, 'CONFIRMED') \
-                 RETURNING id::text",
-            )
-            .bind(org_id)
-            .bind(&intent_id)
-            .bind(&burn_id)
-            .bind(&message_hash)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
             sqlx::query(
                 "INSERT INTO orb_receipt (id, org_id, intent_id, message_id, tx_id, asset, actual, fee, beneficiary, observed_at) \
                  VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::numeric(38,0), 0, $7, now()) \
