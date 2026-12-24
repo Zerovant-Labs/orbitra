@@ -16,14 +16,14 @@ Repository-native SVGs and screenshots used by the root [README](../../README.md
 | `diagrams/architecture.svg` | System components and trust boundaries. |
 | `diagrams/security-boundaries.svg` | Authorization and security boundaries. |
 | `diagrams/use-cases.svg` | Treasury management use cases. |
-| `demo/Orbitra-Product-Demo.mp4` | Narrated 1080p walkthrough (`1:47`). |
+| `demo/Orbitra-Product-Demo.mp4` | Narrated 1080p walkthrough (`2:45`). |
 | `demo/Orbitra-Product-Demo.srt` | English subtitles synchronized to the demo video. |
 | `demo/orbitra-demo-preview.gif` | Animated GitHub preview linking to the full MP4 walkthrough. |
 | `screenshots/` | Application screenshots, light theme. See [MANIFEST](screenshots/MANIFEST.md). |
 
 ## Editing
 
-- SVGs are hand-authored, self-contained and use a `<style>` block with CSS classes and a `prefers-color-scheme` light override. Edit them in a text editor and preview in a browser in both light and dark mode.
+- SVGs are hand-authored, self-contained and use a `<style>` block with CSS classes in the web light theme. Edit them in a text editor and preview in a browser.
 - Keep the `viewBox` width at 800 (hero 1200), text at 14 units or larger, and include `<title>` and `<desc>`.
 - Do not add external fonts, scripts, remote images or large base64 payloads.
 - Diagrams must match the code. Check [Supported routes](../SUPPORTED_ROUTES.md) and [Recovery](../RECOVERY.md) before changing a claim.
