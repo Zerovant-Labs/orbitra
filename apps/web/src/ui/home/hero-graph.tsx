@@ -36,7 +36,7 @@ export function HeroGraph({ evidence }: HeroGraphProps) {
       ? "OrbitraVault verifies the ORB1 hook and checks the ReferenceDeposit outcome."
       : "Destination credit requires independently observed delivery and token balance delta.",
     recovery: r.vault
-      ? "Only the funded net claim can be retried or reclaimed after 24 hours. Source transfer stays final."
+      ? "Only the funded net claim can be retried or reclaimed: at once after a capacity rejection, otherwise 24 hours after funding. Source transfer stays final."
       : "This direct-credit route has no vault reclaim path.",
   };
 
@@ -173,7 +173,7 @@ export function HeroGraph({ evidence }: HeroGraphProps) {
             "recovery",
             r.vault ? "recovery" : "checkcircle",
             r.vault ? "Retry or reclaim" : "Final delivery",
-            r.vault ? "24h timelock · net funds" : "No vault claim",
+            r.vault ? "Recipient only · net funds" : "No vault claim",
           )}
         </div>
       </div>
