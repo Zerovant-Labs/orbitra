@@ -192,3 +192,10 @@ Treasury contract errors: 1 Auth, 2 Version, 3 Paused, 4 Expired, 5 Route, 6 Amo
 - A Sepolia → Stellar quote with a `G` beneficiary is accepted but the mint goes to the treasury contract (fix pending).
 - Mint detection needs the burn snapshot taken at dispatch; overlapping burns from one account can leave an intent `PENDING`.
 - The TESTNET policy is single-asset: Sepolia → Stellar needs its own Sepolia USDC policy.
+
+## Reclaim (2026-12-24, commit 613e756)
+
+- Intent `496b986f-419d-4b17-bf2d-6eb9e90e64b6`: deposit rejected (vault pair with 0.5 USDC capacity), then reclaimed from the web to `RECLAIMED`.
+- Sepolia reclaim: `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`.
+- Fixed: a Sepolia beneficiary could never retry or reclaim (migration 0034, `linked_by`; old address links need one relink), web compared the wrong beneficiary, indexer ignored `Reclaimed`.
+- Retry is still not tested live. This supersedes any "pending" recovery row above.
