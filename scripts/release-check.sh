@@ -18,7 +18,7 @@ if [[ "${ORBITRA_MODE:-LOCAL}" != "TESTNET" ]]; then
   exit 1
 fi
 
-manifest_path="${ORBITRA_TESTNET_MANIFEST:-${ORBITRA_MANIFEST:-config/testnet.manifest.json}}"
+manifest_path="${ORBITRA_TESTNET_MANIFEST:-${ORBITRA_MANIFEST:-config/testnet.r2.1.manifest.json}}"
 if [[ -z "$manifest_path" || ! -f "$manifest_path" ]]; then
   echo "Release promotion blocked: ORBITRA_TESTNET_MANIFEST must point to a valid TESTNET JSON manifest." >&2
   exit 1
