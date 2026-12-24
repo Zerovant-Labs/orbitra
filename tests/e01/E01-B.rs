@@ -4769,3 +4769,53 @@ fn aud_37_rail_slots_xdr_matches_the_api_encoding() {
         .collect();
     assert_eq!(hex, "0000001100000001000000030000000f0000000463637470000000010000000f0000000369747300000000010000000f000000036f66740000000012000000010909090909090909090909090909090909090909090909090909090909090909");
 }
+
+// Integer boundary vectors. CCTP and OFT are 7->6 decimals (no dust, net = (gross - fee) / 10), ITS is 6->6.
+#[test]
+fn amount_boundary_vectors() {
+    use ContractError::{Amount, Budget, Fee};
+    let mut f = setup_fixture(1, 30_000_000, 40_000_000, 60_000_000);
+    let rules = exec_policy(&f.backend, 1).unwrap();
+    let base = make_intent(&f, 250, 10_000_000, NOW_TS + 120);
+    let top = 100_000_000_000_000_000_000_000_000_000_000_000_000i128;
+    // (gross, fee_cap, minimum in destination units, expected)
+    for (gross, fee_cap, minimum, want) in [
+        (0, 0, 990_000, Err(Amount)),
+        (-10, 0, 990_000, Err(Amount)),
+        (i128::MAX, 60_000, 990_000, Err(Amount)),
+        (top, 60_000, 990_000, Err(Amount)),
+        (10_000_001, 60_000, 990_000, Err(Amount)),
+        (10_000_000, 60_001, 990_000, Err(Amount)),
+        (60_000, 60_000, 990_000, Err(Fee)),
+        (60_000, 60_010, 990_000, Err(Fee)),
+        (11_000_000, 1_000_000, 1_000_000, Ok(())),
+        (11_000_000, 1_000_010, 990_000, Err(Fee)),
+        (10_000_000, 60_000, 994_000, Ok(())),
+        (10_000_000, 60_000, 994_001, Err(Amount)),
+        (10_000_000, 60_000, 990_000, Ok(())),
+        (10_000_000, 60_000, 989_999, Err(Budget)),
+    ] {
+        let mut i = base.clone();
+        (i.gross, i.fee_cap, i.minimum) = (gross, fee_cap, minimum);
+        assert_eq!(
+            crate::storage::validate_intent_with_backend(&f.backend, &i, &rules),
+            want,
+            "gross {gross} fee {fee_cap} minimum {minimum}"
+        );
+    }
+
+    let mut its = base.clone();
+    its.route = ROUTE_ITS_OUT;
+    its.action = ACTION_TRANSFER;
+    its.handler = BytesN::from_array(&f.env, &[0u8; 20]);
+    (its.gross, its.fee_cap, its.minimum) = (1_000_001, 1, 1_000_000);
+    assert_eq!(
+        crate::storage::validate_intent_with_backend(&f.backend, &its, &rules),
+        Ok(())
+    );
+
+    // Per-payment cap: one step above is refused and holds nothing, the exact cap reserves.
+    let op = f.operator1.clone();
+    assert_eq!(reserve_for(&mut f, 251, 30_000_010, &op, None), Err(Budget));
+    assert_eq!(reserve_for(&mut f, 252, 30_000_000, &op, None), Ok(()));
+}
