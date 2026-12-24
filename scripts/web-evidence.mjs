@@ -10,7 +10,7 @@ import path from "node:path";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const at = (p) => path.join(ROOT, p);
 const sha = (p) => createHash("sha256").update(fs.readFileSync(at(p))).digest("hex");
-const OUT = "evidence/web/release.json";
+const OUT = "evidence/e01/testnet/web-release.json";
 const NS = "orbitra-release-evidence";
 const manifest = JSON.parse(fs.readFileSync(at("config/testnet.manifest.json"), "utf8"));
 
@@ -64,7 +64,6 @@ if (mode === "generate") {
       "Retry after a rejected deposit was not exercised.",
     ],
   };
-  fs.mkdirSync(at("evidence/web"), { recursive: true });
   fs.writeFileSync(at(OUT), `${JSON.stringify(record, null, 2)}\n`);
   fs.rmSync(at(`${OUT}.sig`), { force: true });
   execFileSync("ssh-keygen", ["-Y", "sign", "-n", NS, "-f", process.argv[3], at(OUT)], { stdio: "inherit" });

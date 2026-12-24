@@ -202,5 +202,5 @@ Treasury contract errors: 1 Auth, 2 Version, 3 Paused, 4 Expired, 5 Route, 6 Amo
 
 ## Signed record
 
-`evidence/web/release.json` lists the CCTP transactions above, re-read on chain, signed with the Host A key.
+`evidence/e01/testnet/web-release.json` lists the CCTP transactions above, re-read on chain, signed with the Host A key.
 Check it with `node scripts/web-evidence.mjs verify` (needs network access). Its limitations list says what it does not cover.
