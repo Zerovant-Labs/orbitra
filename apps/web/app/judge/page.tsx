@@ -14,7 +14,7 @@ export default function JudgePage() {
       <div className="hero-sub">
         <div className="wrap">
           <h1>Quick Preview</h1>
-          <p>Step through approval, delivery, a failed deposit and the beneficiary reclaim. Everything here is simulated.</p>
+          <p>Step through approval, delivery, a failed deposit and the beneficiary reclaim. The guided flow is simulated; recorded transactions are real testnet records.</p>
         </div>
       </div>
       <div className="wrap page-block">

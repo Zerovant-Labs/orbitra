@@ -4,7 +4,7 @@ What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, 
 
 - Dates: 2026-12-23 to 2026-12-24. Branch `ui/revamp`, last commit covered `aed16a3` (not pushed or deployed when written).
 - Wallets: a scripted browser with a stub wallet signing by CLI keys. **No real browser extension was used.**
-- Test tokens only. Nothing here is mainnet or audit evidence, and none of it is in the published release evidence: `/verify` reports these hashes as "not in the published evidence".
+- Test tokens only. Nothing here is mainnet or audit evidence, and it is not release evidence. The CCTP transfer and reclaim hashes are listed in `evidence/e01/testnet/cctp-web.md`, so `/verify` finds them.
 
 ## Status by feature
 
@@ -23,7 +23,7 @@ What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, 
 | Stellar → Sepolia: dispatch, mint, deposit, `COMPLETED` | **Worked end to end** | Intent `7f4d62b8` below |
 | `/verify` | Worked | |
 | Suppliers, invoices, schedules, departments, settlements, sponsor, ERP, evidence, auditor, ledger, reports screens | Worked after fixes | |
-| Recovery and reclaim after a rejected deposit | **Pending** (running) | |
+| Recovery and reclaim after a rejected deposit | **Reclaim worked** | Intent `496b986f` is `RECLAIMED`, reclaim `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`. Retry not tested |
 | Sepolia → Stellar, `COMPLETED` | Worked, with one manual step (fix `f476678`) | Intent `4399e07c` below. The mint was sent outside the app and the intent was reset in a database copy before it completed |
 | Invitations, invitation revoke, supplier, payee proposal and verification | Worked | The payee reviewer must be an operator who did not create it |
 | Invoice create, CSV check and import, attachment download | Worked | |

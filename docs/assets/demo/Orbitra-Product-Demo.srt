@@ -1,55 +1,40 @@
 1
-00:00:00,504 --> 00:00:09,866
-Inside Orbitra, a team connects a Stellar or Ethereum wallet, joins its organization, and sets spending rules before any funds move.
+00:00:00,500 --> 00:00:12,366
+This is Orbitra: a policy controlled treasury that pays across chains, from Stellar Testnet to Ethereum Sepolia. It is a hackathon prototype. Test tokens only, not audited.
 
 2
-00:00:09,916 --> 00:00:15,036
-Let's open Orbitra's testnet examples to follow a payment end to end.
+00:00:12,866 --> 00:00:21,966
+A bridge can deliver the money and the deposit can still fail. Orbitra keeps those funds set aside for the rightful recipient, to retry or to reclaim.
 
 3
-00:00:25,144 --> 00:00:28,762
-Here, the team set a limit of three USDC per payment.
+00:00:22,466 --> 00:00:35,732
+This guided preview is simulated, so a judge needs no wallet. Ask for more than the single payment cap, and the policy refuses. Nothing is signed. Lower the amount, and two approvers approve that exact payment.
 
 4
-00:00:28,812 --> 00:00:30,492
-This request is for four.
+00:00:36,232 --> 00:00:44,366
+Here the funds arrive, but the deposit fails because capacity is full. The claim is held, and the beneficiary reclaims it.
 
 5
-00:00:30,542 --> 00:00:38,701
-Orbitra blocks it before any hold or debit occurs, so the operator can see the exact rule and correct the transfer.
+00:00:44,866 --> 00:00:57,066
+Now the real records. These transfers ran on testnet through our web app, signed by a scripted test wallet. Slow steps were completed earlier, because Sepolia finality takes several minutes.
 
 6
-00:00:42,954 --> 00:00:49,979
-Next, a valid transfer of one test USDC leaves Stellar after approval and policy checks.
+00:00:57,566 --> 00:01:04,432
+A one USDC payment leaves the Stellar treasury contract. The public explorer shows it succeeded.
 
 7
-00:00:50,029 --> 00:00:54,963
-After the 0.005 USDC fee, 0.995 USDC reaches Ethereum Sepolia.
+00:01:04,932 --> 00:01:15,464
+The verify page reads the chain live. The deposit succeeded on Sepolia, and the hash is in our published evidence. An independent explorer shows the same transaction.
 
 8
-00:00:55,013 --> 00:01:07,192
-Orbitra verifies both moments separately: first arrival on Sepolia, then acceptance by the destination contract, before marking the payment complete.
+00:01:15,964 --> 00:01:23,664
+This is a real recovery. A deposit was rejected, the vault held the claim, and the beneficiary reclaimed the funds.
 
 9
-00:01:15,397 --> 00:01:21,269
-Now look at a payment that reaches Ethereum, but fails at the application step.
+00:01:24,164 --> 00:01:39,764
+Circle CCTP has run in both directions; the reverse direction needed one manual step. LayerZero and Axelar have earlier testnet proofs, not run through this web app. No mainnet, no audit, and real browser wallets are not yet tested.
 
 10
-00:01:21,319 --> 00:01:28,691
-Two test USDC leave the treasury and 1.99 arrive, but the receiving contract caps deposits at 1.50.
+00:01:40,264 --> 00:01:46,798
+Orbitra. Policy before payment, proof after it, and a way back when the destination fails.
 
-11
-00:01:28,741 --> 00:01:33,639
-The deposit fails, while the bridge transfer itself remains final.
-
-12
-00:01:33,689 --> 00:01:40,935
-Orbitra keeps the eligible 1.99 USDC claim isolated in OrbitraVault for the named beneficiary.
-
-13
-00:01:47,989 --> 00:01:54,651
-Switching to the beneficiary reclaim scenario shows the eligible payout completed on Sepolia.
-
-14
-00:01:54,701 --> 00:02:01,035
-All 1.99 USDC has been claimed by the beneficiary, leaving a remaining claim of zero.

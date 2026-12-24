@@ -206,22 +206,22 @@ Recovery applies **only** to funds that reached `OrbitraVault` on the outbound C
 
 ### Demo video preview
 
-Narrated walkthrough (`02:12`, 1080p 30 fps) captured against `https://orbitra.zerovant-labs.tech`: workspace wallet picker (`/app/onboarding`), Policies and Overview navigation, search menu, and all four `/demo` settlement replay scenarios (`Policy denial`, `Completed deposit`, `Action failed / claim preserved` over the `1.50` cap, and `Beneficiary reclaim` down to `0.000000`). Click the preview to open the full MP4 in GitHub.
+Judge walkthrough (`1:47`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), then recorded testnet transfers, a reclaim, and the explorers.
 
 <p align="center">
 <a href="docs/assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="docs/assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview: wallet onboarding, policy workspace, and interactive settlement replay." width="100%">
+  <img src="docs/assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview: policy preview, recorded transactions and explorer proof." width="100%">
 </a>
 </p>
 
-- **Full narrated MP4 (`02:12`, 1080p):** [docs/assets/demo/Orbitra-Product-Demo.mp4](docs/assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
+- **Full narrated MP4 (`1:47`, 1080p):** [docs/assets/demo/Orbitra-Product-Demo.mp4](docs/assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
 - **English subtitles (`.srt`):** [docs/assets/demo/Orbitra-Product-Demo.srt](docs/assets/demo/Orbitra-Product-Demo.srt)
 
 ### Web app
 
 - **Live deployment:** [https://orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`).
 - **Landing page:** the headline "One treasury. Multiple chains. Verify every outcome." beside a clickable settlement trace with a tab per rail (CCTP V2, LayerZero OFT V2, Axelar ITS), from Stellar Testnet to Ethereum Sepolia. Base, Arbitrum and Optimism appear dimmed and labelled **not supported**.
-- **Navigation and themes:** uniform navbar across unscrolled transparent hero and scrolled views, restored top testnet environment notice bar, search command menu (`Cmd/Ctrl+K`), theme dial switching between smooth charcoal dark (`ember`, default) and warm cream (`light`).
+- **Navigation and themes:** uniform navbar across unscrolled transparent hero and scrolled views, restored top testnet environment notice bar, search command menu (`Cmd/Ctrl+K`), theme dial switching between charcoal dark (`ember`, default) and light grey (`light`).
 - **Workspace wallet picker inside `/app`:** top-left trigger inside the authenticated workspace supports Stellar (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, and lazy-loaded Stellar WalletConnect QR when configured) plus desktop EIP-6963 EVM wallets (`MetaMask`, `Rabby`, `Coinbase Wallet` under narrowed `SE-R3-01`), with component entrance fade delays disabled inside `/app`.
 - **Self-hosted typography:** Space Grotesk and DM Sans under the SIL Open Font License 1.1 ([notice](apps/web/public/fonts/NOTICE.txt)).
 
@@ -232,21 +232,21 @@ Captures from local fixture runs (`docs/assets/screenshots/MANIFEST.md`), separa
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/home-desktop-dark.png" alt="Orbitra landing page in the dark theme." width="100%"><br>
-<sub><strong>Landing page, dark.</strong> Hero and settlement trace (<code>/</code>).</sub>
+<img src="docs/assets/screenshots/judge-desktop-light.png" alt="Orbitra quick preview for judges." width="100%"><br>
+<sub><strong>Quick preview.</strong> Guided, simulated walkthrough (<code>/judge</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/home-desktop-light.png" alt="Orbitra landing page in the light theme." width="100%"><br>
-<sub><strong>Landing page, light.</strong> Same page, light theme.</sub>
+<img src="docs/assets/screenshots/home-desktop-light.png" alt="Orbitra landing page." width="100%"><br>
+<sub><strong>Landing page.</strong> Hero and settlement trace (<code>/</code>).</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/app-overview-desktop-dark.png" alt="Orbitra app overview showing fixture data." width="100%"><br>
+<img src="docs/assets/screenshots/app-overview-desktop-light.png" alt="Orbitra app overview showing fixture data." width="100%"><br>
 <sub><strong>App overview.</strong> Workspace console (<code>/app</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/integrations-desktop-dark.png" alt="Orbitra integrations page listing the supported routes." width="100%"><br>
+<img src="docs/assets/screenshots/integrations-desktop-light.png" alt="Orbitra integrations page listing the supported routes." width="100%"><br>
 <sub><strong>Route explorer.</strong> Supported routes and assets (<code>/integrations</code>).</sub>
 </td>
 </tr>

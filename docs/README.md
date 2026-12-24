@@ -6,7 +6,7 @@ Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Ste
 
 ## Product demo preview
 
-Walkthrough (`02:12`, 1080p MP4 with English narration and `.srt` captions) covering `/app/onboarding`, workspace policy navigation, and the four `/demo` settlement scenarios (`Policy denial`, `Completed deposit`, `Action failed / claim preserved`, and `Beneficiary reclaim`). Click the preview to open the video file.
+Judge walkthrough (`1:47`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), then recorded testnet transfers, a reclaim, and the explorers.
 
 <p align="center">
 <a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">

@@ -7,7 +7,7 @@ import { FIXTURE_SCENARIOS,
   getCanonicalUrl,
   getOrbitraMode,
 } from "../../src/docs";
-import { CCTP_CLI_PROOFS, CCTP_VERIFIED_NOTE } from "../../src/cctp-proof";
+import { CCTP_CLI_PROOFS, CCTP_VERIFIED_NOTE, CCTP_WEB_NOTE, CCTP_WEB_PROOFS } from "../../src/cctp-proof";
 import { DocsCodePanel } from "../../src/ui/docs/code-panel";
 import { fmt, truncHash } from "../../src/ui/demo/format";
 import { AlertBox, Asset, Card, Icon, Pill, Table } from "../../src/ui/primitives";
@@ -117,6 +117,21 @@ export default function DemoPage() {
                   <ExplorerLink key="tx" href={item.explorerUrl} value={item.txHash} />,
                   <span key="d" className="small" style={{ maxWidth: 350 }}>{item.detail}</span>,
                 ])}
+              />
+            </Card>
+          ) : null}
+          {isTestnet ? (
+            <Card className="flush table-card">
+              <div className="card-heading">
+                <div>
+                  <h3>Paid through the web app</h3>
+                  <p className="small">{CCTP_WEB_NOTE}</p>
+                </div>
+              </div>
+              <Table
+                label="Web app transactions"
+                heads={["Step", "Network", "Transaction"]}
+                rows={CCTP_WEB_PROOFS.map((p) => [p.label, p.chain, <ExplorerLink key="tx" href={p.url} value={p.url.split("/tx/")[1]!} />])}
               />
             </Card>
           ) : null}

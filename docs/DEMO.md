@@ -24,7 +24,7 @@ This validates the stored evidence, not a fresh on-chain execution or independen
 
 ## Recorded walkthrough preview
 
-Full narrated screen capture (`02:12`, 1080p MP4) against `https://orbitra.zerovant-labs.tech`, moving from `/app/onboarding` and wallet discovery through `Policies`, `Overview`, and all four `/demo` settlement paths.
+Judge walkthrough (`1:47`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), then recorded testnet transfers, a reclaim, and the explorers.
 
 <p align="center">
 <a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
@@ -32,7 +32,7 @@ Full narrated screen capture (`02:12`, 1080p MP4) against `https://orbitra.zerov
 </a>
 </p>
 
-- **Narrated video (`02:12`, 1080p MP4):** [assets/demo/Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
+- **Narrated video (`1:47`, 1080p MP4):** [assets/demo/Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
 - **Subtitles (`.srt`):** [assets/demo/Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
 
 ## Read this first: how the live proofs were produced
@@ -139,7 +139,7 @@ Both are token `TRANSFER` routes of test tokens (not USDC), Stellar to Sepolia o
 
 ## Screenshots
 
-Application screenshots are committed under `docs/assets/screenshots/`. The manifest there marks which show the current UI; the others predate the web UI redesign. Capture fresh ones from the running app at these routes:
+Application screenshots are committed under `docs/assets/screenshots/`. They are light-theme fixture-mode captures listed in the manifest there. Retake them from the running app, including these routes:
 
 - `/app` (overview)
 - `/app/policies` (active policy)
