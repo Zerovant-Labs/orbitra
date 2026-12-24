@@ -199,3 +199,8 @@ Treasury contract errors: 1 Auth, 2 Version, 3 Paused, 4 Expired, 5 Route, 6 Amo
 - Sepolia reclaim: `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`.
 - Fixed: a Sepolia beneficiary could never retry or reclaim (migration 0034, `linked_by`; old address links need one relink), web compared the wrong beneficiary, indexer ignored `Reclaimed`.
 - Retry is still not tested live.
+
+## Signed record
+
+`evidence/e01/testnet/web-release.json` lists the CCTP transactions above, re-read on chain, signed with the Host A key.
+Check it with `node scripts/web-evidence.mjs verify` (needs network access). Its limitations list says what it does not cover.
