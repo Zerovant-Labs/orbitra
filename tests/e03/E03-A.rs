@@ -821,3 +821,23 @@ fn f03_capability_usable_needs_available_and_healthy_and_cctp_route_only() {
         );
     }
 }
+
+// The public route table: this rail's limits must equal spec/route-matrix.yaml.
+#[test]
+fn route_matrix_matches_rail_limits() {
+    let matrix = include_str!("../../spec/route-matrix.yaml");
+    let row = |route: &str| {
+        matrix
+            .split("- route_id: ")
+            .find(|r| r.starts_with(route))
+            .unwrap_or_else(|| panic!("{route} missing"))
+    };
+    let out = row("cctp-stellar-sepolia-usdc-v1");
+    let max = crate::message::OUTBOUND_MAX_ATOMIC_STELLAR;
+    assert!(out.contains(&format!("maximumAtomic: {max}\n")));
+    assert!(out.contains("decimals:\n  - 7\n  - 6\n"));
+    let back = row("cctp-sepolia-stellar-usdc-v1");
+    let max = crate::message::INBOUND_MAX_ATOMIC_SEPOLIA;
+    assert!(back.contains(&format!("maximumAtomic: {max}\n")));
+    assert!(back.contains("decimals:\n  - 6\n  - 7\n"));
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { DISCLAIMER } from "./disclaimer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SCREEN_STATES, TESTNET_DISCLAIMER } from "./client";
 import { StatusChip } from "./timeline";
@@ -264,6 +265,7 @@ export function WalletConfirmationDialog({
         </div>
 
         <p id="orbitra-confirm-desc">{promptText}</p>
+        <p className="small"><strong>{DISCLAIMER}</strong></p>
 
         {existingUnknownTxHash ? (
           <div className="orb-alert orb-alert-error" role="alert">

@@ -1171,6 +1171,8 @@ html:root .trace>.graph-detail{position:static;translate:none;width:auto;min-hei
 .sitebanner{position:relative;z-index:41;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;padding:8px 16px;font-size:12.5px;line-height:1.45;text-align:center;color:var(--muted);
   background:color-mix(in srgb,var(--primary) 9%,var(--surface));border-bottom:1px solid color-mix(in srgb,var(--primary) 24%,transparent)}
 .hero-home .hero-inner{margin-top:20px!important}
+.hero-answer{max-width:56ch;margin:0 0 18px;font-size:14.5px;line-height:1.55;color:var(--muted)}
+.hero-answer strong{color:var(--text)}
 
 /* ---------- Hero headline: ink, outline, then the verified payoff ---------- */
 .hero-copy .eyebrow{display:inline-flex;align-items:center;gap:10px;padding-left:6px}
