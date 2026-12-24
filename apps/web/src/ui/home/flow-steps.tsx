@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Icon } from "./icon";
 
-// Order and branch names follow planning/financial/settlement-state-machine.md.
+// Order and branch names follow the settlement state machine.
 export type Tone = "main" | "deny" | "wait" | "recover" | "reclaim" | "hold" | "proof";
 /** Line style carries meaning: solid = the path taken, dashed = held or waiting, dotted = ends or observes. */
 export type Edge = readonly [tone: Tone, path: string, style?: "dash" | "dot"];

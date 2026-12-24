@@ -570,3 +570,8 @@ html:not([data-theme="light"]) .orb-chip-unknown,
 html:not([data-theme="light"]) .orb-chip {
   --orb-unknown: #b4b4b8;
 }
+
+/* Service messages carry unbroken account and contract IDs. */
+.app-content p {
+  overflow-wrap: anywhere;
+}

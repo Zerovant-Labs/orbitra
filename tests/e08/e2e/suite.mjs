@@ -511,7 +511,7 @@ export async function runSuite({ browser, stack, data, shots }) {
       await body.getByRole("link", { name: "Demo without a wallet" }).first().waitFor();
       assert((await body.getByRole("link", { name: "Sign in" }).count()) > 0, "no sign-in link");
       const text = await body.innerText();
-      assert(text.includes("Not read yet") && !text.includes("No eligible claims"), "signed-out overview states a result it never read");
+      assert(/not read yet/i.test(text) && !/no eligible claims/i.test(text), `signed-out overview states a result it never read: ${text.replace(/\s+/g, " ").slice(0, 400)}`);
     });
 
     await check("STATE", "stale balances are labelled stale", async () => {

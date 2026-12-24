@@ -135,7 +135,8 @@ export function AppOverviewView() {
         </Card>
       )}
 
-      <div className="app-split" style={{ marginTop: 16 }} hidden={!observed}>
+      {observed ? (
+      <div className="app-split" style={{ marginTop: 16 }}>
         <div className="stack">
         <Card>
           <CardHead title="Action required" />
@@ -298,6 +299,7 @@ export function AppOverviewView() {
         </Card>
         </div>
       </div>
+      ) : null}
       <FeatureGroups />
     </AppFrame>
   );
