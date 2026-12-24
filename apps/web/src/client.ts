@@ -3554,7 +3554,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       const expectedNetwork: NetworkId =
         phase === "RETRY" ||
         phase === "RECLAIM" ||
-        phase === "MINT" ||
+        (phase === "MINT" && bundle?.route !== "cctp-sepolia-stellar-usdc-v1") ||
         phase === "DEPOSIT" ||
         (phase === "DISPATCH" && bundle?.route === "cctp-sepolia-stellar-usdc-v1")
           ? "eip155:11155111"

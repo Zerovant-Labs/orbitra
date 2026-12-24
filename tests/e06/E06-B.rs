@@ -1346,7 +1346,7 @@ async fn t_022_cancellation_releases_hold_audit_chain_continuity_and_quote_expir
                 end: "2026-12-25T12:00:00Z".to_owned(),
                 asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
                 routes: vec![RouteId::CctpSepoliaStellarUsdcV1],
-                beneficiaries: vec![WALLET_ADMIN_A.to_owned()],
+                beneficiaries: vec!["CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".to_owned()],
                 actions: vec![Action::Transfer],
                 per_intent: "50000000".to_owned(),
                 daily: "100000000".to_owned(),
@@ -1386,7 +1386,7 @@ async fn t_022_cancellation_releases_hold_audit_chain_continuity_and_quote_expir
             route: RouteId::CctpSepoliaStellarUsdcV1,
             asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
             gross: "10000000".to_owned(),
-            beneficiary: WALLET_ADMIN_A.to_owned(),
+            beneficiary: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".to_owned(),
             action: Action::Transfer,
         }
     );
@@ -1418,7 +1418,7 @@ async fn t_022_cancellation_releases_hold_audit_chain_continuity_and_quote_expir
             route: RouteId::CctpSepoliaStellarUsdcV1,
             asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
             gross: "10000000".to_owned(),
-            beneficiary: WALLET_ADMIN_A.to_owned(),
+            beneficiary: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".to_owned(),
             action: Action::Transfer,
         }
     );
