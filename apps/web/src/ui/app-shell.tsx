@@ -25,6 +25,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
+  TESTNET_DISCLAIMER,
   SCREEN_STATES,
   canRoleSatisfyPermission,
   sanitizeReturnPath,
@@ -475,7 +476,8 @@ export function AppFrame({
                   href={`/app/onboarding?returnTo=${encodeURIComponent(sanitizeReturnPath(pathname))}`}
                 >
                   Open onboarding <Icon name="arrow" />
-                </ButtonLink>
+                </ButtonLink>{" "}
+                <ButtonLink href="/judge">Demo without a wallet</ButtonLink>
               </div>
             </section>
           ) : !routeAllowedForRole(pathname, state.role) ? (
@@ -516,7 +518,7 @@ export function AppFrame({
                 <b>{isLocal ? "Local fixture workspace" : "Live testnet workspace"}</b>
                 <span className="small">
                   {isLocal
-                    ? "No live testnet funds move and no published testnet proof exists yet."
+                    ? "No live testnet funds move."
                     : "Stellar Testnet and Ethereum Sepolia. Test assets only."}
                 </span>
                 <Pill tone={state.walletConnected ? "success" : "error"}>
@@ -524,7 +526,7 @@ export function AppFrame({
                 </Pill>
                 {activeTreasury?.paused ? <Pill tone="warn">Transfers paused</Pill> : null}
                 <span className="flex num small">
-                  <Icon name="clock" size={13} /> Last observed: {state.lastObservedAt}
+                  <Icon name="clock" size={13} /> Last observed: {state.lastObservedAt || "not yet"}
                 </span>
                 <span className="workbench-toggle">{isLocal ? "Fixture controls" : "Session"}</span>
               </summary>
@@ -626,9 +628,8 @@ export function AppFrame({
             </details>
           <div className="notice-footer between wraprow">
             <span>
-              {isLocal
-                ? "Local fixtures. Simulated values, no wallet or API connection."
-                : "Unaudited testnet. Funds shown are test assets; transfers may be irreversible."}
+              {isLocal ? "Local fixtures, simulated values. " : "Transfers may be irreversible. "}
+              Orbitra is {TESTNET_DISCLAIMER}.
             </span>
             <span>
               <Link className="textlink" href="/status">

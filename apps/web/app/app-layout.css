@@ -549,3 +549,24 @@ html[data-theme="light"] .app-content {
 html[data-theme] body:has(.app-layout)::before {
   display: none !important;
 }
+
+/* 320px: the wallet button otherwise pushes the top bar past the screen. */
+@media (max-width: 360px) {
+  .app-top .right {
+    gap: 4px;
+  }
+}
+
+/* Contrast fixes for small status text (WCAG AA 4.5:1). */
+html[data-theme="light"]:root:root:root:root {
+  --success: #1c6f4a;
+  --orb-success: #1c6f4a;
+}
+html[data-theme="light"]:root:root:root:root .active > span,
+html[data-theme="light"]:root:root:root:root a[aria-current="page"] > span {
+  color: #125587;
+}
+html:not([data-theme="light"]) .orb-chip-unknown,
+html:not([data-theme="light"]) .orb-chip {
+  --orb-unknown: #b4b4b8;
+}
