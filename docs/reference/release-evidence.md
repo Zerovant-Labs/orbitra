@@ -4,7 +4,7 @@ Stellar Testnet and Ethereum Sepolia deployments and `L01`-`L08` verification re
 
 ## Prerequisites
 
-- Live testnet verification covers `L01` through `L08` against deployed Stellar Testnet and Ethereum Sepolia contracts bound in `config/testnet.manifest.json`.
+- Live testnet verification covers `L01` through `L08` against deployed Stellar Testnet and Ethereum Sepolia contracts bound in `config/testnet.r2.1.manifest.json`.
 - Shared Soroban `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` governance hashes:
   - `pin_wasm`: `3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f`
   - `upgrade`: `f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2`
@@ -24,7 +24,7 @@ Verified live proof records:
 
 ## Expected result
 
-Each live case binds exact on-chain contract addresses, verification metadata, and manifest hashes in `config/testnet.manifest.json` and `evidence/lead/live/L01.json`-`L08.json` without exposing private secrets.
+Each live case binds exact on-chain contract addresses, verification metadata, and manifest hashes in `config/testnet.r2.1.manifest.json` and `evidence/lead/live/L01.json`-`L08.json` without exposing private secrets.
 
 ## Failure path
 

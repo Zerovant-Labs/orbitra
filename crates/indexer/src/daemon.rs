@@ -883,6 +883,12 @@ async fn sync_org(
             redact_error_detail(&e)
         );
     }
+    if let Err(e) = settle_vault_actions(pool, http, cfg, org_id).await {
+        eprintln!(
+            "orbitra-indexer vault action settlement deferred org={org_id} err={}",
+            redact_error_detail(&e)
+        );
+    }
     if let Err(e) = observe_inbound(pool, http, cfg, org_id).await {
         eprintln!(
             "orbitra-indexer inbound observation deferred org={org_id} err={}",
@@ -935,6 +941,77 @@ async fn sepolia_call(
 
 fn hex_quantity(v: &Value) -> Option<u64> {
     u64::from_str_radix(v.as_str()?.strip_prefix("0x")?, 16).ok()
+}
+
+/// Closes a submitted Sepolia retry or reclaim once its receipt is finalized, so a reverted or
+/// rejected attempt does not leave the claim at SUBMISSION_UNKNOWN. The claim itself moves only on
+/// vault events.
+// shortcut: a dropped or replaced transaction never gets a receipt and stays unknown.
+async fn settle_vault_actions(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+) -> Result<(), String> {
+    let url = cfg.sepolia_rpc_url.trim();
+    if url.is_empty() {
+        return Ok(());
+    }
+    let db = |e: sqlx::Error| format!("settle vault action failed: {e}");
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id::text, tx_hash FROM orb_preparation \
+         WHERE org_id = $1::uuid AND network = 'eip155:11155111' AND phase IN ('RETRY', 'RECLAIM') \
+           AND projection_state = 'UNAPPLIED' AND tx_hash IS NOT NULL \
+         ORDER BY random() LIMIT 16",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    tx.commit().await.map_err(db)?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+
+    let head = sepolia_call(
+        http,
+        url,
+        "eth_getBlockByNumber",
+        json!(["finalized", false]),
+    )
+    .await?;
+    let finalized = hex_quantity(&head["number"]).ok_or("finalized block number missing")?;
+    for (id, hash) in rows {
+        // Unmined or unreadable stays unknown.
+        let Ok(receipt) = sepolia_call(http, url, "eth_getTransactionReceipt", json!([hash])).await
+        else {
+            continue;
+        };
+        if !hex_quantity(&receipt["blockNumber"]).is_some_and(|n| n <= finalized) {
+            continue;
+        }
+        let (status, projection) = match hex_quantity(&receipt["status"]) {
+            Some(1) => ("FINALIZED", "APPLIED"),
+            Some(0) => ("FAILED_SOURCE", "FAILED"),
+            _ => continue,
+        };
+        let mut tx = begin_runtime_tx(pool, org_id).await?;
+        sqlx::query(
+            "UPDATE orb_preparation SET status = $3, projection_state = $4, closed = true, \
+             updated_at = now() \
+             WHERE org_id = $1::uuid AND id = $2::uuid AND projection_state = 'UNAPPLIED'",
+        )
+        .bind(org_id)
+        .bind(&id)
+        .bind(status)
+        .bind(projection)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+    }
+    Ok(())
 }
 
 /// Settles a received reference deposit from finalized vault evidence: `Applied` completes it,
@@ -8366,7 +8443,7 @@ mod tests {
             .bind(acc_id).bind(org_id).bind(tr_id).bind(&signer_g).execute(&mut *seed_tx).await.unwrap();
         sqlx::query("INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) VALUES ($1::uuid, $2::uuid, $3::uuid, 1, $4::jsonb, $5, 'DRAFT') ON CONFLICT (id) DO NOTHING")
             .bind(pol_id).bind(org_id).bind(tr_id)
-            .bind(json!({"start":"2026-01-01T00:00:00Z","end":"2030-01-01T00:00:00Z","threshold":1,"asset":"stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5","daily":"100000000","perIntent":"100000000","exposure":"100000000"}))
+            .bind(json!({"start":"2026-01-01T00:00:00Z","end":"2030-01-01T00:00:00Z","threshold":1,"asset":"stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5","daily":"100000000","perIntent":"100000000","exposure":"100000000","routes":[],"beneficiaries":[],"actions":[],"feeCap":"0","nativeCap":"0","minimum":"0","approvers":[]}))
             .bind(&digest_hex).execute(&mut *seed_tx).await.unwrap();
         sqlx::query("INSERT INTO orb_quote (id, org_id, treasury_id, account_id, route, asset, gross, beneficiary, action, destination_asset, fee, fee_cap, native_asset, native_cap, minimum, expires_at, snapshot) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'cctp-stellar-sepolia-usdc-v1', 'stellar:testnet/credit/USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5', 1000000, '0x1111111111111111111111111111111111111111', 'TRANSFER', 'eip155:11155111/erc20/0x1c7d4b196cb0c7b01d743fbc6116a902379c7238', 1000, 10000, 'stellar:testnet/native/XLM', 100000, 99000, now() + interval '1 day', $5) ON CONFLICT (id) DO NOTHING")
             .bind(q_id).bind(org_id).bind(tr_id).bind(acc_id).bind(&epoch_hex).execute(&mut *seed_tx).await.unwrap();
@@ -8806,7 +8883,7 @@ mod tests {
             format!("INSERT INTO orb_user (id, org_id, wallet, role, enabled) VALUES ('{}', '{}', '{signer}', 'ADMIN', true)", c.id(2), c.org),
             format!("INSERT INTO orb_treasury (id, org_id, name, contract, epoch, paused, created_at) VALUES ('{}', '{}', 'T', '{contract}', '{}', false, now())", c.treasury(), c.org, h(1)),
             format!("INSERT INTO orb_account_binding (id, org_id, treasury_id, network, address, verified_at, enabled) VALUES ('{}', '{}', '{}', 'stellar:testnet', '{signer}', now(), true)", c.id(3), c.org, c.treasury()),
-            format!("INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) VALUES ('{}', '{}', '{}', 1, '{{\"start\":0,\"end\":0,\"threshold\":1,\"asset\":\"x\",\"daily\":\"1\",\"perIntent\":\"1\",\"exposure\":\"1\"}}'::jsonb, '{}', 'DRAFT')", c.id(4), c.org, c.treasury(), h(2)),
+            format!("INSERT INTO orb_policy_version (id, org_id, treasury_id, version, rules, digest, state) VALUES ('{}', '{}', '{}', 1, '{{\"start\":\"2026-01-01T00:00:00Z\",\"end\":\"2030-01-01T00:00:00Z\",\"threshold\":1,\"asset\":\"x\",\"daily\":\"1\",\"perIntent\":\"1\",\"exposure\":\"1\",\"routes\":[],\"beneficiaries\":[],\"actions\":[],\"feeCap\":\"0\",\"nativeCap\":\"0\",\"minimum\":\"0\",\"approvers\":[]}}'::jsonb, '{}', 'DRAFT')", c.id(4), c.org, c.treasury(), h(2)),
             format!("INSERT INTO orb_quote (id, org_id, treasury_id, account_id, route, asset, gross, beneficiary, action, destination_asset, fee, fee_cap, native_asset, native_cap, minimum, expires_at, snapshot) VALUES ('{}', '{}', '{}', '{}', '{route}', '{OBS_USDC}', {OBS_GROSS}, '{beneficiary}', '{action}', '{dest_asset}', 25000, 50000, 'stellar:testnet/native/XLM', 100000, 2490000, now() + interval '1 day', '{}')", c.id(5), c.org, c.treasury(), c.id(3), h(3)),
             format!("INSERT INTO orb_intent (id, org_id, treasury_id, quote_id, policy_id, proposer_id, nonce, digest, deadline, status, revision) VALUES ('{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', now() + interval '1 day', 'PENDING', 0)", c.intent(), c.org, c.treasury(), c.id(5), c.id(4), c.id(2), h(4), c.digest),
             format!("INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state) VALUES ('{}', '{}', '{}', '{}', 'DISPATCH', '{signer}', 'stellar:testnet', '{}', decode(substr('{}', 3), 'hex'), 'XDR'::bytea, now() + interval '1 hour', '{}', true, 'SUBMITTED', 'INTENT_PHASE', '{{}}'::jsonb, 'APPLIED')", c.id(7), c.org, c.intent(), c.treasury(), h(5), c.digest, c.tx_hash),
@@ -9055,7 +9132,7 @@ mod tests {
                     ok(if self.minted { json!([received]) } else { json!([]) })
                 } else if req.contains("eth_getTransactionReceipt") {
                     ok(json!({
-                        "status": "0x1", "blockNumber": "0x7270e0",
+                        "status": if req.contains(&"ab".repeat(32)) { "0x0" } else { "0x1" }, "blockNumber": "0x7270e0",
                         "blockHash": format!("0x{}", "66".repeat(32)), "logs": [received, mint]
                     }))
                 } else if req.contains("eth_getBlockByNumber") {
@@ -9288,6 +9365,41 @@ mod tests {
         assert_eq!(
             obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
             "beneficiary claim 2497500|claim opening 2497500"
+        );
+    }
+
+    /// A reverted or rejected retry emits nothing that closes it: its receipt must.
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_submitted_retry_is_settled_by_its_finalized_receipt() {
+        let (pool, c, _) = obs_deposit(0x7a, |w| w.vault_event = Some(VAULT_REJECTED_TOPIC)).await;
+        let reverted = format!("0x{}", "ab".repeat(32));
+        let mined = format!("0x{}", "cd".repeat(32));
+        let mut tx = obs_tx(&pool, &c).await;
+        for (n, hash) in [(0x91, &reverted), (0x92, &mined)] {
+            sqlx::query(
+                "INSERT INTO orb_preparation (id, org_id, subject_id, treasury_id, phase, signer, network, nonce, digest, unsigned_bytes, expires_at, tx_hash, closed, status, action_kind, action_payload, projection_state)
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'RETRY', 's', 'eip155:11155111', $5, decode(repeat('00', 32), 'hex'), '\\x00', now() + interval '5 minutes', $5, false, 'PREPARED', 'INTENT_RETRY', '{}', 'UNAPPLIED')",
+            )
+            .bind(c.id(n))
+            .bind(&c.org)
+            .bind(c.intent())
+            .bind(c.treasury())
+            .bind(hash)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        obs_cycle(&pool, &c, ObsWorld::of(&c)).await;
+        assert_eq!(
+            obs_text(
+                &pool,
+                &c,
+                "SELECT string_agg(status || ' ' || projection_state, ',' ORDER BY status) FROM orb_preparation WHERE org_id = $1::uuid AND phase = 'RETRY'"
+            )
+            .await,
+            "FAILED_SOURCE FAILED,FINALIZED APPLIED"
         );
     }
 

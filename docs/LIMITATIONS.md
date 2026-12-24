@@ -4,8 +4,8 @@ Orbitra is built for cross-chain treasury workflows between Stellar Testnet and 
 
 ## 1. Live Testnet Deployment and Verification Boundary (`TESTNET` vs `LOCAL`)
 
-- **Live TESTNET instance (`ORBITRA_MODE=TESTNET`, R2.1 contracts below; newer revisions not verified there):** Public deployment is running at [orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`orbitra.79-137-204-191.nip.io` 301-redirects here) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 configured against `config/testnet.manifest.json`.
-- **Deployed Testnet Contracts:**
+- **Live TESTNET instance (`ORBITRA_MODE=TESTNET`, R2.1 contracts below; newer revisions not verified there):** Public deployment is running at [orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`orbitra.79-137-204-191.nip.io` 301-redirects here) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 configured against `config/testnet.r2.1.manifest.json`.
+- **Deployed Testnet Contracts (dated R2.1 set; the repository manifest now names a newer CCTP set, see [current addresses](reference/contract-addresses.md#current-manifest-2026-12-24)):**
   - Soroban `TreasuryPolicy`: [`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`](https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ) (`pin_wasm` WASM hash `3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f`, in-place upgrade [`f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2`](https://stellar.expert/explorer/testnet/tx/f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2), `set_rails` [`e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2`](https://stellar.expert/explorer/testnet/tx/e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2))
   - Soroban `RailCctp`: [`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`](https://stellar.expert/explorer/testnet/contract/CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T)
   - Soroban `RailLayerzero`: [`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`](https://stellar.expert/explorer/testnet/contract/CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR) (`ORBLZ` SAC [`CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO`](https://stellar.expert/explorer/testnet/contract/CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO))
@@ -44,7 +44,7 @@ Orbitra is built for cross-chain treasury workflows between Stellar Testnet and 
 R4 code is not released and has no independent review. Testnet records are limited ([version matrix](VERSIONS.md)). The first is a CLI run:
 
 - One CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`) with new contracts ([record](../evidence/e01/testnet/cctp-live.md)): 1 USDC executed and withdrawn, 2 USDC rejected for capacity and reclaimed, 2 USDC sent back to Stellar. Refusals were simulations only.
-- Contracts were driven by CLI. The API, indexer and web app were not in that run. `config/testnet.manifest.json` still names the R2.1 contracts.
+- Contracts were driven by CLI. The API, indexer and web app were not in that run. That was true on 2026-12-23. The manifest now names the web-run CCTP set.
 - Admin and operator are single local keys (1-of-1).
 - Not proven: LayerZero, Axelar, fast finality, a non-zero CCTP fee, the 24h timeout reclaim, pause during flight.
 - An [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) used one admin key and an instance with no activated policy, holds or claims.

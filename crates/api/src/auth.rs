@@ -2379,6 +2379,25 @@ fn crc16_xmodem(data: &[u8]) -> u16 {
 
 #[cfg(test)]
 mod r3_auth_tests {
+    #[test]
+    fn agent_role_may_propose_and_plan_but_never_sign_approve_or_grant() {
+        use super::{role_permits, Permission, Role};
+        for p in [Permission::Proposer, Permission::Planner] {
+            assert!(role_permits(&Role::Agent, p));
+        }
+        for p in [
+            Permission::HumanRead,
+            Permission::HumanAuditExport,
+            Permission::HumanWrite,
+            Permission::Signer,
+            Permission::Beneficiary,
+            Permission::Admin,
+            Permission::Reviewer,
+        ] {
+            assert!(!role_permits(&Role::Agent, p));
+        }
+    }
+
     use super::*;
     use ed25519_dalek::Signer;
     use stellar_strkey::ed25519::PublicKey as StrkeyPublicKey;

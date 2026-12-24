@@ -28,4 +28,4 @@ Preflight rejects wrong forwarder callers, stale fee quotes, or 7th-digit dust w
 
 ## Related evidence
 
-Live testnet proofs `L01`-`L05` verify deployed contract readbacks, CCTP USDC attestation and credit, `ReferenceDeposit` execution, over-capacity reclaim, and negative L1 revert plus simulation checks. See `docs/reference/release-evidence.md` and `config/testnet.manifest.json`.
+Live testnet proofs `L01`-`L05` verify deployed contract readbacks, CCTP USDC attestation and credit, `ReferenceDeposit` execution, over-capacity reclaim, and negative L1 revert plus simulation checks. See `docs/reference/release-evidence.md` and `config/testnet.r2.1.manifest.json`.

@@ -306,33 +306,46 @@ pub async fn vault_serves(cfg: &BackendConfig, treasury: &str) -> bool {
         return false;
     };
     let selector = orbitra_rail_cctp::prepare::keccak256(b"sourceTreasury()");
+    vault_call(cfg, &selector[..4])
+        .await
+        .is_some_and(|r| r.eq_ignore_ascii_case(&format!("0x{}", hex_lower(&id))))
+}
+
+/// The vault's `claims(digest).lastAttempt`; `execute` accepts only that plus one.
+pub async fn vault_last_attempt(cfg: &BackendConfig, digest: &str) -> Option<u32> {
+    let mut data = vec![0xef, 0xf0, 0xf5, 0x92]; // claims(bytes32)
+    data.extend_from_slice(&crate::treasury::parse_hex32(digest)?);
+    parse_last_attempt(&vault_call(cfg, &data).await?)
+}
+
+/// Fifth word of (beneficiary, token, net, fundedAt, lastAttempt, state).
+fn parse_last_attempt(result: &str) -> Option<u32> {
+    let words = result.strip_prefix("0x").filter(|r| r.len() == 6 * 64)?;
+    u32::from_str_radix(words.get(4 * 64..5 * 64)?, 16).ok()
+}
+
+async fn vault_call(cfg: &BackendConfig, data: &[u8]) -> Option<String> {
     let body = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "eth_call",
         "params": [{
             "to": format!("0x{}", hex_lower(&cfg.rails.vault_evm)),
-            "data": format!("0x{}", hex_lower(&selector[..4])),
+            "data": format!("0x{}", hex_lower(data)),
         }, "latest"]
     });
-    let Ok(client) = reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()
-    else {
-        return false;
-    };
-    let Ok(resp) = client
+        .ok()?;
+    let resp = client
         .post(cfg.rails.sepolia_rpc_url.trim())
         .json(&body)
         .send()
         .await
-    else {
-        return false;
-    };
-    let val: serde_json::Value = resp.json().await.unwrap_or_default();
-    val.get("result")
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(|r| r.eq_ignore_ascii_case(&format!("0x{}", hex_lower(&id))))
+        .ok()?;
+    let val: serde_json::Value = resp.json().await.ok()?;
+    Some(val.get("result")?.as_str()?.to_owned())
 }
 
 fn build_cctp_client(cfg: &BackendConfig) -> Result<LiveCircleRail, String> {
@@ -3809,5 +3822,21 @@ mod destination_tests {
                 .await
                 .is_none()
         );
+    }
+
+    #[test]
+    fn vault_last_attempt_is_the_fifth_claims_word() {
+        let word = |n: u64| format!("{n:064x}");
+        let claim = format!(
+            "0x{}{}{}{}{}{}",
+            word(9),
+            word(9),
+            word(9),
+            word(9),
+            word(2),
+            word(1)
+        );
+        assert_eq!(super::parse_last_attempt(&claim), Some(2));
+        assert_eq!(super::parse_last_attempt("0x"), None);
     }
 }
