@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTreasury } from "../client";
 import { Dialog, Icon, Pill, Button } from "../ui/primitives";
 import {
@@ -9,7 +9,6 @@ import {
   getSharedWalletController,
   OrbitraWalletController,
   STELLAR_WALLET_CHOICE_META,
-  walletConnectProjectId,
   type SanitizedWalletCandidate,
   type StellarWalletId,
   type WalletControllerSnapshot,
@@ -240,9 +239,10 @@ export function WalletPickerBody({
     setBusyId(null);
   }
 
-  const stellarWallets = snap.candidates.filter((c) => c.ecosystem === "stellar");
-  const evmWallets = snap.candidates.filter((c) => c.ecosystem === "evm");
-  const hasWcProject = walletConnectProjectId() !== null;
+  // Only wallets this browser actually has; detection is asynchronous and the list updates as they announce.
+  const usable = snap.candidates.filter((c) => c.installed || c.id === snap.activeScope?.candidateId);
+  const stellarWallets = usable.filter((c) => c.ecosystem === "stellar");
+  const evmWallets = usable.filter((c) => c.ecosystem === "evm");
   const connectedId = snap.activeScope?.candidateId;
 
   return (
@@ -315,9 +315,10 @@ export function WalletPickerBody({
             onPick={(c) => void handleConnect(c)}
           />
         ))}
-        {!hasWcProject ? (
-          <p className="small" style={{ marginTop: 2 }}>
-            Mobile WalletConnect QR activates automatically when <code>NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID</code> is configured.
+        {stellarWallets.every((w) => w.id === "albedo" || w.id === "wallet_connect") ? (
+          <p className="small">
+            No Stellar extension detected.{" "}
+            <a className="textlink" href="https://www.freighter.app/" target="_blank" rel="noopener noreferrer">Install Varial (formerly Freighter)</a>
           </p>
         ) : null}
       </div>
@@ -337,7 +338,9 @@ export function WalletPickerBody({
           ))
         ) : (
           <p className="small">
-            No injected EVM extension detected. Install MetaMask, Rabby, or Coinbase Wallet on Ethereum Sepolia.
+            No Ethereum wallet detected.{" "}
+            <a className="textlink" href="https://metamask.io/download/" target="_blank" rel="noopener noreferrer">Install MetaMask</a>{" "}
+            or use Rabby or Coinbase Wallet.
           </p>
         )}
       </div>
@@ -362,6 +365,87 @@ export function WalletPickerPanel({
       </div>
       <WalletPickerBody controller={walletController} onConnected={onConnected} />
     </section>
+  );
+}
+
+/** The steps after connecting: network, ownership sign-in and account link. Uses the existing signing calls. */
+function WalletSetupSteps() {
+  const { state, walletController, activeTreasury, guard, issueWalletChallenge, verifyWalletSession, linkAccountAddressAsync } = useTreasury();
+  const [busy, setBusy] = useState<"signin" | "link" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const scope = walletController?.getSnapshot().activeScope;
+  const address = scope?.address ?? (state.walletConnected ? state.activeAddress : "");
+  const network = state.activeNetwork;
+  const matched = Boolean(address) && (scope?.networkMatched ?? true);
+  const stellar = address.startsWith("G");
+  const signedIn = state.sessionAuthenticated;
+  const linked = state.accounts.some((a) => a.treasuryId === state.activeTreasuryId && a.enabled && a.address.toLowerCase() === address.toLowerCase()); // EVM rows are stored lowercase
+  const linkGuard = guard("linkAccount", { expectedNetwork: network });
+
+  async function run(kind: "signin" | "link", work: () => Promise<{ allowed: boolean; reason?: string }>) {
+    setBusy(kind);
+    setError(null);
+    try {
+      const res = await work();
+      if (!res.allowed) setError(res.reason ?? "The request was refused.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The request failed. Nothing was changed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const signIn = () =>
+    run("signin", async () => {
+      const ch = await issueWalletChallenge(address, "SEP10");
+      if (!ch.guard.allowed) return ch.guard;
+      return verifyWalletSession(address, "SEP10", ch.challengeId, ch.payload);
+    });
+
+  const steps: { title: string; done: boolean; detail: string; action?: ReactNode }[] = [
+    { title: "Connect", done: Boolean(address), detail: address ? `${address.slice(0, 6)}...${address.slice(-4)}` : "Choose a wallet above." },
+    { title: "Network", done: matched, detail: !address ? "Checked after you connect." : matched ? network : `Switch your wallet to ${network}.` },
+    {
+      title: "Sign in",
+      done: signedIn,
+      detail: signedIn ? `Signed in as ${state.role}.` : address && !stellar ? "Sign-in uses a Stellar wallet." : "Sign a message to prove you own the wallet. It moves no funds.",
+      action: !signedIn && matched && stellar ? <Button size="s" disabled={busy !== null} onClick={() => void signIn()}>{busy === "signin" ? "Waiting for signature..." : "Sign in"}</Button> : null,
+    },
+    {
+      title: "Link account",
+      done: linked,
+      detail: linked
+        ? `Linked to ${activeTreasury?.name ?? "this treasury"}.`
+        : !activeTreasury
+          ? "Needs a treasury. Create one in Onboarding."
+          : signedIn && !linkGuard.allowed
+            ? (linkGuard.reason ?? "Your role cannot link accounts.")
+            : "Adds this address to the active treasury.",
+      action: !linked && matched && signedIn && activeTreasury && linkGuard.allowed ? (
+        <Button size="s" disabled={busy !== null} onClick={() => void run("link", () => linkAccountAddressAsync(address, network))}>
+          {busy === "link" ? "Waiting for signature..." : "Link this account"}
+        </Button>
+      ) : null,
+    },
+  ];
+
+  return (
+    <div aria-label="Wallet setup steps" role="group" >
+      <ol className="wallet-steps">
+        {steps.map((s, i) => (
+          <li key={s.title} data-done={s.done || undefined}>
+            <span className="wallet-step-num" aria-hidden="true">{s.done ? "\u2713" : i + 1}</span>
+            <div>
+              <b>{s.title}</b>
+              <span className="sr-only">{s.done ? " (done)" : " (to do)"}</span>
+              <p className="small">{s.detail}</p>
+            </div>
+            {s.action}
+          </li>
+        ))}
+      </ol>
+      {error ? <p className="small" role="alert">{error}</p> : null}
+    </div>
   );
 }
 
@@ -390,13 +474,14 @@ export function GlobalWalletPickerDialog({
       title="Connect a wallet"
       titleId="global-wallet-picker-title"
     >
+      {/* Stays open after connecting so sign-in and linking happen in the same place. */}
+      <WalletSetupSteps />
       <WalletPickerBody
         controller={controller}
         onWalletConnectPendingChange={setWcModalActive}
         onConnected={(addr, eco) => {
           setWcModalActive(false);
           onConnected?.(addr, eco);
-          onClose();
         }}
       />
     </Dialog>

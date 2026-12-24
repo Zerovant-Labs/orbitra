@@ -23,16 +23,24 @@ export async function runScreens({ check, shot, vp, data, open, signIn, go, main
   const card = (page, title) => main(page).locator(".card", { has: page.getByRole("heading", { name: title, exact: true }) }).last();
   const text = async (loc) => (await loc.innerText()).replace(/\s+/g, " ");
 
+  /** Operation forms start collapsed: open the one holding `el`, the way a person would. */
+  const openTask = async (el) => {
+    const shut = await el.evaluate((e) => Boolean(e.closest("details.task:not([open])")));
+    if (shut) await el.locator("xpath=ancestor::details[1]/summary").click();
+  };
+
   /** Fill controls by id suffix, `prefix` being the form's id prefix. */
   const fill = async (page, prefix, values) => {
     for (const [name, value] of Object.entries(values)) {
       const el = page.locator(`[id="${prefix}-${name}"]`);
+      await openTask(el);
       if ((await el.evaluate((e) => e.tagName)) === "SELECT") await el.selectOption(value);
       else await el.fill(value);
     }
   };
   /** Submit and return the service's reply. */
   const send = async (page, button, method = "POST") => {
+    await openTask(button);
     const reply = page.waitForResponse((r) => r.url().includes("/api/v1/") && r.request().method() === method);
     await button.click();
     const r = await reply;
@@ -42,7 +50,10 @@ export async function runScreens({ check, shot, vp, data, open, signIn, go, main
   /** R4 form: choose the action, fill, submit. */
   const act = async (page, title, action, values, method) => {
     const prefix = `r4-${title.replace(/\W+/g, "-")}`;
-    if (action) await page.selectOption(`[id="${prefix}-action"]`, action);
+    if (action) {
+      await openTask(page.locator(`[id="${prefix}-action"]`));
+      await page.selectOption(`[id="${prefix}-action"]`, action);
+    }
     await fill(page, prefix, values);
     return send(page, card(page, title).locator('button[type="submit"]'), method);
   };
@@ -75,7 +86,10 @@ export async function runScreens({ check, shot, vp, data, open, signIn, go, main
   const refusedR4 = async (s, route, title, action, values) => {
     await go(s.page, route);
     const prefix = `r4-${title.replace(/\W+/g, "-")}`;
-    if (action) await s.page.selectOption(`[id="${prefix}-action"]`, action);
+    if (action) {
+      await openTask(s.page.locator(`[id="${prefix}-action"]`));
+      await s.page.selectOption(`[id="${prefix}-action"]`, action);
+    }
     await fill(s.page, prefix, values);
     await refused(s.page, card(s.page, title).locator("form"), card(s.page, title).locator('button[type="submit"]'));
   };
@@ -227,6 +241,7 @@ export async function runScreens({ check, shot, vp, data, open, signIn, go, main
     const values = { source: `e2e-src-${n}`, keyId: "k1", operator: `e2e-op-${n}`, publicKey: hexKey(), validFrom: "2026-01-01T00:00:00Z" };
     ok(await post(admin.page, "ms-src", values));
     await form(admin.page, "ms-src").getByText("Recorded by the service. This is not a payment.").waitFor();
+    await openTask(admin.page.locator("#ord-read-orderId"));
     await admin.page.fill("#ord-read-orderId", "00000000-0000-4000-8e2e-0000000000aa");
     await form(admin.page, "ord-read").getByRole("button", { name: "Read order" }).click();
     await form(admin.page, "ord-read").getByRole("alert").getByText(/NOT_FOUND|not found/i).waitFor();

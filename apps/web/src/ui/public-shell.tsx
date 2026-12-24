@@ -6,7 +6,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CommandMenu, openCommandMenu, type CommandSection } from "./command-menu";
 import { Icon, Pill } from "./home/icon";
 import {  EthMark, StellarMark } from "./home/orbit-art";
-import { ThemeDial } from "./theme-dial";
+import "./public.css";
+import { ThemeToggle } from "./primitives";
 
 export interface PublicShellProps {
   children: ReactNode;
@@ -25,7 +26,7 @@ const WORKSPACE_LINKS = [
   ["Governance", "/governance"], ["Limits", "/limits"], ["Risk", "/risk"], ["Evidence", "/evidence"], ["Agent tools", "/agent-tools"],
   ["Funding pools", "/funding"], ["Forecasts", "/forecasts"], ["Routing", "/routing"], ["Qualification", "/qualifications"],
   ["Valuation and stress", "/exposure"], ["Mandates", "/mandates"], ["Inbound", "/inbound"], ["Settlement", "/settlement"],
-  ["Order controls", "/orders"], ["Enterprise", "/enterprise"],
+  ["Order controls", "/orders"], ["Enterprise", "/enterprise"], ["All features", "/features"],
 ].map(([label, path]) => ({ label, href: `/app${path}` }));
 
 function Logo() {
@@ -112,7 +113,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
           <span>
             {testnet
               ? "Live testnet proof \u00b7 CCTP V2 \u00b7 OFT V2 \u00b7 Axelar ITS"
-              : "No published testnet proof yet. Treasury operations are unavailable until testnet gates close."}
+              : "CCTP transfers verified on testnet, Stellar to Sepolia and back. This preview runs on sample data."}
           </span>
           <Link href="/demo" className="textlink">
             {testnet ? "View proof records" : "View fixture walkthrough"} {"\u2192"}
@@ -144,7 +145,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
               <span>Search</span>
               <kbd>⌘K</kbd>
             </button>
-            <ThemeDial />
+            <ThemeToggle />
             {primary ? (
               <Link href={primary.href} className="btn primary">
                 {primary.label} <Icon name="arrow" size={16} />
@@ -244,6 +245,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
             <span className="flex">
               <Pill tone="brand">{testnet ? "TESTNET" : "LOCAL FIXTURE"}</Pill>
               <Link href="/status">Service status</Link>
+              <Link href="/verify">Verify a transaction</Link>
               <a href="https://github.com/Zerovant-Labs/orbitra" target="_blank" rel="noopener noreferrer">
                 GitHub {"\u2197"}
               </a>

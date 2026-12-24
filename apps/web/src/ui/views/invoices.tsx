@@ -31,6 +31,8 @@ import { AppFrame } from "../app-shell";
 import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv } from "./transfer-bits";
 import { ruleNotice, useActorId } from "./approvals";
 import { NO_ASSET_NOTICE, useStellarUsdc } from "./suppliers";
+import { InvoiceFile } from "./more-ops";
+import { R4Only } from "./r4-bits";
 
 const CSV_COLUMNS = ["supplierId", "invoiceNumber", "asset", "scale", "amount", "dueAt", "attachmentId", "attachmentDigest"] as const;
 
@@ -46,7 +48,7 @@ function parseInvoiceCsv(text: string): CreateInvoiceInput[] {
     });
 }
 
-const randHash = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
+const randHash = () => "0x" + Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }) {
   const { guard, getSessionClient } = useTreasury();
@@ -77,8 +79,8 @@ function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }
     });
     setBusy(false);
     if (r.ok) {
-      setAlloc(r.allocation);
-      setMsg("Amount held for this payment leg. Nothing has been sent.");
+      setAlloc(r.allocation ?? null);
+      setMsg(r.allocation ? "Amount held for this payment leg. Nothing has been sent." : "Plan bound and amount held. Nothing has been sent.");
     } else {
       setAlloc(null);
       setMsg(`Stopped at ${r.stage}: ${r.error.message} ${r.error.nextStep}`);
@@ -95,7 +97,7 @@ function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }
 
   return (
     <Card labelledBy="inv-alloc-h">
-      <CardHead title="Allocate payment" id="inv-alloc-h" desc="Plan, bind and hold an amount for one leg. Holding is not payment." />
+      <CardHead title="Allocate payment" id="inv-alloc-h" desc="Hold an amount for one leg, or add a quote, policy and deadline to hold it through a bound plan. Holding is not payment." />
       <GuardNotice guardResult={g} />
       <div className="form-grid">
         <Field label="Invoice" htmlFor="al-inv"><select id="al-inv" value={f.invoiceId} onChange={set("invoiceId")}><option value="" />{dir.invoices.map((i) => <option key={i.id} value={i.id}>{i.invoiceNumber}</option>)}</select></Field>
@@ -104,11 +106,11 @@ function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }
         <Field label="Quote ID" htmlFor="al-quote"><input id="al-quote" value={f.quoteId} onChange={set("quoteId")} /></Field>
         <Field label="Policy ID" htmlFor="al-pol"><input id="al-pol" value={f.policyId} onChange={set("policyId")} /></Field>
         <Field label="Deadline (UTC, ends in Z)" htmlFor="al-dl"><input id="al-dl" value={f.deadline} onChange={set("deadline")} /></Field>
-        <Field label="Leg ID (64 hex)" htmlFor="al-leg"><input id="al-leg" value={f.legId} onChange={set("legId")} /></Field>
+        <Field label="Leg ID (0x + 64 hex)" htmlFor="al-leg"><input id="al-leg" value={f.legId} onChange={set("legId")} /></Field>
         <Field label="Milestone ID (required if the invoice has milestones)" htmlFor="al-ms"><input id="al-ms" value={f.milestoneId} onChange={set("milestoneId")} /></Field>
       </div>
       <div className="flex wraprow">
-        <button type="button" className="btn primary" disabled={!g.allowed || busy || !f.invoiceId || !f.payeeId || !isValidHash(f.legId)} onClick={() => void allocate()}>{busy ? "Working..." : "Hold allocation"}</button>
+        <button type="button" className="btn primary" disabled={!g.allowed || busy || !f.invoiceId || !f.payeeId || (!f.quoteId && !isValidHash(f.legId))} onClick={() => void allocate()}>{busy ? "Working..." : "Hold allocation"}</button>
         <button type="button" className="btn" disabled={!alloc || busy} onClick={() => void check()}>Check before dispatch</button>
       </div>
       {msg ? <p className="small" role="status">{msg}</p> : null}
@@ -246,6 +248,7 @@ export function InvoicesView() {
           )}
         </Card>
       </div>
+      <R4Only>{(ctx) => <InvoiceFile {...ctx} />}</R4Only>
     </AppFrame>
   );
 }

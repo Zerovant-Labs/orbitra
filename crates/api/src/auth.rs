@@ -11,6 +11,7 @@ use orbitra_rail_common::{
     Ack, Address, AssetId, Challenge, ChallengeRequest, Error, ErrorCode, Identity, Mode,
     NetworkId, Organization, ProofKind, Role, Status, User, Verify,
 };
+use std::cell::Cell;
 use std::{
     collections::BTreeMap,
     sync::{
@@ -90,6 +91,178 @@ impl ApiError {
             ErrorCode::Forbidden,
             "You lack the required permission.",
             "Ask a treasury administrator.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
+    pub fn hold_on_chain(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            ErrorCode::StateConflict,
+            "Funds are held on chain for this intent.",
+            "Sign a void with a treasury administrator to release them.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
+    pub fn self_approval(trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden,
+            "You created this intent, so you cannot approve it.",
+            "Ask another approver in the policy to sign.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
+    /// `ContractError` of the treasury policy contract, explained instead of a 503.
+    fn contract(code: u32, trace_id: String) -> Self {
+        use ErrorCode as C;
+        use StatusCode as S;
+        let denied = S::UNPROCESSABLE_ENTITY;
+        let (status, error, message, next) = match code {
+            1 => (
+                S::FORBIDDEN,
+                C::Forbidden,
+                "The treasury contract does not authorize this wallet for this action.",
+                "Sign with an authorized wallet.",
+            ),
+            2 => (
+                S::CONFLICT,
+                C::StateConflict,
+                "The policy version is not the active one on chain.",
+                "Use the active policy and create a new intent.",
+            ),
+            3 => (
+                denied,
+                C::PolicyDenied,
+                "The treasury, route or asset is paused.",
+                "Ask an administrator to resume it.",
+            ),
+            4 => (
+                denied,
+                C::PolicyDenied,
+                "The deadline or policy window has passed.",
+                "Create a new intent inside an active window.",
+            ),
+            5 => (
+                denied,
+                C::UnsupportedRoute,
+                "The treasury contract does not allow this route.",
+                "Choose a route the policy allows.",
+            ),
+            6 => (
+                denied,
+                C::InvalidAmount,
+                "The treasury contract rejected the amount.",
+                "Check the amount and minimum receipt.",
+            ),
+            7 => (
+                denied,
+                C::PolicyDenied,
+                "The amount exceeds the remaining policy budget.",
+                "Lower the amount, release held reservations or raise the limit.",
+            ),
+            8 => (
+                S::CONFLICT,
+                C::StateConflict,
+                "A required approval or grant is missing or revoked.",
+                "Refresh approvals and grants.",
+            ),
+            9 => (
+                S::CONFLICT,
+                C::StateConflict,
+                "This operation was already used on chain.",
+                "Refresh the timeline.",
+            ),
+            10 => (
+                denied,
+                C::PolicyDenied,
+                "The recipient is not allowed by the policy.",
+                "Use an allowlisted recipient.",
+            ),
+            11 => (
+                denied,
+                C::PolicyDenied,
+                "The fee exceeds the policy cap.",
+                "Request a new quote or raise the fee cap.",
+            ),
+            12 => (
+                denied,
+                C::EvidenceIncomplete,
+                "The evidence does not match the chain.",
+                "Refresh and use the current policy and quote.",
+            ),
+            13 => (
+                S::CONFLICT,
+                C::StateConflict,
+                "The treasury is not in a state that allows this step.",
+                "Refresh the timeline.",
+            ),
+            14 => (
+                denied,
+                C::PolicyDenied,
+                "The transfer rail rejected this dispatch.",
+                "Check the treasury holds enough of the asset and its rail is set.",
+            ),
+            15 => (
+                denied,
+                C::PolicyDenied,
+                "The treasury has reached a capacity limit.",
+                "Release or settle open reservations.",
+            ),
+            16 => (
+                S::PAYLOAD_TOO_LARGE,
+                C::TooLarge,
+                "The request exceeds contract resource limits.",
+                "Reduce the request size.",
+            ),
+            17 => (
+                S::BAD_REQUEST,
+                C::InvalidRequest,
+                "The treasury contract rejected a transfer leg.",
+                "Check the route and recipients.",
+            ),
+            18 => (
+                S::CONFLICT,
+                C::StaleQuote,
+                "The treasury contract rejected the quote.",
+                "Request a new quote.",
+            ),
+            _ => (
+                S::CONFLICT,
+                C::StateConflict,
+                "The treasury contract refused this operation.",
+                "Refresh and check the policy.",
+            ),
+        };
+        Self::new(status, error, message, next, false, trace_id, None)
+    }
+
+    pub fn treasury_unfunded(treasury: &str, trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::PolicyDenied,
+            &format!("The treasury contract holds too little USDC. Fund {treasury} under Treasuries, then request a new quote."),
+            "Fund the treasury contract.",
+            false,
+            trace_id.into(),
+            None,
+        )
+    }
+
+    pub fn cctp_rail_missing(treasury: &str, trace_id: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::DependencyUnavailable,
+            &format!("This treasury has no working CCTP rail and Sepolia vault. An administrator must run scripts/testnet/wire-cctp-rail.sh {treasury} with its admin identity and epoch."),
+            "Deploy the treasury's CCTP rail, then request a new quote.",
             false,
             trace_id.into(),
             None,
@@ -218,6 +391,9 @@ impl ApiError {
     }
 
     pub fn dependency_unavailable(trace_id: impl Into<String>) -> Self {
+        if let Some(code) = CONTRACT_ERROR.try_with(Cell::take).ok().flatten() {
+            return Self::contract(code, trace_id.into());
+        }
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             ErrorCode::DependencyUnavailable,
@@ -2903,5 +3079,72 @@ mod r3_auth_tests {
                 TEST_NOW,
             )
             .is_ok());
+    }
+}
+
+tokio::task_local! {
+    /// Contract error code of the last failed simulation in this request.
+    static CONTRACT_ERROR: Cell<Option<u32>>;
+}
+
+/// Remember (or clear) the contract error of a simulation, for `dependency_unavailable`.
+pub fn note_simulation_error(text: Option<&str>) {
+    let code = text
+        .and_then(|t| t.split_once("Error(Contract, #")?.1.split_once(')'))
+        .and_then(|(code, _)| code.parse().ok());
+    let _ = CONTRACT_ERROR.try_with(|c| c.set(code));
+}
+
+/// Whether the last simulation failed with the contract's `Auth` error. Clears it.
+pub fn simulation_refused_auth() -> bool {
+    CONTRACT_ERROR.try_with(Cell::take).ok().flatten() == Some(1)
+}
+
+/// The contract error code of the last failed simulation, if it failed on one. Clears it.
+pub fn take_contract_error() -> Option<u32> {
+    CONTRACT_ERROR.try_with(Cell::take).ok().flatten()
+}
+
+pub async fn contract_error_scope(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    CONTRACT_ERROR.scope(Cell::new(None), next.run(req)).await
+}
+
+#[cfg(test)]
+mod contract_error_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_a_contract_auth_refusal_reads_as_auth() {
+        CONTRACT_ERROR
+            .scope(Cell::new(None), async {
+                note_simulation_error(Some("HostError: Error(Contract, #7)"));
+                assert!(!simulation_refused_auth());
+                note_simulation_error(Some("HostError: Error(Contract, #1)"));
+                assert!(simulation_refused_auth());
+                assert!(!simulation_refused_auth());
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn simulation_contract_error_replaces_503_only_in_its_request() {
+        let budget = Some("\"HostError: Error(Contract, #7)\"");
+        CONTRACT_ERROR
+            .scope(Cell::new(None), async {
+                note_simulation_error(budget);
+                let e = ApiError::dependency_unavailable("t");
+                assert_eq!(e.status, StatusCode::UNPROCESSABLE_ENTITY);
+                assert_eq!(e.body.code, ErrorCode::PolicyDenied);
+                let next = ApiError::dependency_unavailable("t");
+                assert_eq!(next.status, StatusCode::SERVICE_UNAVAILABLE);
+                note_simulation_error(budget);
+                note_simulation_error(None);
+                let cleared = ApiError::dependency_unavailable("t");
+                assert_eq!(cleared.status, StatusCode::SERVICE_UNAVAILABLE);
+            })
+            .await;
     }
 }

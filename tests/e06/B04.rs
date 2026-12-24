@@ -531,7 +531,7 @@ async fn live_pg_b04_bound_intent_survives_reload() {
                 session,
                 "/api/v1/quotes",
                 json!({"treasuryId": e.tre, "accountId": uid(TAG, 700), "route": "cctp-sepolia-stellar-usdc-v1",
-                    "asset": SEPOLIA, "gross": "100000", "beneficiary": BENEF, "action": "TRANSFER"}),
+                    "asset": SEPOLIA, "gross": "100000", "beneficiary": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4", "action": "TRANSFER"}),
             )
             .await;
         assert_eq!(st, 200, "{q}");

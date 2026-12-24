@@ -12,7 +12,6 @@ import {
   type NetworkId,
 } from "../../client";
 import { R3OnboardingAccessPanel } from "../../components/r3-org-panels";
-import { WalletPickerPanel } from "../../components/wallet-panel";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { Button, ButtonLink, StatusNotice, Card, CardHead, Field, FlowSteps, Icon, Kv, Pill } from "../primitives";
 import { useLocalDefault } from "./environment-values";
@@ -124,7 +123,6 @@ export function OnboardingView() {
         ? state.activeAddress
         : "";
 
-  const [showInlineWalletPicker, setShowInlineWalletPicker] = useState(false);
   const [challengeIssued, setChallengeIssued] = useState(false);
   const [challengeId, setChallengeId] = useState<string | undefined>(undefined);
   const [challengePayload, setChallengePayload] = useState<string | undefined>(undefined);
@@ -141,8 +139,18 @@ export function OnboardingView() {
   const [creatingTreasury, setCreatingTreasury] = useState(false);
   const [createStatus, setCreateStatus] = useState<CreateStatusState>({ phase: "idle" });
 
-  const [bindAddr, setBindAddr] = useLocalDefault(state.mode, FIXTURE_IDS.sepoliaBeneficiary, connectedSepoliaAddress);
-  const [bindNet, setBindNet] = useState<NetworkId>("eip155:11155111");
+  const [pickedBindNet, setBindNet] = useState<NetworkId | null>(null);
+  // Until the user picks one, the account network follows the connected wallet.
+  const bindNet: NetworkId =
+    pickedBindNet ??
+    (connectedStellarAddress && (!connectedSepoliaAddress || state.activeNetwork === "stellar:testnet")
+      ? "stellar:testnet"
+      : "eip155:11155111");
+  const [bindAddr, setBindAddr] = useLocalDefault(
+    state.mode,
+    bindNet === "stellar:testnet" ? FIXTURE_IDS.stellarAdmin : FIXTURE_IDS.sepoliaBeneficiary,
+    bindNet === "stellar:testnet" ? connectedStellarAddress : connectedSepoliaAddress,
+  );
   const [linkingBind, setLinkingBind] = useState(false);
   const [bindNotice, setBindNotice] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
@@ -372,40 +380,23 @@ export function OnboardingView() {
             <p className="small" style={{ margin: 0 }}>
               {connectedStellarAddress ? (
                 <>
-                  Synced with top-left Wallet Picker:{" "}
+                  Connected wallet:{" "}
                   <span className="mono">{truncateAddress(connectedStellarAddress)}</span>
                 </>
               ) : connectedSepoliaAddress ? (
                 <>
-                  Top-left picker is on Sepolia (<span className="mono">{truncateAddress(connectedSepoliaAddress)}</span>). Switch to Stellar Testnet to sign in.
+                  Your wallet is on Sepolia (<span className="mono">{truncateAddress(connectedSepoliaAddress)}</span>). Switch to Stellar Testnet to sign in.
                 </>
               ) : (
-                "Use the top-left Wallet Picker to connect a desktop extension or mobile WalletConnect wallet."
+                "Wallet setup connects an extension or mobile wallet, signs you in and links the account."
               )}
             </p>
             <div className="flex wraprow" style={{ gap: 8 }}>
               <Button size="s" onClick={openWalletPicker}>
-                Open wallet picker
-              </Button>
-              <Button size="s" onClick={() => setShowInlineWalletPicker((open) => !open)}>
-                {showInlineWalletPicker ? "Hide inline picker" : "Inline picker"}
+                Open wallet setup
               </Button>
             </div>
           </div>
-          {showInlineWalletPicker ? (
-            <div style={{ marginTop: 14 }}>
-              <WalletPickerPanel
-                onConnected={(addr, ecosystem) => {
-                  if (ecosystem === "stellar") {
-                    selectStellarAddress(addr, true);
-                    setShowInlineWalletPicker(false);
-                  } else if (ecosystem === "evm" && bindNet === "eip155:11155111") {
-                    setBindAddr(addr);
-                  }
-                }}
-              />
-            </div>
-          ) : null}
         </Card>
 
         <R3OnboardingAccessPanel

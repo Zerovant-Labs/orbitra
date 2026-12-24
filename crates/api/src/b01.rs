@@ -14,8 +14,8 @@ use crate::rails::{
     stellar_testnet_passphrase_hash, try_prepare_soroban_invoke_xdr,
 };
 use crate::treasury::{
-    action_code, auth_mutation, auth_read_fresh, check_treasury_exists, json_private_response,
-    parse_canonical_amount, parse_evm_bytes, parse_hex32, parse_rfc3339_utc_seconds,
+    action_code, auth_mutation, auth_read_fresh, beneficiary_bytes, check_treasury_exists,
+    json_private_response, parse_canonical_amount, parse_hex32, parse_rfc3339_utc_seconds,
     push_len_bytes, route_code, state_conflict, AppState, AuthMutation, BackendState, TreasuryRow,
     PREP_TTL_SECS, SECONDS_PER_DAY, STALE_BALANCE_SECS,
 };
@@ -24,7 +24,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
-use orbitra_rail_common::{Mode, RouteId, Rules};
+use orbitra_rail_common::{ErrorCode, Mode, RouteId, Rules};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use sqlx::{postgres::PgRow, Postgres, Row, Transaction};
@@ -147,7 +147,7 @@ fn rules_sc(rules: &Rules, trace: &str) -> Result<Vec<u8>, ApiError> {
     let beneficiaries: Option<Vec<_>> = rules
         .beneficiaries
         .iter()
-        .map(|b| parse_evm_bytes(b).map(|a| a.to_vec()))
+        .map(|b| beneficiary_bytes(b))
         .collect();
     encode_sc_rules(
         parse_rfc3339_utc_seconds(&rules.start).map_err(|_| bad())?,
@@ -662,6 +662,9 @@ pub async fn begin(state: &AppState, treasury_id: &str, req: Request) -> Result<
     })
 }
 
+/// Stored in place of a transaction. It is not XDR, so no wallet can sign it.
+const AWAITING_QUORUM: &str = "AWAITING_QUORUM";
+
 const PROPOSAL_SELECT: &str =
     "SELECT g.id::text AS id, g.treasury_id::text AS treasury_id, g.action, \
      g.params, g.effect, g.contract, g.function, g.signer, g.unsigned, g.digest, g.tx_hash, g.config_action, \
@@ -766,11 +769,30 @@ pub async fn finish(b: Begun, call: Call) -> Result<Response, ApiError> {
     let digest = hex_prefixed(&sha256(&pre));
     let (unsigned, tx_hash) = if b.auth.mode == Mode::Testnet {
         let url = &b.backend.config.rails.soroban_rpc_url;
-        let xdr = try_prepare_soroban_invoke_xdr(url, &user.wallet, contract, call.function, &args)
+        match try_prepare_soroban_invoke_xdr(url, &user.wallet, contract, call.function, &args)
             .await
-            .ok_or_else(|| ApiError::dependency_unavailable(t))?;
-        let hash = envelope_tx_hash(&xdr);
-        (xdr, hash)
+        {
+            Some(xdr) => {
+                let hash = envelope_tx_hash(&xdr);
+                (xdr, hash)
+            }
+            None => match crate::auth::take_contract_error() {
+                // A quorum call cannot simulate before its approvals exist, and `cfg_approve`
+                // names a recorded proposal. So record it unsignable; proposing again builds it.
+                Some(1) if call.quorum.is_some() => (AWAITING_QUORUM.to_owned(), None),
+                // A contract refusal is not an outage: retrying the same values cannot succeed.
+                Some(code) => {
+                    return Err(crate::treasury::api_error(
+                        StatusCode::CONFLICT,
+                        ErrorCode::StateConflict,
+                        &format!("The treasury contract refused this change (error #{code})."),
+                        "Check the values against the active policy and limits.",
+                        t.to_owned(),
+                    ))
+                }
+                None => return Err(ApiError::dependency_unavailable(t)),
+            },
+        }
     } else {
         let text = format!("LOCAL_SIM:{}:{contract}:{digest}", call.function);
         (base64_encode(text.as_bytes()), None)

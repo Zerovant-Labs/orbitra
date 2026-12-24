@@ -3,6 +3,7 @@
 import { Orbitra, OrbitraUnavailableError } from "@orbitra/sdk";
 import { SkeletonRows } from "../skeleton";
 import { useCallback, useEffect, useState } from "react";
+import { CCTP_VERIFIED_NOTE } from "../../cctp-proof";
 import type { CanonicalRouteEntry } from "../../docs";
 import { probe, routeFields, type ProbeResult } from "../../probe";
 import { AlertBox, Card, Coin, Icon, Pill, toRouteView, type Tone } from "./kit";
@@ -125,7 +126,7 @@ export function StatusConsole({
         <div className="flex wraprow">
           <Pill tone="brand">Mode: {mode}</Pill>
           <Pill tone="info">
-            {isTestnet ? "Historical testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : "No published testnet proof yet."}
+            {isTestnet ? "Historical testnet proof · CCTP V2 · OFT V2 · Axelar ITS" : CCTP_VERIFIED_NOTE}
           </Pill>
         </div>
         <button type="button" className="btn primary" onClick={refresh} disabled={loading} aria-busy={loading}>

@@ -22,7 +22,7 @@
 import { PageSkeleton } from "./skeleton";
 import { openCommandMenu } from "./command-menu";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   SCREEN_STATES,
@@ -60,61 +60,88 @@ export interface AppNavItem {
   icon: string;
   /** UI-only visibility hint; server authorization stays authoritative. */
   permission: PermissionGroup;
+  /** One line shown on the All features page. */
+  desc: string;
 }
 
-export const APP_NAV_GROUPS: readonly { label: string; items: readonly AppNavItem[] }[] = [
+/** Groups with an icon are collapsed in the sidebar and listed in full on the All features page. */
+export const APP_NAV_GROUPS: readonly { label: string; icon?: string; items: readonly AppNavItem[] }[] = [
   {
-    label: "Workspace",
+    label: "Home",
     items: [
-      { label: "Overview", href: "/app", permission: "PUBLIC", icon: "grid" },
-      { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet" },
-      { label: "Treasuries", href: "/app/treasuries", permission: "MEMBER", icon: "layers" },
-      { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet" },
+      { label: "Overview", href: "/app", permission: "PUBLIC", icon: "grid", desc: "Balances, commitments and items that need action." },
+      { label: "All features", href: "/app/features", permission: "PUBLIC", icon: "spark", desc: "Every screen in the workspace, with what it does." },
+      { label: "Onboarding", href: "/app/onboarding", permission: "PUBLIC", icon: "wallet", desc: "Connect a testnet wallet and set up a treasury." },
+      { label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings", desc: "Members, session and pause controls." },
     ],
   },
   {
-    label: "Controls",
+    label: "Move money",
     items: [
-      { label: "Policies", href: "/app/policies", permission: "MEMBER", icon: "shield" },
-      { label: "Agents", href: "/app/agents", permission: "MEMBER", icon: "users" },
-      { label: "Governance", href: "/app/governance", permission: "HUMAN", icon: "shield" },
-      { label: "Limits", href: "/app/limits", permission: "HUMAN", icon: "ledger" },
-      { label: "Risk", href: "/app/risk", permission: "HUMAN", icon: "shield" },
-      { label: "Evidence", href: "/app/evidence", permission: "HUMAN", icon: "audit" },
-      { label: "Agent tools", href: "/app/agent-tools", permission: "MEMBER", icon: "users" },
-      { label: "Funding pools", href: "/app/funding", permission: "HUMAN", icon: "wallet" },
-      { label: "Forecasts", href: "/app/forecasts", permission: "HUMAN", icon: "ledger" },
-      { label: "Routing", href: "/app/routing", permission: "HUMAN", icon: "activity" },
-      { label: "Qualification", href: "/app/qualifications", permission: "HUMAN", icon: "checkcircle" },
-      { label: "Valuation and stress", href: "/app/exposure", permission: "HUMAN", icon: "ledger" },
-      { label: "Mandates", href: "/app/mandates", permission: "MEMBER", icon: "users" },
-      { label: "Inbound", href: "/app/inbound", permission: "HUMAN", icon: "transfer" },
-      { label: "Settlement", href: "/app/settlement", permission: "HUMAN", icon: "ledger" },
+      { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer", desc: "Create and track cross-chain transfer intents." },
+      { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle", desc: "Review the exact effect of a request, then approve or reject." },
+      { label: "Recovery", href: "/app/recovery", permission: "HUMAN", icon: "recovery", desc: "Reclaim funds held when a destination action did not run." },
     ],
   },
   {
-    label: "Operations",
+    label: "Rules",
+    icon: "shield",
     items: [
-      { label: "Transfers", href: "/app/transfers", permission: "MEMBER", icon: "transfer" },
-      { label: "Approvals", href: "/app/approvals", permission: "HUMAN", icon: "checkcircle" },
-      { label: "Recovery", href: "/app/recovery", permission: "HUMAN", icon: "recovery" },
-      { label: "Invoices", href: "/app/invoices", permission: "HUMAN", icon: "ledger" },
-      { label: "Suppliers", href: "/app/suppliers", permission: "HUMAN", icon: "users" },
-      { label: "Order controls", href: "/app/orders", permission: "HUMAN", icon: "checkcircle" },
-      { label: "Enterprise", href: "/app/enterprise", permission: "MEMBER", icon: "layers" },
-      { label: "Incidents", href: "/app/incidents", permission: "HUMAN", icon: "audit" },
+      { label: "Policies", href: "/app/policies", permission: "MEMBER", icon: "shield", desc: "Spending limits, allowed routes and approval quorums." },
+      { label: "Accounts", href: "/app/accounts", permission: "MEMBER", icon: "wallet", desc: "Linked wallets and the age of each balance." },
+      { label: "Agents", href: "/app/agents", permission: "MEMBER", icon: "users", desc: "Bounded agents that propose transfers for human approval." },
     ],
   },
   {
     label: "Records",
+    icon: "ledger",
     items: [
-      { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger" },
-      { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit" },
+      { label: "Ledger", href: "/app/ledger", permission: "HUMAN", icon: "ledger", desc: "Movements and fees reconciled per asset." },
+      { label: "Audit", href: "/app/audit", permission: "HUMAN", icon: "audit", desc: "Who authorized each change, and when." },
+      { label: "Evidence", href: "/app/evidence", permission: "HUMAN", icon: "audit", desc: "Signed evidence, its sources and who may read it." },
     ],
   },
   {
-    label: "Preferences",
-    items: [{ label: "Settings", href: "/app/settings", permission: "MEMBER", icon: "settings" }],
+    label: "Treasury",
+    icon: "layers",
+    items: [
+      { label: "Treasuries", href: "/app/treasuries", permission: "MEMBER", icon: "layers", desc: "Switch, create, pause and fund treasuries." },
+      { label: "Funding pools", href: "/app/funding", permission: "HUMAN", icon: "wallet", desc: "Contributor mandates, shares and reserve floors." },
+      { label: "Inbound", href: "/app/inbound", permission: "HUMAN", icon: "transfer", desc: "Match incoming USDC before it is credited." },
+      { label: "Settlement", href: "/app/settlement", permission: "HUMAN", icon: "ledger", desc: "Multi-leg plans approved by digest." },
+    ],
+  },
+  {
+    label: "Risk and control",
+    icon: "shield",
+    items: [
+      { label: "Governance", href: "/app/governance", permission: "HUMAN", icon: "shield", desc: "Admin quorum, delayed changes, pauses and upgrades." },
+      { label: "Limits", href: "/app/limits", permission: "HUMAN", icon: "ledger", desc: "Spend caps, shared pools, holds and exceptions." },
+      { label: "Risk", href: "/app/risk", permission: "HUMAN", icon: "shield", desc: "Outstanding exposure and risk holds." },
+      { label: "Valuation and stress", href: "/app/exposure", permission: "HUMAN", icon: "ledger", desc: "Liabilities, concentration and liquidity stress." },
+      { label: "Qualification", href: "/app/qualifications", permission: "HUMAN", icon: "checkcircle", desc: "Whether a new protocol or corridor may be used." },
+      { label: "Incidents", href: "/app/incidents", permission: "HUMAN", icon: "audit", desc: "Operational incident records." },
+    ],
+  },
+  {
+    label: "Automation",
+    icon: "spark",
+    items: [
+      { label: "Agent tools", href: "/app/agent-tools", permission: "MEMBER", icon: "users", desc: "Read and proposal tools that never move money." },
+      { label: "Mandates", href: "/app/mandates", permission: "MEMBER", icon: "users", desc: "Rolling limits and signed decisions for agents." },
+      { label: "Forecasts", href: "/app/forecasts", permission: "HUMAN", icon: "ledger", desc: "Advisory balance forecasts scored against outcomes." },
+      { label: "Routing", href: "/app/routing", permission: "HUMAN", icon: "activity", desc: "Compare route fees and provider outcomes." },
+    ],
+  },
+  {
+    label: "Trade and payables",
+    icon: "ledger",
+    items: [
+      { label: "Invoices", href: "/app/invoices", permission: "HUMAN", icon: "ledger", desc: "Payables bound to supplier, amount and due date." },
+      { label: "Suppliers", href: "/app/suppliers", permission: "HUMAN", icon: "users", desc: "Payees verified before any payment." },
+      { label: "Order controls", href: "/app/orders", permission: "HUMAN", icon: "checkcircle", desc: "Orders, milestones, holds and disputes." },
+      { label: "Enterprise", href: "/app/enterprise", permission: "MEMBER", icon: "layers", desc: "Recurring proposals, payroll, ERP imports and webhooks." },
+    ],
   },
 ];
 
@@ -189,7 +216,6 @@ export function AppFrame({
   children: ReactNode;
 }) {
   const pathname = usePathname() || "/app";
-  const router = useRouter();
   const {
     state,
     activeTreasury,
@@ -278,9 +304,21 @@ export function AppFrame({
         </button>
 
         <nav aria-label="Treasury workspace">
-          {APP_NAV_GROUPS.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <div className="nav-label">{group.label}</div>
+          {APP_NAV_GROUPS.map((group) => {
+            const Group = group.icon ? "details" : "div";
+            const holdsPage = group.items.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
+            return (
+            <Group className="nav-group" key={group.label} {...(group.icon && holdsPage ? { open: true } : {})}>
+              {group.icon ? (
+                <summary className="navitem" style={{ listStyle: "none", cursor: "pointer" }}>
+                  <Icon name={group.icon} />
+                  <span>{group.label}</span>
+                  <span className="count">{group.items.length}</span>
+                  <Icon name="chevron" size={14} />
+                </summary>
+              ) : (
+                <div className="nav-label">{group.label}</div>
+              )}
               {group.items.map((item) => {
                 const active =
                   item.href === "/app"
@@ -313,8 +351,9 @@ export function AppFrame({
                   </Link>
                 );
               })}
-            </div>
-          ))}
+            </Group>
+            );
+          })}
         </nav>
 
         <div className="sidebar-bottom">
@@ -342,13 +381,6 @@ export function AppFrame({
             >
               <Icon name="menu" size={18} />
             </button>
-            <WalletTopTrigger
-              connected={Boolean(walletController?.getSnapshot().activeScope) || state.walletConnected}
-              address={walletController?.getSnapshot().activeScope?.address || state.activeAddress}
-              networkId={walletController?.getSnapshot().activeScope?.networkId || state.activeNetwork}
-              networkMatched={walletController?.getSnapshot().activeScope?.networkMatched ?? true}
-              onClick={openWalletPicker}
-            />
             <div className="breadcrumb">
               <Link href="/app">Workspace</Link>
               <span>/</span>
@@ -359,32 +391,29 @@ export function AppFrame({
             <Pill tone="brand">{isLocal ? "LOCAL FIXTURES" : "TESTNET"}</Pill>
             <IconButton icon="search" label="Search pages (Cmd/Ctrl+K)" onClick={openCommandMenu} />
             <ThemeToggle />
-            <Pill tone={state.role === "PUBLIC" ? "warn" : "info"}><span className="role-label">Role: </span>{state.role}</Pill>
-            <button
-              type="button"
-              className="avatar"
-              aria-label={
-                state.walletConnected
-                  ? `${state.role.slice(0, 2)}, wallet status: ${state.activeNetwork}`
-                  : "Wallet status: disconnected"
-              }
-              onClick={() => router.push("/app/settings")}
-              title={state.activeAddress || "Wallet disconnected"}
-            >
-              {state.walletConnected ? state.role.slice(0, 2) : "\u2014"}
-            </button>
+            {/* One account control: signed out it opens wallet setup, signed in it opens settings. */}
+            {state.role === "PUBLIC" ? (
+              <button type="button" className="btn s" onClick={openWalletPicker} aria-label="Not signed in. Open wallet setup">
+                <Icon name="users" size={14} />
+                <span className="role-label">Sign in</span>
+              </button>
+            ) : (
+              <Link href="/app/settings" className="btn s" aria-label={`Role ${state.role}. Open settings`} title="Account and settings">
+                <Icon name="users" size={14} />
+                <span className="role-label">{state.role}</span>
+              </Link>
+            )}
+            <WalletTopTrigger
+              connected={Boolean(walletController?.getSnapshot().activeScope) || state.walletConnected}
+              address={walletController?.getSnapshot().activeScope?.address || state.activeAddress}
+              networkId={walletController?.getSnapshot().activeScope?.networkId || state.activeNetwork}
+              networkMatched={walletController?.getSnapshot().activeScope?.networkMatched ?? true}
+              onClick={openWalletPicker}
+            />
           </div>
         </header>
 
         <main className="app-content" id="main-content" tabIndex={-1}>
-          <div className="app-headerline">
-            {activeTreasury?.paused ? <Pill tone="warn">Transfers paused</Pill> : null}
-            <span className="spacer" style={{ flex: 1 }} />
-            <span className="flex num">
-              <Icon name="clock" size={13} /> Last observed: {state.lastObservedAt}
-            </span>
-          </div>
-
           <div className="app-head">
             <div>
               <h1>{title}</h1>
@@ -394,7 +423,94 @@ export function AppFrame({
           </div>
 
           <div className="stack" style={{ marginBottom: 18 }}>
-            <details className="workbench" open={state.simulatedState !== "normal" || undefined}>
+            
+
+            {state.simulatedState !== "normal" ? (
+              <FeedbackBanner
+                stateKey={state.simulatedState}
+                nextStep={
+                  state.simulatedState === "stale"
+                    ? "Use Refresh observations before preparing or signing."
+                    : state.simulatedState === "unknown"
+                    ? "Inspect original hash in Transfers; do not resend."
+                    : undefined
+                }
+              />
+            ) : null}
+            {state.load.failed.length > 0 ? (
+              <FeedbackBanner
+                stateKey="partial"
+                nextStep={`Could not load: ${state.load.failed.join(", ")}. Those records may be missing or out of date. Refresh before relying on them.`}
+              />
+            ) : null}
+            {state.load.forbidden.length > 0 ? (
+              <FeedbackBanner stateKey="forbidden" nextStep={`Your role cannot read: ${state.load.forbidden.join(", ")}.`} />
+            ) : null}
+          </div>
+
+          {dataPending ? (
+            <PageSkeleton label={SCREEN_STATES.loading} stats={pathname === "/app"} />
+          ) : loadFailed ? (
+            <section className="card stack">
+              <FeedbackBanner stateKey="error" nextStep="The Orbitra service did not answer. Retry or check Service status." />
+              <div>
+                <Button onClick={() => window.location.reload()}>Try again</Button>
+              </div>
+            </section>
+          ) : requireMembership && !membershipValid ? (
+            <section className="card" aria-labelledby="membership-gate-h">
+              <div className="empty">
+                <div className="iconbox">
+                  <Icon name="lock" size={23} />
+                </div>
+                <h3 id="membership-gate-h">Session authentication required</h3>
+                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
+                  <FeedbackBanner
+                    stateKey={state.role === "PUBLIC" && state.walletConnected ? "forbidden" : "disconnected"}
+                    nextStep="Open Onboarding to authenticate your wallet and confirm active treasury membership before viewing private records."
+                  />
+                </div>
+                <ButtonLink
+                  variant="primary"
+                  href={`/app/onboarding?returnTo=${encodeURIComponent(sanitizeReturnPath(pathname))}`}
+                >
+                  Open onboarding <Icon name="arrow" />
+                </ButtonLink>
+              </div>
+            </section>
+          ) : !routeAllowedForRole(pathname, state.role) ? (
+            <section className="card" aria-labelledby="route-denied-h">
+              <div className="empty">
+                <div className="iconbox">
+                  <Icon name="lock" size={23} />
+                </div>
+                <h3 id="route-denied-h">Not available to role {state.role}</h3>
+                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
+                  <FeedbackBanner
+                    stateKey="forbidden"
+                    nextStep="Switch to an authorized role or ask a treasury admin. The server enforces access independently."
+                  />
+                </div>
+                <ButtonLink variant="primary" href="/app">
+                  Back to overview <Icon name="arrow" />
+                </ButtonLink>
+              </div>
+            </section>
+          ) : state.simulatedState === "loading" ? (
+            <PageSkeleton stats={pathname === "/app"} />
+          ) : state.simulatedState === "error" ? (
+            <section className="card stack">
+              <FeedbackBanner stateKey="error" nextStep="Retry loading or check /status for service health." />
+              <div>
+                <Button onClick={() => setSimulatedState("normal")}>Try again</Button>
+              </div>
+            </section>
+          ) : (
+            <div className="stack">{children}</div>
+          )}
+
+          {/* Session and fixture controls sit below the work, not above it. */}
+          <details className="workbench" open={state.simulatedState !== "normal" || undefined}>
               <summary>
                 <Icon name="alert" size={16} />
                 <b>{isLocal ? "Local fixture workspace" : "Live testnet workspace"}</b>
@@ -406,6 +522,10 @@ export function AppFrame({
                 <Pill tone={state.walletConnected ? "success" : "error"}>
                   {state.walletConnected ? `Wallet: ${state.activeNetwork}` : "Wallet disconnected"}
                 </Pill>
+                {activeTreasury?.paused ? <Pill tone="warn">Transfers paused</Pill> : null}
+                <span className="flex num small">
+                  <Icon name="clock" size={13} /> Last observed: {state.lastObservedAt}
+                </span>
                 <span className="workbench-toggle">{isLocal ? "Fixture controls" : "Session"}</span>
               </summary>
             {isLocal ? (
@@ -504,91 +624,6 @@ export function AppFrame({
             )}
 
             </details>
-
-            {state.simulatedState !== "normal" ? (
-              <FeedbackBanner
-                stateKey={state.simulatedState}
-                nextStep={
-                  state.simulatedState === "stale"
-                    ? "Use Refresh observations before preparing or signing."
-                    : state.simulatedState === "unknown"
-                    ? "Inspect original hash in Transfers; do not resend."
-                    : undefined
-                }
-              />
-            ) : null}
-            {state.load.failed.length > 0 ? (
-              <FeedbackBanner
-                stateKey="partial"
-                nextStep={`Could not load: ${state.load.failed.join(", ")}. Those records may be missing or out of date. Refresh before relying on them.`}
-              />
-            ) : null}
-            {state.load.forbidden.length > 0 ? (
-              <FeedbackBanner stateKey="forbidden" nextStep={`Your role cannot read: ${state.load.forbidden.join(", ")}.`} />
-            ) : null}
-          </div>
-
-          {dataPending ? (
-            <PageSkeleton label={SCREEN_STATES.loading} stats={pathname === "/app"} />
-          ) : loadFailed ? (
-            <section className="card stack">
-              <FeedbackBanner stateKey="error" nextStep="The Orbitra service did not answer. Retry or check Service status." />
-              <div>
-                <Button onClick={() => window.location.reload()}>Try again</Button>
-              </div>
-            </section>
-          ) : requireMembership && !membershipValid ? (
-            <section className="card" aria-labelledby="membership-gate-h">
-              <div className="empty">
-                <div className="iconbox">
-                  <Icon name="lock" size={23} />
-                </div>
-                <h3 id="membership-gate-h">Session authentication required</h3>
-                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
-                  <FeedbackBanner
-                    stateKey={state.role === "PUBLIC" && state.walletConnected ? "forbidden" : "disconnected"}
-                    nextStep="Open Onboarding to authenticate your wallet and confirm active treasury membership before viewing private records."
-                  />
-                </div>
-                <ButtonLink
-                  variant="primary"
-                  href={`/app/onboarding?returnTo=${encodeURIComponent(sanitizeReturnPath(pathname))}`}
-                >
-                  Open onboarding <Icon name="arrow" />
-                </ButtonLink>
-              </div>
-            </section>
-          ) : !routeAllowedForRole(pathname, state.role) ? (
-            <section className="card" aria-labelledby="route-denied-h">
-              <div className="empty">
-                <div className="iconbox">
-                  <Icon name="lock" size={23} />
-                </div>
-                <h3 id="route-denied-h">Not available to role {state.role}</h3>
-                <div style={{ maxWidth: 460, margin: "9px auto 18px", textAlign: "left" }}>
-                  <FeedbackBanner
-                    stateKey="forbidden"
-                    nextStep="Switch to an authorized role or ask a treasury admin. The server enforces access independently."
-                  />
-                </div>
-                <ButtonLink variant="primary" href="/app">
-                  Back to overview <Icon name="arrow" />
-                </ButtonLink>
-              </div>
-            </section>
-          ) : state.simulatedState === "loading" ? (
-            <PageSkeleton stats={pathname === "/app"} />
-          ) : state.simulatedState === "error" ? (
-            <section className="card stack">
-              <FeedbackBanner stateKey="error" nextStep="Retry loading or check /status for service health." />
-              <div>
-                <Button onClick={() => setSimulatedState("normal")}>Try again</Button>
-              </div>
-            </section>
-          ) : (
-            <div className="stack">{children}</div>
-          )}
-
           <div className="notice-footer between wraprow">
             <span>
               {isLocal

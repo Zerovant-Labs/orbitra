@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getOrbitraMode } from "../src/docs";
+import { CCTP_VERIFIED_NOTE } from "../src/cctp-proof";
 import { Icon } from "../src/ui/home/icon";
 
 export const metadata: Metadata = {
@@ -22,7 +23,7 @@ export default function NotFound() {
         <div className="eyebrow">404 {"\u00b7"} Page unavailable</div>
         <h1>Page unavailable</h1>
         <p style={{ margin: "15px auto 24px" }}>Check the address or return to Orbitra.</p>
-        {getOrbitraMode() === "LOCAL" ? <p className="small">No published testnet proof yet.</p> : null}
+        {getOrbitraMode() === "LOCAL" ? <p className="small">{CCTP_VERIFIED_NOTE} This preview runs on sample data.</p> : null}
         <h2 className="nav-label">Navigation</h2>
         <div className="flex wraprow" style={{ justifyContent: "center" }}>
           <Link href="/" className="btn primary">

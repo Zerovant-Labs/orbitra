@@ -101,16 +101,18 @@ export default function HowItWorksPage() {
           </div>
           <div className="stack">
             <SettlementGraph rails={rails} modeLabel={isTestnet ? "Testnet" : mode} />
-            <RecoveryGraphic
-              gross={recoverable.sourceGross}
-              fee={recoverable.actualFee}
-              claim={recoverable.claimRemaining}
-              badge="Illustrative example"
-            />
+            {isTestnet ? null : (
+              <RecoveryGraphic
+                gross={recoverable.sourceGross}
+                fee={recoverable.actualFee}
+                claim={recoverable.claimRemaining}
+                badge="Illustrative example"
+              />
+            )}
             <AlertBox title="Verification notice" tone="warn">
               {isTestnet
                 ? "A provider acknowledgment alone does not establish successful destination action. Live execution is verified on Stellar Testnet and Ethereum Sepolia across CCTP V2, LayerZero OFT V2 and Axelar ITS."
-                : "A provider acknowledgment alone does not establish successful destination action. No published testnet proof yet: these stages reflect frozen local specifications and fixtures."}
+                : "A provider acknowledgment alone does not establish successful destination action. CCTP is verified on testnet by CLI in both directions; the stages shown here use sample data."}
             </AlertBox>
           </div>
         </div>

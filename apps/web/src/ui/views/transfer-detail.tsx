@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   SCREEN_STATES,
   formatAtomicAmount,
@@ -14,7 +14,8 @@ import {
   NOT_REPORTED,
   shownStatus,
 } from "../../client";
-import { DEFAULT_TERMINAL_STATUSES, planSigningResume } from "../../session";
+import { DEFAULT_TERMINAL_STATUSES, planSigningResume, quoteSecondsLeft } from "../../session";
+import { sentRecently } from "../../intent-amount";
 import { AppFrame } from "../app-shell";
 import {
   AlertBox,
@@ -27,8 +28,10 @@ import {
   GuardNotice,
   Icon,
   Kv,
+  QuoteClock,
   RefTimeline,
 } from "./transfer-bits";
+import { heldAmount } from "../../intent-amount";
 
 type CopyStatus = "idle" | "copied" | "failed";
 
@@ -70,13 +73,22 @@ function RawAmount({ amount, decimals, symbol }: { amount: string; decimals: num
 }
 
 export function TransferDetailView({ intentId }: { intentId: string }) {
-  const { state, guard, prepareIntentOperation, cancelTransferIntent } = useTreasury();
+  const { state, guard, prepareIntentOperation, cancelTransferIntent, refreshIfIntentChanged } = useTreasury();
   const [cancelReason, setCancelReason] = useState("Superseded prior to dispatch");
   const [feedback, setFeedback] = useState<ActionGuardResult | null>(null);
 
   const bundle = state.intents.find(
     (i) => i.intent.id === intentId && i.intent.treasuryId === state.activeTreasuryId,
   );
+  // Confirmations arrive through the indexer, so watch until the intent is terminal.
+  const watched = state.mode === "TESTNET" && bundle && !DEFAULT_TERMINAL_STATUSES.has(bundle.intent.status) ? bundle.intent : null;
+  const watchedStatus = watched?.status;
+  const watchedRevision = watched?.revision;
+  useEffect(() => {
+    if (watchedStatus === undefined || watchedRevision === undefined) return;
+    const poll = window.setInterval(() => void refreshIfIntentChanged(intentId, watchedStatus, watchedRevision), 8_000);
+    return () => window.clearInterval(poll);
+  }, [intentId, watchedStatus, watchedRevision, refreshIfIntentChanged]);
   const title = "Transfer details";
   const description = "Follow source finality, receipt and destination action separately.";
   const back = (
@@ -110,26 +122,56 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const isFinal = DEFAULT_TERMINAL_STATUSES.has(bundle.intent.status);
   const routeMeta = getRouteMeta(bundle.route);
   const assetDisplay = resolveAssetDisplay(bundle.asset, bundle.route);
-  const nextPhase = bundle.intent.status === "AUTHORIZED" ? "RESERVE" : "DISPATCH";
+  // After an outbound CCTP burn nobody else submits the Sepolia side: the beneficiary mints, then deposits.
+  // Inbound, anyone relays the attested mint into the treasury contract.
+  const inbound = bundle.route === "cctp-sepolia-stellar-usdc-v1";
+  const destinationPhase =
+    state.mode !== "TESTNET" || (!inbound && bundle.route !== "cctp-stellar-sepolia-usdc-v1")
+      ? null
+      : ["FINALIZED", "PENDING", "DELAYED", "DELIVERED"].includes(bundle.intent.status)
+      ? "MINT"
+      : bundle.intent.status === "RECEIVED"
+      ? "DEPOSIT"
+      : null;
+  // Sepolia → Stellar is assisted funding: the treasury contract holds nothing, so there is no reserve step.
+  const nextPhase =
+    destinationPhase ??
+    (bundle.intent.status === "AUTHORIZED" && !(state.mode === "TESTNET" && bundle.route === "cctp-sepolia-stellar-usdc-v1")
+      ? "RESERVE"
+      : "DISPATCH");
+  // Cancelled in the record only: the hold was released by a person and never confirmed by the contract.
+  const holdLeftOnChain =
+    bundle.intent.status === "CANCELLED" &&
+    bundle.timeline.some((t) => t.next === "RELEASED" && t.actor === "HUMAN") &&
+    !bundle.timeline.some((t) => t.next === "CANCELLED" && t.actor === "CONTRACT");
   const expectedPrepNetwork: NetworkId =
-    nextPhase === "DISPATCH" && bundle.route === "cctp-sepolia-stellar-usdc-v1"
+    (destinationPhase && !inbound) || (nextPhase === "DISPATCH" && inbound)
       ? "eip155:11155111"
       : "stellar:testnet";
-  const expectedDispatchNetwork: NetworkId =
-    bundle.route === "cctp-sepolia-stellar-usdc-v1" ? "eip155:11155111" : "stellar:testnet";
 
   const resume = planSigningResume({
     status: bundle.intent.status,
     activeWallet: state.activeAddress,
+    // Live Stellar signing belongs to a treasury operator, not to the linked treasury account; the API enforces which one.
     expectedWallet:
-      state.accounts.find((a) => a.network === expectedPrepNetwork && a.treasuryId === state.activeTreasuryId)?.address ??
-      "",
+      state.mode === "TESTNET" && expectedPrepNetwork === "stellar:testnet"
+        ? state.role === "OPERATOR" ? state.activeAddress : ""
+        : state.accounts.find((a) => a.network === expectedPrepNetwork && a.treasuryId === state.activeTreasuryId)?.address ??
+          "",
     approvalExpiresAt: bundle.intent.deadline,
     nowMs: Date.now(),
   });
   const prepGuard = guard("prepare", { expectedNetwork: expectedPrepNetwork, hasUnknownSubmission: isUnknown });
-  const submitGuard = guard("submit", { expectedNetwork: expectedDispatchNetwork, hasUnknownSubmission: isUnknown });
   const cancelGuard = guard("cancel", { hasUnknownSubmission: isUnknown });
+
+  const awaitsDispatch = ["AWAITING_APPROVAL", "AUTHORIZED", "RESERVED"].includes(bundle.intent.status);
+  const quoteExpired = quoteSecondsLeft(bundle.quoteExpiresAt, Date.now()) === 0;
+
+  const sourceGross = bundle.sourceGross || heldAmount(state.ledger, bundle.timeline);
+
+  const alreadySent =
+    state.mode === "TESTNET" && sentRecently(typeof window === "undefined" ? null : window.localStorage, bundle.intent.id, nextPhase);
+  const prepareError = state.prepareError?.intentId === bundle.intent.id ? state.prepareError.message : "";
 
   const unknownHash = state.unknownTxHashes[bundle.intent.id];
   const proofHashes = Array.from(
@@ -151,11 +193,22 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
           />
         ) : null}
 
-        {resume.action === "BLOCK" ? (
+        {destinationPhase ? (
+          <AlertBox
+            title={destinationPhase === "DEPOSIT" ? "Waiting for the deposit" : inbound ? "Waiting for the Stellar mint" : "Waiting for the Sepolia mint"}
+            desc={
+              inbound
+                ? "Sign with your Stellar wallet. The mint pays the treasury contract and needs Circle's attestation of the finalized burn."
+                : "Switch to the beneficiary's Sepolia wallet and sign. The mint needs Circle's attestation, about a minute after dispatch."
+            }
+          />
+        ) : resume.action === "BLOCK" ? (
           <AlertBox title="Signing blocked" desc={resume.reason} tone="warn" />
         ) : resume.action === "POLL" ? (
           <AlertBox title="Resuming from server state" desc={resume.reason} />
         ) : null}
+
+        {awaitsDispatch ? <QuoteClock expiresAt={bundle.quoteExpiresAt} /> : null}
 
         <div className="app-headerline" style={{ marginBottom: 0 }}>
           <Badge status={shownStatus(bundle)} />
@@ -164,8 +217,8 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
 
         <Card labelledBy="td-amount-h">
           <CardHead title="Amount" id="td-amount-h" />
-          {bundle.sourceGross ? (
-            <RawAmount amount={bundle.sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
+          {sourceGross ? (
+            <RawAmount amount={sourceGross} decimals={assetDisplay.decimals} symbol={assetDisplay.symbol} />
           ) : (
             <p className="small">{NOT_REPORTED}</p>
           )}
@@ -222,6 +275,10 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                           <span className="mono">{hash}</span>
                           <span>
                             {isTx ? (
+                              <>
+                              <a href={`/verify?hash=${hash}`} className="textlink">
+                                Verify
+                              </a>{" "}
                               <a
                                 href={
                                   isEvm
@@ -234,6 +291,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                               >
                                 Explorer <Icon name="arrow" size={13} />
                               </a>
+                              </>
                             ) : null}
                           </span>
                         </div>
@@ -294,26 +352,28 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
 
             <Card>
               <CardHead title="Available actions" />
+              {alreadySent && !isFinal ? (
+                <p className="small" role="status">Transaction sent. Waiting for confirmation on chain; do not sign it again.</p>
+              ) : null}
+              {prepareError ? <p className="small" role="alert">{prepareError}</p> : null}
               <Field label="Cancellation reason" htmlFor="td-cancel-reason">
                 <input id="td-cancel-reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
               </Field>
               <div className="flex wraprow" style={{ marginTop: 14 }}>
-                <button
+                {alreadySent ? null : <button
                   type="button"
                   className="btn primary"
-                  disabled={!prepGuard.allowed || isUnknown || isFinal}
+                  disabled={!prepGuard.allowed || isUnknown || isFinal || bundle.intent.status === "AWAITING_APPROVAL" || (nextPhase === "DISPATCH" && quoteExpired)}
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, nextPhase))}
                 >
-                  Prepare transaction
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={!submitGuard.allowed || isUnknown || isFinal}
-                  onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, "DISPATCH"))}
-                >
-                  Submit reference
-                </button>
+                  {destinationPhase === "MINT"
+                    ? inbound
+                      ? "Mint on Stellar"
+                      : "Mint on Sepolia"
+                    : destinationPhase === "DEPOSIT"
+                    ? "Apply deposit"
+                    : "Prepare transaction"}
+                </button>}
                 <button
                   type="button"
                   className="btn danger"
@@ -322,6 +382,16 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                 >
                   Cancel intent
                 </button>
+                {state.mode === "TESTNET" && holdLeftOnChain ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!prepGuard.allowed}
+                    onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, "VOID"))}
+                  >
+                    Release on-chain hold
+                  </button>
+                ) : null}
                 <Link href="/app/recovery" className="btn">
                   View recovery
                 </Link>

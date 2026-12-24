@@ -19,8 +19,7 @@ export function BundleUploadView() {
   }
   const checked = result?.kind === "CHECKED" ? result : null;
   return (
-    <div className="stack receipt-print" style={{ maxWidth: 640, margin: "48px auto", padding: "0 20px" }}>
-      <h1>Offline receipt check</h1>
+    <div className="stack receipt-print" style={{ maxWidth: 640, paddingTop: 28 }}>
       <p>
         <strong>OFFLINE INTEGRITY CHECK.</strong> The file stays in this browser. The check only tests that the bundle agrees with itself.
         It does not prove who issued it, that any transfer happened, or that anything is final now.

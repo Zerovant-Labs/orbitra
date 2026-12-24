@@ -24,7 +24,7 @@ import {
   type Payee,
 } from "../../client";
 import { AppFrame } from "../app-shell";
-import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv } from "./transfer-bits";
+import { AlertBox, Badge, Card, CardHead, Empty, Field, GuardNotice, Icon, Kv, QuoteClock } from "./transfer-bits";
 
 export function ApprovalsView() {
   const { state, guard, prepareIntentOperation, cancelTransferIntent } = useTreasury();
@@ -150,6 +150,7 @@ export function ApprovalsView() {
                     <div style={{ marginTop: 15 }}>
                       <Kv label="Policy digest"><code>{item.intent.digest}</code></Kv>
                       <Kv label="Deadline (UTC)"><span className="num">{item.intent.deadline}</span></Kv>
+                      <QuoteClock expiresAt={item.quoteExpiresAt} />
                     </div>
                     <div style={{ marginTop: 12 }}>
                       <label htmlFor={`ap-reject-reason-${item.intent.id}`} className="small" style={{ display: "block", marginBottom: 4 }}>
@@ -200,20 +201,11 @@ export function ApprovalsView() {
           )}
         </Card>
 
-        <div className="grid g3">
-          <Card labelledBy="ap-digest-h">
-            <CardHead title="Policy digest" id="ap-digest-h" />
-            <p className="small">Check the policy version and complete payment details. Approval applies to the bound digest only.</p>
-          </Card>
-          <Card labelledBy="ap-signer-h">
-            <CardHead title="Signer" id="ap-signer-h" />
-            <Kv label="Active signer"><code>{state.activeAddress || "Disconnected"}</code></Kv>
-          </Card>
-          <Card labelledBy="ap-decision-h">
-            <CardHead title="Decision" id="ap-decision-h" />
-            <p className="small">Approve signs the quorum vote; Reject prepares an on-chain void.</p>
-          </Card>
-        </div>
+        <Card labelledBy="ap-digest-h">
+          <CardHead title="How approval works" id="ap-digest-h" />
+          <Kv label="Active signer"><code>{state.activeAddress || "Disconnected"}</code></Kv>
+          <p className="small">Check the policy version and complete payment details. Approval applies to the bound digest only. Approve signs the quorum vote; Reject prepares an on-chain void.</p>
+        </Card>
 
         <InvoiceAcceptancePanel />
 

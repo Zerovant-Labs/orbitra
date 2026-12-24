@@ -50,30 +50,30 @@ interface LightTheme {
 
 const THEMES: Record<HeroLight, LightTheme> = {
   ember: {
-    base: "#0c0b0e",
-    glowInner: "rgba(232, 168, 146, 0.11)",
-    glowMid: "rgba(182, 138, 168, 0.05)",
-    glowOuter: "rgba(12, 11, 14, 0)",
-    smoke: ["#524854", "#6e5c68", "#8f6d6c", "#3d3540"],
-    smokeAlpha: 0.48,
+    base: "#1e1e1f",
+    glowInner: "rgba(99, 179, 237, 0.07)",
+    glowMid: "rgba(185, 168, 238, 0.04)",
+    glowOuter: "rgba(30,30,31, 0)",
+    smoke: ["#3a3a3e", "#48484d", "#535765", "#2f2f33"],
+    smokeAlpha: 0.4,
     embers: [
-      { core: "#fff7e6", glow: "rgba(255, 198, 138, 0.82)", trail: "rgba(255, 164, 108, 0)" },
-      { core: "#ffe2bd", glow: "rgba(248, 168, 116, 0.76)", trail: "rgba(232, 136, 98, 0)" },
-      { core: "#ffd0b8", glow: "rgba(226, 146, 168, 0.68)", trail: "rgba(210, 120, 150, 0)" },
+      { core: "#f4f4f6", glow: "rgba(99, 179, 237, 0.6)", trail: "rgba(99, 179, 237, 0)" },
+      { core: "#f4f4f6", glow: "rgba(185, 168, 238, 0.55)", trail: "rgba(185, 168, 238, 0)" },
+      { core: "#f4f4f6", glow: "rgba(111, 207, 208, 0.5)", trail: "rgba(111, 207, 208, 0)" },
     ],
     isLight: false,
   },
   light: {
-    base: "#f2ede4",
-    glowInner: "rgba(255, 202, 150, 0.36)",
-    glowMid: "rgba(247, 214, 182, 0.18)",
-    glowOuter: "rgba(242, 237, 228, 0)",
-    smoke: ["#fffaf2", "#fce7d2", "#f4d5c0", "#e6ecf7"],
+    base: "#f7f7f7",
+    glowInner: "rgba(160, 162, 172, 0.14)",
+    glowMid: "rgba(184, 190, 208, 0.10)",
+    glowOuter: "rgba(247,247,247, 0)",
+    smoke: ["#ffffff", "#ececee", "#e2e2e6", "#e8eaf1"],
     smokeAlpha: 0.26,
     embers: [
-      { core: "#ffffff", glow: "rgba(255, 186, 112, 0.52)", trail: "rgba(240, 164, 94, 0)" },
-      { core: "#fff7e2", glow: "rgba(242, 154, 78, 0.48)", trail: "rgba(224, 128, 60, 0)" },
-      { core: "#fff2d4", glow: "rgba(228, 126, 72, 0.44)", trail: "rgba(196, 108, 68, 0)" },
+      { core: "#ffffff", glow: "rgba(23, 105, 170, 0.3)", trail: "rgba(23, 105, 170, 0)" },
+      { core: "#ffffff", glow: "rgba(106, 82, 179, 0.28)", trail: "rgba(106, 82, 179, 0)" },
+      { core: "#ffffff", glow: "rgba(15, 124, 128, 0.26)", trail: "rgba(15, 124, 128, 0)" },
     ],
     isLight: true,
   },
@@ -95,7 +95,7 @@ function buildFallbackPuffCanvas(): HTMLCanvasElement {
   for (const [bx, by, br, ba] of blobs) {
     const rg = g.createRadialGradient(bx, by, 4, bx, by, br);
     rg.addColorStop(0, `rgba(255,255,255,${ba})`);
-    rg.addColorStop(0.55, `rgba(230,224,212,${ba * 0.48})`);
+    rg.addColorStop(0.55, `rgba(220,220,222,${ba * 0.48})`);
     rg.addColorStop(1, "rgba(255,255,255,0)");
     g.fillStyle = rg;
     g.beginPath();
@@ -152,10 +152,10 @@ function makeStarSprite(core: string, glow: string, isLight: boolean): HTMLCanva
   const rg = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
   if (isLight) {
     rg.addColorStop(0, "rgba(255,255,255,1)");
-    rg.addColorStop(0.14, "rgba(255,232,172,0.92)");
-    rg.addColorStop(0.36, "rgba(235,142,58,0.52)");
-    rg.addColorStop(0.68, "rgba(235,142,58,0.14)");
-    rg.addColorStop(1, "rgba(235,142,58,0)");
+    rg.addColorStop(0.14, "rgba(212,212,215,0.92)");
+    rg.addColorStop(0.36, "rgba(142,142,151,0.52)");
+    rg.addColorStop(0.68, "rgba(142,142,151,0.14)");
+    rg.addColorStop(1, "rgba(142,142,151,0)");
   } else {
     rg.addColorStop(0, core);
     rg.addColorStop(0.22, glow);
@@ -167,7 +167,7 @@ function makeStarSprite(core: string, glow: string, isLight: boolean): HTMLCanva
   g.arc(mid, mid, mid, 0, Math.PI * 2);
   g.fill();
   if (isLight) {
-    g.strokeStyle = "rgba(210,112,38,0.58)";
+    g.strokeStyle = "rgba(119,119,129,0.58)";
     g.lineWidth = 1.1;
     g.beginPath();
     g.moveTo(mid - 18, mid);
@@ -190,9 +190,9 @@ function makeDotSprite(core: string, glow: string, isLight: boolean): HTMLCanvas
   const rg = g.createRadialGradient(mid, mid, 0, mid, mid, mid);
   if (isLight) {
     rg.addColorStop(0, "#ffffff");
-    rg.addColorStop(0.18, "rgba(255,222,148,0.92)");
-    rg.addColorStop(0.45, "rgba(228,130,52,0.42)");
-    rg.addColorStop(1, "rgba(228,130,52,0)");
+    rg.addColorStop(0.18, "rgba(199,199,204,0.92)");
+    rg.addColorStop(0.45, "rgba(135,135,145,0.42)");
+    rg.addColorStop(1, "rgba(135,135,145,0)");
   } else {
     rg.addColorStop(0, core);
     rg.addColorStop(0.28, glow);
@@ -216,12 +216,12 @@ function makeTailSprite(core: string, glow: string, isLight: boolean): HTMLCanva
   if (!g) return c;
   const grad = g.createLinearGradient(4, S - 4, S - 4, 4);
   if (isLight) {
-    grad.addColorStop(0, "rgba(228,130,52,0)");
-    grad.addColorStop(0.45, "rgba(232,138,58,0.28)");
-    grad.addColorStop(0.84, "rgba(242,164,82,0.68)");
+    grad.addColorStop(0, "rgba(135,135,145,0)");
+    grad.addColorStop(0.45, "rgba(141,141,149,0.28)");
+    grad.addColorStop(0.84, "rgba(158,158,166,0.68)");
     grad.addColorStop(1, "rgba(255,248,224,0.95)");
   } else {
-    grad.addColorStop(0, "rgba(255,90,30,0)");
+    grad.addColorStop(0, "rgba(138,138,147,0)");
     grad.addColorStop(0.42, withRgbaAlpha(glow, 0.26));
     grad.addColorStop(0.82, glow);
     grad.addColorStop(1, core);
@@ -236,25 +236,6 @@ function makeTailSprite(core: string, glow: string, isLight: boolean): HTMLCanva
   return c;
 }
 
-function makeHazeSprite(hex: string, alpha: number): HTMLCanvasElement {
-  const S = 192;
-  const c = document.createElement("canvas");
-  c.width = S;
-  c.height = S;
-  const g = c.getContext("2d");
-  if (!g) return c;
-  const mid = S / 2;
-  const rg = g.createRadialGradient(mid, mid, 6, mid, mid, mid);
-  rg.addColorStop(0, hex);
-  rg.addColorStop(0.55, hex);
-  rg.addColorStop(1, "rgba(0,0,0,0)");
-  g.globalAlpha = alpha;
-  g.fillStyle = rg;
-  g.beginPath();
-  g.arc(mid, mid, mid, 0, Math.PI * 2);
-  g.fill();
-  return c;
-}
 
 function useSmokeAndEmbers(light: HeroLight) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -279,17 +260,6 @@ function useSmokeAndEmbers(light: HeroLight) {
     const tailSprites = theme.embers.map((tone) =>
       makeTailSprite(tone.core, tone.glow, theme.isLight),
     );
-    const hazeSprites = theme.isLight
-      ? [
-          makeHazeSprite("#f8dec4", 0.24),
-          makeHazeSprite("#f5cfb2", 0.18),
-          makeHazeSprite("#e6ecf7", 0.16),
-        ]
-      : [
-          makeHazeSprite("#e6b3a3", 0.055),
-          makeHazeSprite("#b89ec4", 0.045),
-          makeHazeSprite("#7d6c7a", 0.05),
-        ];
 
     const bgCanvas = document.createElement("canvas");
     let W = 1440;
@@ -300,12 +270,7 @@ function useSmokeAndEmbers(light: HeroLight) {
       bgCanvas.height = Math.max(1, H);
       const bg = bgCanvas.getContext("2d");
       if (!bg) return;
-      if (theme.isLight) {
-        bg.fillStyle = theme.base;
-        bg.fillRect(0, 0, W, H);
-      } else {
-        bg.clearRect(0, 0, W, H);
-      }
+      bg.clearRect(0, 0, W, H); // transparent, so the page column rails show through
       const r = Math.max(1, W * 0.85);
       const g = bg.createRadialGradient(
         W * (theme.isLight ? 0.7 : 0.68),
@@ -324,29 +289,21 @@ function useSmokeAndEmbers(light: HeroLight) {
 
       if (theme.isLight) {
         const g2 = bg.createRadialGradient(W * 0.26, H * 0.2, 20, W * 0.26, H * 0.2, W * 0.55);
-        g2.addColorStop(0, "rgba(255, 228, 198, 0.34)");
-        g2.addColorStop(1, "rgba(246, 244, 239, 0)");
+        g2.addColorStop(0, "rgba(225,225,228, 0.34)");
+        g2.addColorStop(1, "rgba(242,242,243, 0)");
         bg.fillStyle = g2;
         bg.fillRect(0, 0, W, H);
       } else {
         const g2 = bg.createRadialGradient(W * 0.24, H * 0.26, 20, W * 0.24, H * 0.26, W * 0.74);
-        g2.addColorStop(0, "rgba(224, 166, 148, 0.06)");
-        g2.addColorStop(0.55, "rgba(170, 142, 190, 0.03)");
+        g2.addColorStop(0, "rgba(183,183,189, 0.06)");
+        g2.addColorStop(0.55, "rgba(162,162,170, 0.03)");
         g2.addColorStop(1, "rgba(0,0,0,0)");
         bg.fillStyle = g2;
         bg.fillRect(0, 0, W, H);
       }
     };
 
-    // Only 6 soft low-res drifting haze clouds for atmospheric depth (0.15ms/frame total!)
-    const hazes = Array.from({ length: 6 }, (_, i) => ({
-      spriteIdx: i % hazeSprites.length,
-      xFrac: 0.1 + (i * 0.17) % 0.9,
-      yFrac: 0.2 + (i * 0.19) % 0.8,
-      size: 460 + (i % 3) * 160,
-      speed: 8 + (i % 3) * 4,
-      phase: i * 1.1,
-    }));
+
 
     const embers: Ember[] = [];
     const EMBER_COUNT = 120;
@@ -399,6 +356,7 @@ function useSmokeAndEmbers(light: HeroLight) {
     let simTime = 1.8;
     let lastTs = performance.now();
     let rafId = 0;
+    let drawn = false;
 
     const schedule = () => {
       if (!reducedMotion && mounted && inView && !document.hidden && rafId === 0) {
@@ -409,6 +367,12 @@ function useSmokeAndEmbers(light: HeroLight) {
 
     const renderFrame = (now: number) => {
       rafId = 0;
+      /* Cap at 60fps: 120Hz screens would otherwise repaint twice as often for the same motion. */
+      if (drawn && !reducedMotion && now - lastTs < 15) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+      drawn = true;
       try {
         const rawDt = (now - lastTs) / 1000;
         const dt = reducedMotion || !Number.isFinite(rawDt) ? 0 : Math.max(0, Math.min(0.05, rawDt));
@@ -417,27 +381,8 @@ function useSmokeAndEmbers(light: HeroLight) {
 
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
-        if (theme.isLight) {
-          ctx.fillStyle = theme.base;
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-        } else {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height); // transparent, so the page column rails show through
         ctx.drawImage(bgCanvas, 0, 0, canvas.width, canvas.height);
-
-        // Soft ambient atmospheric haze (6 cached sprites)
-        for (const h of hazes) {
-          if (!reducedMotion) {
-            h.yFrac -= (h.speed * dt) / Math.max(400, H);
-            if (h.yFrac < -0.35) h.yFrac = 1.25;
-          }
-          const hx = h.xFrac * W + Math.sin(simTime * 0.35 + h.phase) * 28;
-          const hy = h.yFrac * H;
-          const hs = hazeSprites[h.spriteIdx];
-          if (hs) {
-            ctx.drawImage(hs, hx - h.size * 0.5, hy - h.size * 0.5, h.size, h.size);
-          }
-        }
 
         // 120 glowing, fluttering, twinkling fireflies using ONLY cached sprites (zero gradient allocs!)
         ctx.globalCompositeOperation = theme.isLight ? "source-over" : "lighter";
@@ -578,7 +523,7 @@ export function AnimatedShaderHero({
   secondaryCta = { label: "Explore the docs", href: "/docs" },
   verdicts = DEFAULT_VERDICTS,
   modeBadge,
-  proofBadge = "No published testnet proof yet.",
+  proofBadge = "CCTP verified on testnet by CLI, both directions.",
   rightSlot,
   className = "",
 }: AnimatedShaderHeroProps) {

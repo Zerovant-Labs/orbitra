@@ -2753,6 +2753,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(c03::routes())
         .merge(incidents::routes())
         .fallback(fallback_not_found)
+        .layer(axum::middleware::from_fn(auth::contract_error_scope))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             persist_after_mutation,
@@ -3247,6 +3248,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         OrbitraMode::Testnet => {
             let env = TestnetEnv::from_process();
             let config = load_testnet_config(&env).map_err(std::io::Error::other)?;
+            rails::check_testnet_env(&|k| std::env::var(k).ok()).map_err(std::io::Error::other)?;
             let listener = tokio::net::TcpListener::bind(bind).await?;
             let prefixed_digest = if config.spec_digest.starts_with("0x") {
                 config.spec_digest.clone()

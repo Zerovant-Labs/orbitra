@@ -32,7 +32,7 @@ export function TransferForm() {
   const [assetKey, setAssetKey] = useState<AssetKey>("usdcStellar");
   const asset = assetIds[assetKey];
   const [route, setRoute] = useState<RouteId>("cctp-stellar-sepolia-usdc-v1");
-  const [gross, setGross] = useState("10000000");
+  const [gross, setGross] = useLocalDefault(state.mode, "10000000");
   const [beneficiary, setBeneficiary] = useLocalDefault(state.mode, FIXTURE_IDS.sepoliaBeneficiary);
   const [action, setAction] = useState<Action>("REFERENCE_DEPOSIT");
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -91,6 +91,11 @@ export function TransferForm() {
 
   function handleRouteSelect(nextRoute: RouteId) {
     setRoute(nextRoute);
+    const sourceNetwork = nextRoute === "cctp-sepolia-stellar-usdc-v1" ? "eip155:11155111" : "stellar:testnet";
+    const source = state.accounts.find(
+      (a) => a.treasuryId === state.activeTreasuryId && a.enabled && a.network === sourceNetwork,
+    );
+    if (source) setAccountId(source.id);
     if (nextRoute === "cctp-stellar-sepolia-usdc-v1") {
       setAssetKey("usdcStellar");
       if (state.mode === "LOCAL") setBeneficiary(FIXTURE_IDS.sepoliaBeneficiary);
@@ -137,6 +142,19 @@ export function TransferForm() {
         <div className="stack">
           <Card labelledBy="nt-source-h">
             <CardHead title="Source" id="nt-source-h" />
+            <div role="group" aria-label="Transfer direction" className="flex wraprow" style={{ gap: 8, marginBottom: 12 }}>
+              {([["cctp-stellar-sepolia-usdc-v1", "Stellar \u2192 Sepolia"], ["cctp-sepolia-stellar-usdc-v1", "Sepolia \u2192 Stellar"]] as const).map(([id, label]) => {
+                const on = routeMeta.destNetwork === (id === "cctp-stellar-sepolia-usdc-v1" ? "eip155:11155111" : "stellar:testnet");
+                return (
+                  <button key={id} type="button" className={`btn s ${on ? "primary" : ""}`} aria-pressed={on} onClick={() => handleRouteSelect(id)}>
+                    {label} USDC
+                  </button>
+                );
+              })}
+            </div>
+            {routeMeta.destNetwork === "stellar:testnet" ? (
+              <p className="small" style={{ marginBottom: 12 }}>Assisted funding: your Ethereum wallet signs on Sepolia. The active policy must still list this route.</p>
+            ) : null}
             <div className="form-grid">
               <Field label="Source treasury account" htmlFor="nt-account" full>
                 <select id="nt-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>

@@ -66,7 +66,7 @@ export async function runSuite({ browser, stack, data, shots }) {
       await settle(page);
     };
     const pickWallet = async (page) => {
-      await page.getByTestId("top-left-wallet-picker").click();
+      await page.getByTestId("wallet-picker").click();
       await page.locator("dialog[open] button", { hasText: "Varial" }).first().click();
     };
     const connectWallet = async (page) => {
@@ -260,6 +260,8 @@ export async function runSuite({ browser, stack, data, shots }) {
       await go(admin.page, "/accounts");
       const before = admin.wallet.signed;
       await admin.page.waitForFunction(() => document.querySelector("#acc-addr")?.value); // filled once the wallet is restored
+      // The address can be pre-filled from the session before the signer is back; linking then has nothing to sign with.
+      await admin.page.waitForFunction(() => /Active wallet scope\s*stellar:testnet/.test(document.querySelector("#main-content")?.innerText ?? ""));
       const linked = admin.page.waitForResponse((r) => r.url().endsWith("/accounts") && r.request().method() === "POST");
       await admin.page.getByRole("button", { name: /Link Stellar account/ }).click();
       assert((await linked).status() < 300, `API answered ${(await linked).status()}`);
@@ -369,7 +371,7 @@ export async function runSuite({ browser, stack, data, shots }) {
     });
     await check("J03", "a final transfer offers no signing or cancellation", async () => {
       await go(admin.page, `/transfers/${data.intents.completed}`);
-      for (const name of ["Prepare transaction", "Submit reference", "Cancel intent"]) {
+      for (const name of ["Prepare transaction", "Cancel intent"]) {
         assert(await admin.page.getByRole("button", { name }).isDisabled(), `${name} is enabled on a completed transfer`);
       }
     });
@@ -387,7 +389,7 @@ export async function runSuite({ browser, stack, data, shots }) {
     await check("J05", "unknown submission blocks resending", async () => {
       await go(admin.page, `/transfers/${data.intents.unknown}`);
       await main(admin.page).getByText("Submission unresolved. Do not send again.").first().waitFor();
-      for (const name of ["Prepare transaction", "Submit reference", "Cancel intent"]) assert(await admin.page.getByRole("button", { name }).isDisabled(), `${name} enabled`);
+      for (const name of ["Prepare transaction", "Cancel intent"]) assert(await admin.page.getByRole("button", { name }).isDisabled(), `${name} enabled`);
       for (const route of ["", "/transfers", "/policies", "/agents", "/settings"]) {
         await go(admin.page, route);
         await main(admin.page).getByText("Checking the original transaction").first().waitFor();
@@ -574,22 +576,6 @@ export async function runSuite({ browser, stack, data, shots }) {
           }));
         }
         assert(/skip/i.test(seen[0].text), `${url}: first stop is "${seen[0].text}"`);
-        // The theme dial draws its ring on a canvas, so compare pixels instead of CSS.
-        // 25 Tabs can wrap a short mobile page and reach the dial twice, so judge every stop on it.
-        const dials = seen.filter((e) => e.text === "Light theme" && !e.ring);
-        if (dials.length) {
-          const knob = page.getByRole("switch", { name: "Light theme" }).first();
-          const picture = async () => (await knob.locator("xpath=..").screenshot({ animations: "disabled" })).toString("base64");
-          await knob.blur();
-          await page.waitForTimeout(400);
-          const plain = await picture();
-          await page.keyboard.press("Shift+Tab");
-          await page.keyboard.press("Tab");
-          await knob.focus();
-          await page.waitForTimeout(400);
-          const ring = (await picture()) !== plain;
-          for (const d of dials) d.ring = ring;
-        }
         const bad = seen.filter((e) => e.tag !== "BODY" && (!e.ring || e.hidden || e.positive));
         assert(bad.length === 0, `${url}: ${JSON.stringify(bad.slice(0, 3))}`);
         assert(new Set(seen.map((e) => e.tag + e.text)).size > 5, `${url}: focus is trapped`);
@@ -609,7 +595,7 @@ export async function runSuite({ browser, stack, data, shots }) {
       assert(bad.length === 0, bad.join(" | "));
     });
     await check("A11Y", "wallet dialog closes with Escape and returns focus", async () => {
-      const trigger = admin.page.getByTestId("top-left-wallet-picker");
+      const trigger = admin.page.getByTestId("wallet-picker");
       await trigger.focus();
       await admin.page.keyboard.press("Enter");
       await admin.page.locator("dialog[open]").waitFor();

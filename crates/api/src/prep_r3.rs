@@ -1821,6 +1821,7 @@ mod tests {
                     account_network: NetworkId::StellarTestnet,
                 },
             );
+            let contract_proposer = "GCEKZQERKKLQHZI7VWPNLVMYXTHBVQSQC5BXDCFOFJAAUSHRVYZ4TLLC";
             let i_row_no = s.alloc_row_no();
             s.intents.insert(
                 intent_id.to_owned(),
@@ -1847,7 +1848,8 @@ mod tests {
                         network_hash: [0x33; 32],
                         version: 1,
                         policy_hash: [0x44; 32],
-                        proposer: admin_g.clone(),
+                        // Not the approver: the contract (and API) refuse self-approval.
+                        proposer: contract_proposer.to_owned(),
                         grant_id: [0; 32],
                         route: 1,
                         chain_id: 11_155_111,
@@ -2035,6 +2037,34 @@ mod tests {
         }
 
         assert!(backend.store.read().unwrap().preparations.is_empty());
+
+        // A held reservation is on chain: an off-chain cancel must not pretend to free it.
+        {
+            let mut s = backend.store.write().unwrap();
+            let agg = s.intents.get_mut(intent_id).unwrap();
+            agg.intent.status = orbitra_rail_common::Status::Reserved;
+            agg.reservation = Some(orbitra_rail_common::Reservation {
+                id: "00000000-0000-4000-8000-000000000019".to_owned(),
+                org_id: org_id.to_owned(),
+                intent_id: intent_id.to_owned(),
+                gross: "10000000".to_owned(),
+                asset: agg.bound.source_asset.clone(),
+                expires_at: agg.intent.deadline.clone(),
+                state: orbitra_rail_common::ReservationState::Held,
+            });
+        }
+        let cancel_r = client
+            .post(format!("{base}/api/v1/intents/{intent_id}/cancel"))
+            .header("Origin", "https://orbitra.79-137-204-191.nip.io")
+            .header("Cookie", &cookie)
+            .header(CSRF_HEADER, &csrf)
+            .header("idempotency-key", "44444444-4444-4444-8444-444444444430")
+            .header("Content-Type", "application/json")
+            .body(r#"{"reason":"test"}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cancel_r.status(), reqwest::StatusCode::CONFLICT);
     }
 
     #[tokio::test]

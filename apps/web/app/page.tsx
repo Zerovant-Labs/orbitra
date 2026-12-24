@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { EVIDENCE_BADGE_MAP, FIXTURE_SCENARIOS, LIVE_TESTNET_PROOFS, getCanonicalRoutes, getCanonicalUrl, getOrbitraMode } from "../src/docs";
+import { EVIDENCE_BADGE_MAP, LIVE_TESTNET_PROOFS, getCanonicalRoutes, getCanonicalUrl, getOrbitraMode } from "../src/docs";
+import { CCTP_CLI_PROOFS } from "../src/cctp-proof";
 import { HeroStarfieldCanvas } from "../src/components/ui/animated-shader-hero";
 import { FlowSteps } from "../src/ui/home/flow-steps";
 import { HeroGraph } from "../src/ui/home/hero-graph";
 import { Icon, Pill } from "../src/ui/home/icon";
 import { EthMark, StellarMark } from "../src/ui/home/orbit-art";
-import { Card, Feature, Permissions, RecoveryGraphic, RouteTable } from "../src/ui/home/sections";
+import { OutcomeFlow } from "../src/ui/home/outcome-flow";
+import { Card, Feature, RouteTable } from "../src/ui/home/sections";
 
 export const metadata: Metadata = {
   title: "One treasury. Multiple chains. Verify every outcome. | Orbitra",
@@ -37,7 +39,6 @@ export default function HomePage() {
     const b = EVIDENCE_BADGE_MAP[r.capability.evidence];
     evidence[r.capability.route] = { label: b.label, tone: TONE[b.tone] ?? "" };
   }
-  const recoverable = FIXTURE_SCENARIOS.find((s) => s.id === "recoverable") ?? FIXTURE_SCENARIOS[1];
   const proofs = LIVE_TESTNET_PROOFS.slice(3, 6);
 
   return (
@@ -148,6 +149,16 @@ export default function HomePage() {
             <Feature icon="transfer" title="Independent rails" desc="Circle CCTP V2 for test USDC, LayerZero OFT for ORBLZ and Axelar ITS for ORBAX." href="/integrations" label="Explore routes" />
             <Feature icon="recovery" title="Recoverable settlement" desc="If a supported deposit fails after funds arrive, the eligible claim remains isolated in the vault." href="/demo" label="Inspect failure path" />
           </div>
+          <div className="outcome-story">
+            <h3>When a deposit fails.</h3>
+            <p>
+              The bridge can succeed and the deposit can still fail. On supported routes, Orbitra keeps the funds set aside for the rightful recipient until they are retried or reclaimed.
+            </p>
+            <OutcomeFlow />
+            <Link href="/demo" className="textlink">
+              {isTestnet ? "Replay the failure scenario" : "Inspect the failure scenario"} <Icon name="arrow" />
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -157,36 +168,28 @@ export default function HomePage() {
             <div className="eyebrow">Settlement lifecycle</div>
             <h2>From intent to verified outcome.</h2>
             <p>Each step leaves a receipt, and arriving is never counted as finished.</p>
-            <span className="flow-scroll-hint" aria-hidden="true">
-              <i />
-              Scroll to step through
-            </span>
           </div>
-          <div id="home-flow">
-            <FlowSteps />
-          </div>
+          <FlowSteps />
         </div>
       </section>
 
       <section className="section rule">
-        <div className="wrap grid g2 recovery-split" style={{ alignItems: "center", gap: 48 }}>
-          <div>
-            <div className="eyebrow">Recovery boundaries</div>
-            <h2 style={{ fontSize: "clamp(32px,4vw,52px)", letterSpacing: "-.05em" }}>
-              When a deposit fails.
-            </h2>
-            <p style={{ fontSize: "16.5px", margin: "18px 0 22px" }}>
-              The bridge can succeed and the deposit can still fail. On supported routes, Orbitra keeps the funds set aside for the rightful recipient until they are retried or reclaimed.
-            </p>
-            <Link href="/demo" className="textlink">
-              {isTestnet ? "Replay the failure scenario" : "Inspect the failure scenario"} <Icon name="arrow" />
+        <div className="wrap">
+          <div className="between wraprow section-title">
+            <div>
+              <div className="eyebrow">Routes</div>
+              <h2>Three routes, different assets.</h2>
+              <p>Four one-way routes. Each states which asset moves and whom you are trusting.</p>
+            </div>
+            <Link href="/integrations" className="btn">
+              Explore integrations <Icon name="arrow" />
             </Link>
           </div>
-          <RecoveryGraphic
-            gross={recoverable.sourceGross}
-            fee={recoverable.actualFee}
-            claim={recoverable.claimRemaining}
-          />
+          <RouteTable evidence={evidence} testnet={isTestnet} />
+          <p style={{ marginTop: 18 }}>
+            Trust assumptions: each route depends on its provider (Circle attestation, LayerZero verification and execution, or Axelar verifiers). The
+            contracts are not independently audited. <Link href="/security" className="textlink">Read the security boundaries</Link>.
+          </p>
         </div>
       </section>
 
@@ -199,7 +202,7 @@ export default function HomePage() {
               <p>
                 {isTestnet
                   ? "Recorded testnet transactions with explorer links."
-                  : "No published testnet proof yet. Fixture walkthroughs are not live evidence."}
+                  : "CCTP verified on testnet by CLI, both directions. The walkthroughs on this site use sample data."}
               </p>
             </div>
             <Link href="/demo" className="btn">
@@ -226,61 +229,22 @@ export default function HomePage() {
             </div>
           ) : (
             <Card>
-              <div className="between">
-                <Pill tone="warn">Unverified</Pill>
-              </div>
-              <h3 style={{ margin: "16px 0 8px" }}>No published testnet proof yet.</h3>
-              <p className="small">Transaction references appear here once testnet proof is published.</p>
+              <Pill tone="brand">CCTP testnet round trip</Pill>
+              <p className="small" style={{ margin: "14px 0" }}>Test tokens only. Run by CLI, not by this API or web app.</p>
+              <ul>
+                {CCTP_CLI_PROOFS.map((p) => (
+                  <li key={p.url} style={{ marginBottom: 8 }}>
+                    <a className="textlink" href={p.url} target="_blank" rel="noopener noreferrer">
+                      {p.label} ({p.chain}) <Icon name="external" size={13} />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <Link className="textlink" href={`/verify?hash=${CCTP_CLI_PROOFS[0]!.url.split("/").pop()}`}>
+                Verify a transaction here <Icon name="arrow" size={13} />
+              </Link>
             </Card>
           )}
-        </div>
-      </section>
-
-      <section className="section rule">
-        <div className="wrap">
-          <div className="between wraprow section-title">
-            <div>
-              <div className="eyebrow">Routes</div>
-              <h2>Three routes, different assets.</h2>
-              <p>Four one-way routes. Each states which asset moves and whom you are trusting.</p>
-            </div>
-            <Link href="/integrations" className="btn">
-              Explore integrations <Icon name="arrow" />
-            </Link>
-          </div>
-          <RouteTable evidence={evidence} testnet={isTestnet} />
-        </div>
-      </section>
-
-      <section className="section rule">
-        <div className="wrap">
-          <div className="section-intro">
-            <div className="eyebrow">Separation of duties</div>
-            <h2>
-              Human-defined policy. Agents propose. Authorized people decide.
-            </h2>
-          </div>
-          <p style={{ marginBottom: 18 }}>
-            Trust assumptions: each route depends on its provider (Circle attestation, LayerZero verification and execution, or Axelar verifiers). The
-            contracts are not independently audited. <Link href="/security" className="textlink">Read the security boundaries</Link>.
-          </p>
-          <Card className="flush">
-            <Permissions />
-          </Card>
-        </div>
-      </section>
-
-      <section className="section rule">
-        <div className="wrap">
-          <div className="section-intro">
-            <div className="eyebrow">Who it is for</div>
-            <h2>For finance teams, fintechs and developers.</h2>
-          </div>
-          <div className="grid g3">
-            <Feature icon="shield" title="Treasury admin" desc="Review policy versions and approve exact intent digests." href="/app/policies" label="Review policies" />
-            <Feature icon="transfer" title="Finance operator" desc="Prepare and sign dispatch transactions after authorization." href="/app/transfers" label="Inspect transfers" />
-            <Feature icon="audit" title="Auditor" desc="Inspect events, evidence, account balances and reconciliation." href="/app/audit" label="Explore audit trail" />
-          </div>
         </div>
       </section>
 

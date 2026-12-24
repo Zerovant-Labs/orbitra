@@ -267,7 +267,7 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
         assert blend_metrics["navBackdrop"] == "none", (
             f"Frosted glass detected on .pub-nav: {blend_metrics}"
         )
-        assert page.locator('[data-testid="top-left-wallet-picker"]').count() == 0, (
+        assert page.locator('[data-testid="wallet-picker"]').count() == 0, (
             "Wallet picker must not appear in public landing navbar"
         )
 
@@ -348,7 +348,7 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
             timeout=12000,
         )
         page.wait_for_timeout(150)
-        app_trigger = page.locator('.app-top-left [data-testid="top-left-wallet-picker"]')
+        app_trigger = page.locator('.app-top [data-testid="wallet-picker"]')
         assert app_trigger.count() == 1, "Top-left wallet picker missing in .app-top-left"
         app_anim = page.evaluate(
             """() => {

@@ -297,6 +297,11 @@ export function clearPendingIntentSnapshot(
   storage?.removeItem(PENDING_INTENT_STORAGE_KEY);
 }
 
+/** The API accepts only lowercase EVM addresses; wallets and explorers show the checksummed form. */
+export function lowercaseEvmAddress(_key: string, value: unknown): unknown {
+  return typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value) ? value.toLowerCase() : value;
+}
+
 export class OrbitraSessionClient {
   readonly #baseUrl: URL;
   readonly #fetchFn: typeof globalThis.fetch;
@@ -347,6 +352,20 @@ export class OrbitraSessionClient {
     return !Number.isFinite(exp) || nowMs >= exp;
   }
 
+  /** An empty id would turn `/treasuries/{id}/x` into `//x`, which the service cannot route. */
+  static assertScopedPath(apiPath: string): void {
+    const path = apiPath.split("?")[0]!;
+    if (path.includes("//") || path.endsWith("/")) {
+      throw new SessionError(400, {
+        code: "INVALID_REQUEST",
+        message: "No treasury is selected.",
+        nextStep: "Create or select a treasury first.",
+        retryable: false,
+        traceId: ZERO_TRACE,
+      });
+    }
+  }
+
   async requestJson<T>(
     method: "GET" | "POST" | "PUT" | "DELETE",
     apiPath: string,
@@ -357,6 +376,7 @@ export class OrbitraSessionClient {
       acceptStatuses?: readonly number[];
     }
   ): Promise<{ status: number; data: T; headers: Headers }> {
+    OrbitraSessionClient.assertScopedPath(apiPath);
     const basePath =
       this.#baseUrl.pathname === "/" ? "" : this.#baseUrl.pathname.replace(/\/+$/, "");
     const target = new URL(`${this.#baseUrl.origin}${basePath}${apiPath}`);
@@ -394,7 +414,7 @@ export class OrbitraSessionClient {
       response = await this.#fetchFn(target.toString(), {
         method,
         headers,
-        body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+        body: options?.body !== undefined ? JSON.stringify(options.body, lowercaseEvmAddress) : undefined,
         credentials: "include",
       });
     } catch {
@@ -1850,4 +1870,37 @@ export function planSigningResume(input: {
     return { action: "BLOCK", code: "FORBIDDEN", reason: "Connected wallet is not the authorized signer for this intent." };
   }
   return { action: "SIGN", queueSubmit: false, reason: "Authorized signer connected; sign once." };
+}
+
+const QUOTE_STORAGE_KEY = "orbitra.quotes";
+type QuoteStore = Pick<Storage, "getItem" | "setItem">;
+
+function readQuotes(storage: QuoteStore | null): Quote[] {
+  try {
+    const list: unknown = JSON.parse(storage?.getItem(QUOTE_STORAGE_KEY) ?? "[]");
+    return Array.isArray(list)
+      ? (list as Quote[]).filter((q) => typeof q?.id === "string" && /^\d+$/.test(q.gross) && typeof q.expiresAt === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The API has no quote read and the Intent record has no amount, so this browser keeps the quotes it created. */
+export function rememberQuote(storage: QuoteStore | null, quote: Quote): void {
+  try {
+    storage?.setItem(QUOTE_STORAGE_KEY, JSON.stringify([quote, ...readQuotes(storage).filter((q) => q.id !== quote.id)].slice(0, 50)));
+  } catch {
+    // Storage full or blocked: the amount is only shown until reload.
+  }
+}
+
+export function storedQuote(storage: QuoteStore | null, id: string): Quote | undefined {
+  return readQuotes(storage).find((q) => q.id === id);
+}
+
+/** Null when the quote is unknown to this browser. */
+export function quoteSecondsLeft(expiresAt: string | undefined, nowMs: number): number | null {
+  const at = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+  return Number.isFinite(at) ? Math.max(0, Math.ceil((at - nowMs) / 1000)) : null;
 }

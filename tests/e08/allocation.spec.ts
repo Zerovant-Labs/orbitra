@@ -38,36 +38,30 @@ const input = { revision: 3, quoteId: "q", policyId: "pol", deadline: "2026-12-3
 const a = { invoiceId: "i1", plan: input, nonce: H, payeeId: "pe", legId: H, factId: H, amount: "100" };
 
 describe("allocateInvoice", () => {
-  it("plan -> bind -> reserve, binding the returned digest", async () => {
+  it("with a quote: plan -> bind holds, no second reserve", async () => {
     let bound: unknown;
     const { c, calls } = fake({
       "/plans": () => plan,
       "/intents": (b) => ((bound = b), { id: "x", revision: 4 }),
-      "/allocations": () => ({ id: "al1", state: "HELD", amount: "100" }),
+      "/allocations": () => { throw new Error("must not reserve"); },
     });
     const r = await svc.allocateInvoice(c, "t1", a);
     assert.equal(r.ok, true);
     assert.deepEqual(bound, { revision: 3, digest: H, nonce: H });
-    assert.equal(calls.length, 3);
-  });
-  it("stops at bind failure; never reserves", async () => {
-    const { c, calls } = fake({
-      "/plans": () => plan,
-      "/intents": () => { throw err(409, "STATE_CONFLICT"); },
-      "/allocations": () => { throw new Error("must not reserve"); },
-    });
-    const r = await svc.allocateInvoice(c, "t1", a);
-    assert.equal(r.ok, false);
-    assert.equal((r as { stage: string }).stage, "bind");
     assert.equal(calls.length, 2);
   });
-  it("reserve PAYEE_STALE is surfaced with stage", async () => {
-    const { c } = fake({
-      "/plans": () => plan,
-      "/intents": () => ({ id: "x", revision: 4 }),
-      "/allocations": () => { throw err(409, "PAYEE_STALE"); },
-    });
+  it("stops at bind failure", async () => {
+    const { c } = fake({ "/plans": () => plan, "/intents": () => { throw err(409, "STATE_CONFLICT"); } });
     const r = await svc.allocateInvoice(c, "t1", a);
+    assert.equal((r as { stage: string }).stage, "bind");
+  });
+  it("without a quote: direct reserve only; PAYEE_STALE is surfaced with stage", async () => {
+    const direct = { ...a, plan: { ...input, quoteId: "" } };
+    const ok = fake({ "/allocations": () => ({ id: "al1", state: "HELD", amount: "100" }) });
+    assert.equal((await svc.allocateInvoice(ok.c, "t1", direct)).ok, true);
+    assert.equal(ok.calls.length, 1);
+    const stale = fake({ "/allocations": () => { throw err(409, "PAYEE_STALE"); } });
+    const r = await svc.allocateInvoice(stale.c, "t1", direct);
     assert.equal((r as { stage: string }).stage, "reserve");
     assert.equal((r as { error: { code: string } }).error.code, "PAYEE_STALE");
   });

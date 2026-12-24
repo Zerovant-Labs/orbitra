@@ -1096,8 +1096,9 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
 
     assert.match(controlsSource, /WalletConfirmationDialog/);
     assert.match(controlsSource, /WorkspaceConfirmationHost/);
-    assert.match(controlsSource, /connectBrowserWallet/);
-    assert.match(controlsSource, /verifyWalletSession/);
+    const onboardingSource = fs.readFileSync(path.join(WEB_DIR, "src/ui/views/onboarding.tsx"), "utf8");
+    assert.match(onboardingSource, /connectBrowserWallet/);
+    assert.match(onboardingSource, /verifyWalletSession/);
     assert.match(clientSource, /OrbitraSessionClient/);
     assert.match(clientSource, /connectStellarWallet/);
     assert.match(clientSource, /connectEvmWallet/);
@@ -1108,6 +1109,14 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
     assert.match(layoutSource, /data-orbitra-api/);
     assert.match(layoutSource, /ORBITRA_API_UPSTREAM/);
     assert.equal(layoutSource.includes("process.env.ORBITRA_API_UPSTREAM ?? \"http"), false);
+  });
+
+  it("refuses a path with an empty treasury id before sending it", () => {
+    const check = session.OrbitraSessionClient.assertScopedPath;
+    assert.throws(() => check("/api/v1/treasuries//suppliers"), /No treasury is selected/);
+    assert.throws(() => check("/api/v1/treasuries/"), /No treasury is selected/);
+    check("/api/v1/treasuries/t1/suppliers?cursor=a//b");
+    check("/api/v1/treasuries");
   });
 
   it("allows Compose internal http://api:8080 upstream while rejecting untrusted http hosts", async () => {
@@ -1356,6 +1365,23 @@ describe("E08-C A82 (B2B-04 / B2B-05) - supplier, invoice, verification and appr
     assert.equal(out.result.code, "WALLET_REFUSED");
     assert.equal(calls.length, 1);
     assert.match(calls[0], /\/challenge$/);
+
+    // The API revision is the supplier's, which moves independently of the payee version.
+    const bodies: unknown[] = [];
+    await svc.verifyPayeeWithSignature({
+      client: { requestJson: async (_m: string, _p: string, o: { body: unknown }) => { bodies.push(o.body); return { status: 200, data: { nonce: H1, challenge: "c", expiresAt: "2026-12-21T00:00:00Z" }, headers: new Headers() }; }, getCsrfToken: () => "x" } as never,
+      treasuryId: "t", payee: p, supplier: { ...(supplier as object), revision: 7 } as never, actorId: "r", nowMs: now, sign: async () => "sig",
+    });
+    assert.deepEqual(bodies, [{ revision: 7 }, { revision: 7, nonce: H1, signature: "sig" }]);
+
+    // A challenge the payee already signed is reused, not replaced by a new one.
+    calls.length = 0;
+    await svc.verifyPayeeWithSignature({
+      client: fakeClient, treasuryId: "t", payee: p, supplier, actorId: "r", nowMs: now,
+      proof: { nonce: H1, challenge: "shown", expiresAt: "2026-12-21T00:00:00Z" },
+      sign: async (c) => { assert.equal(c, "shown"); return ""; },
+    });
+    assert.equal(calls.length, 0);
   });
 
   it("registers operation permissions and keeps reads open to members", () => {
@@ -1433,4 +1459,19 @@ describe("E08-C A83 (SET-16 / SET-07) - directions, isolated claims, interrupted
     assert.equal(stale.action === "BLOCK" && stale.code, "STATE_CONFLICT");
     assert.equal(session.planSigningResume({ ...base, approvalExpiresAt: null }).action, "BLOCK");
   });
+});
+
+it("stored quotes survive a reload, reject bad entries and report time left", () => {
+  const data = new Map<string, string>();
+  const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+  const quote = { id: "q1", gross: "10000000", expiresAt: "2026-12-22T12:02:00Z" } as never;
+  session.rememberQuote(storage, quote);
+  assert.deepEqual(session.storedQuote(storage, "q1"), quote);
+  data.set("orbitra.quotes", JSON.stringify([{ id: "q2", gross: "1e9", expiresAt: "x" }]));
+  assert.equal(session.storedQuote(storage, "q2"), undefined);
+  data.set("orbitra.quotes", "{");
+  assert.equal(session.storedQuote(storage, "q1"), undefined);
+  assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", Date.parse("2026-12-22T12:00:00Z")), 120);
+  assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", Date.parse("2026-12-22T13:00:00Z")), 0);
+  assert.equal(session.quoteSecondsLeft(undefined, 0), null);
 });

@@ -1,16 +1,15 @@
 import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  FIXTURE_SCENARIOS,
+import { FIXTURE_SCENARIOS,
   LIVE_TESTNET_CONTRACTS,
   LIVE_TESTNET_PROOFS,
   getCanonicalUrl,
   getOrbitraMode,
 } from "../../src/docs";
+import { CCTP_CLI_PROOFS, CCTP_VERIFIED_NOTE } from "../../src/cctp-proof";
 import { DocsCodePanel } from "../../src/ui/docs/code-panel";
 import { fmt, truncHash } from "../../src/ui/demo/format";
-import { SettlementLab, SettlementReplay } from "../../src/ui/demo/replay";
 import { AlertBox, Asset, Card, Icon, Pill, Table } from "../../src/ui/primitives";
 import { RecoveryGraphic } from "../../src/ui/home/sections";
 
@@ -27,6 +26,19 @@ function ExplorerLink({ href, value }: { href: string; value: string }) {
     <a href={href} target="_blank" rel="noopener noreferrer" className="textlink mono" title={value}>
       {truncHash(value)} <Icon name="external" size={13} />
     </a>
+  );
+}
+
+/** Published testnet transactions for one step of the walkthrough; TESTNET shows these instead of fixtures. */
+function Recorded({ ids }: { ids: readonly string[] }) {
+  return (
+    <ol>
+      {LIVE_TESTNET_PROOFS.filter((p) => ids.includes(p.id)).map((p) => (
+        <li key={p.id}>
+          {p.label} ({p.chain}): <ExplorerLink href={p.explorerUrl} value={p.txHash} />
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -71,10 +83,9 @@ export default function DemoPage() {
               (eip155:11155111). Historical testnet proof L01-L08 covers CCTP V2, OFT V2 and Axelar ITS. See Service status for current health.
             </AlertBox>
           ) : (
-            <AlertBox title="Local fixture mode: not live testnet data" tone="warn">
-              Orbitra is running with ORBITRA_MODE={mode}. Testnet deployment manifests and live provider transactions have
-              not been executed or published yet. No published testnet proof yet. The replay below is a deterministic
-              local fixture.
+            <AlertBox title="Sample data preview" tone="warn">
+              Orbitra is running with ORBITRA_MODE={mode}, so the replay below is a deterministic local fixture.{" "}
+              {CCTP_VERIFIED_NOTE} Those transactions are listed below.
             </AlertBox>
           )}
         </section>
@@ -108,59 +119,92 @@ export default function DemoPage() {
                 ])}
               />
             </Card>
-          ) : (
-            <AlertBox title="No published testnet proof yet." tone="warn">
-              Live transaction hashes and external explorer links are omitted until live gates L01 through L08 pass and
-              operator proofs are signed.
-            </AlertBox>
-          )}
+          ) : null}
+          <Card className="flush table-card">
+            <div className="card-heading">
+              <div>
+                <h3>CCTP round trip</h3>
+                <p className="small">Test tokens only. Contracts were driven by CLI, not by this API or web app.</p>
+              </div>
+            </div>
+            <Table
+              label="CCTP round trip transactions"
+              heads={["Step", "Network", "Transaction"]}
+              rows={CCTP_CLI_PROOFS.map((p) => [p.label, p.chain, <ExplorerLink key="tx" href={p.url} value={p.url.split("/tx/")[1]} />])}
+            />
+          </Card>
         </section>
 
         <section id="demo-action" aria-labelledby="demo-action-h" className="stack">
           <h2 id="demo-action-h">Action</h2>
-          <p>{success.summary}</p>
-          <p className="small">
-            Synthetic fixture ID: <span className="mono">{success.intentId}</span> ({success.units})
-          </p>
-          <SettlementReplay scenarios={FIXTURE_SCENARIOS} />
+          {isTestnet ? (
+            <Recorded ids={["L03-DISPATCH", "L03-EXECUTE"]} />
+          ) : (
+            <>
+              <p>{success.summary}</p>
+              <p className="small">
+                Synthetic fixture ID: <span className="mono">{success.intentId}</span> ({success.units})
+              </p>
+              <p>
+                <Link href="/judge#replay" className="textlink">
+                  Step through the synthetic replay in Quick Preview <Icon name="arrow" />
+                </Link>
+              </p>
+            </>
+          )}
         </section>
 
         <section id="demo-lab" aria-labelledby="demo-lab-h" className="stack">
           <h2 id="demo-lab-h">Settlement Lab</h2>
-          <SettlementLab scenarios={FIXTURE_SCENARIOS} />
+          <p>
+            Try simulated rejection cases for each role.{" "}
+            <Link href="/judge#lab" className="textlink">
+              Open the Settlement Lab <Icon name="arrow" />
+            </Link>
+          </p>
         </section>
 
         <section id="demo-reclaim" aria-labelledby="demo-reclaim-h" className="stack">
           <h2 id="demo-reclaim-h">Reclaim</h2>
-          <p>{reclaim.summary}</p>
-          <p className="small">
-            SIMULATED: two synthetic fixtures with the same amounts, shown in order. Not historical records.
-          </p>
-          <ol>
-            <li>
-              Before reclaim: RECOVERABLE, open claim <span className="num">{fmt(reclaim.claimRemaining, 6)}</span> USDC
-              (fixture <span className="mono">{reclaim.intentId}</span>)
-            </li>
-            <li>
-              After reclaim: RECLAIMED, remaining claim <span className="num">{fmt(reclaimed.claimRemaining, 6)}</span> USDC
-              (fixture <span className="mono">{reclaimed.intentId}</span>)
-            </li>
-          </ol>
-          <p>
-            Immediate eligibility: a capacity rejection makes the claim RECOVERABLE, so the beneficiary can reclaim at once.
-            Timed eligibility: a claim that is still FUNDED becomes reclaimable 24 hours after funding. Only the beneficiary
-            can reclaim, once.
-          </p>
-          <RecoveryGraphic gross={reclaim.sourceGross} fee={reclaim.actualFee} claim={reclaim.actualCredit} />
+          {isTestnet ? (
+            <Recorded ids={["L04-REJECT", "L04-RECLAIM"]} />
+          ) : (
+            <>
+              <p>{reclaim.summary}</p>
+              <p className="small">
+                SIMULATED: two synthetic fixtures with the same amounts, shown in order. Not historical records.
+              </p>
+              <ol>
+                <li>
+                  Before reclaim: RECOVERABLE, open claim <span className="num">{fmt(reclaim.claimRemaining, 6)}</span> USDC
+                  (fixture <span className="mono">{reclaim.intentId}</span>)
+                </li>
+                <li>
+                  After reclaim: RECLAIMED, remaining claim <span className="num">{fmt(reclaimed.claimRemaining, 6)}</span> USDC
+                  (fixture <span className="mono">{reclaimed.intentId}</span>)
+                </li>
+              </ol>
+              <p>
+                Immediate eligibility: a capacity rejection makes the claim RECOVERABLE, so the beneficiary can reclaim at once.
+                Timed eligibility: a claim that is still FUNDED becomes reclaimable 24 hours after funding. Only the beneficiary
+                can reclaim, once.
+              </p>
+              <RecoveryGraphic gross={reclaim.sourceGross} fee={reclaim.actualFee} claim={reclaim.actualCredit} />
+            </>
+          )}
         </section>
 
         <section id="demo-replay" aria-labelledby="demo-replay-h" className="stack">
           <h2 id="demo-replay-h">Replay guide</h2>
-          <p>Reproduce local fixture verification from a clean checkout using the verified worker script and fixture suite.</p>
-          <DocsCodePanel
-            language="bash"
-            code={"bash scripts/verify-worker.sh E08\npnpm --filter @orbitra/web build"}
-          />
+          {isTestnet ? null : (
+            <>
+              <p>Reproduce local fixture verification from a clean checkout using the verified worker script and fixture suite.</p>
+              <DocsCodePanel
+                language="bash"
+                code={"bash scripts/verify-worker.sh E08\npnpm --filter @orbitra/web build"}
+              />
+            </>
+          )}
           {isTestnet ? (
             <Card className="flush table-card">
               <div className="card-heading">

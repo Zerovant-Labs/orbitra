@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { CCTP_VERIFIED_NOTE } from "../../cctp-proof";
 import type { CanonicalRouteEntry } from "../../docs";
 
 const ICONS: Record<string, string> = {
@@ -151,7 +152,7 @@ export function DataTable({
   label: string;
 }) {
   return (
-    <div className="table-scroll" tabIndex={0} role="region" aria-label={label}>
+    <div className="table-scroll stack-mobile" tabIndex={0} role="region" aria-label={label}>
       <table>
         <thead>
           <tr>
@@ -166,7 +167,7 @@ export function DataTable({
           {rows.map((row, i) => (
             <tr key={i}>
               {row.map((cell, j) => (
-                <td key={j}>{cell}</td>
+                <td key={j} data-label={typeof heads[j] === "string" ? (heads[j] as string) : undefined}>{cell}</td>
               ))}
             </tr>
           ))}
@@ -227,7 +228,7 @@ export function LiveBadge({ mode }: { mode: string }) {
   return mode === "TESTNET" ? (
     <Pill tone="success">Live testnet proof · CCTP V2 · OFT V2 · Axelar ITS</Pill>
   ) : (
-    <Pill tone="info">No published testnet proof yet.</Pill>
+    <Pill tone="info">{CCTP_VERIFIED_NOTE}</Pill>
   );
 }
 

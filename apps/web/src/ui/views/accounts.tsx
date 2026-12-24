@@ -381,7 +381,7 @@ export function AccountsView() {
               ) : (
                 <div className="flex wraprow" style={{ alignItems: "center", gap: 8 }}>
                   <Button size="s" onClick={openWalletPicker}>
-                    Open top-left wallet picker
+                    Open wallet setup
                   </Button>
                 </div>
               )}

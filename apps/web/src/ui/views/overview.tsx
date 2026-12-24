@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { EMPTY_STATE_COPY, SCREEN_STATES, formatAtomicAmount, resolveAssetDisplay, shownStatus, useTreasury, type Balance } from "../../client";
+import { FeatureGroups } from "./features";
 import { AppFrame, FeedbackBanner } from "../app-shell";
 import { Asset, StatusNotice, Card, CardHead, Icon, Kv, Pill, Stat, StatusBadge, Table, ButtonLink } from "../primitives";
 import { ChainStrip } from "../chain-strip";
@@ -84,19 +85,10 @@ export function AppOverviewView() {
             <Icon name="plus" size={16} /> New transfer
           </ButtonLink>
           <ButtonLink href="/app/onboarding">Get started</ButtonLink>
+          <ButtonLink href="/app/features">All features</ButtonLink>
         </>
       }
     >
-      {exceptions.some((i) => i.intent.status === "SUBMISSION_UNKNOWN") ? (
-        <StatusNotice kind="interrupted" nextStep="Open the intent to compare persisted evidence. Payment stays unresolved.">
-          A {state.mode === "LOCAL" ? "LOCAL fixture " : ""}submission has unknown outcome.
-        </StatusNotice>
-      ) : null}
-      {recoverable.length > 0 ? (
-        <StatusNotice kind="recovery" nextStep="Review eligible claims in Recovery.">
-          {recoverable.length} funded transfer{recoverable.length === 1 ? "" : "s"} with the action unexecuted.
-        </StatusNotice>
-      ) : null}
       <div className="grid g4">
         <Stat label="Assets tracked" value={String(isEmpty ? 0 : balances.length)} foot="Observed balances" icon="layers" />
         <Stat
@@ -129,115 +121,20 @@ export function AppOverviewView() {
         />
       </div>
 
-      <div className="app-split" style={{ marginTop: 18 }}>
-        <Card aria-labelledby="ov-balances-h">
-          <div className="card-heading">
-            <h3 id="ov-balances-h">Balances</h3>
-            <Link className="textlink" href="/app/accounts">
-              Accounts <Icon name="arrow" size={14} />
-            </Link>
-          </div>
-          {isEmpty || balances.length === 0 ? (
-            <p className="small">{SCREEN_STATES.empty}</p>
-          ) : (
-            <>
-              <p className="small" style={{ marginBottom: 20 }}>Native units · independent asset accounting</p>
-              <BalanceBars balances={balances} />
-              <hr />
-              <div className="mini-legend">
-                <span><i className="swatch" />Available</span>
-                <span><i className="swatch held" />Held</span>
-                <span><i className="swatch flight" />In flight</span>
-              </div>
-              <details className="exact">
-                <summary>Exact amounts</summary>
-                <Table
-                  label="Treasury balances table"
-                  heads={["Asset", "Available", "Held", "In flight", "Received"]}
-                  rows={balances.map((b) => {
-                    const meta = resolveAssetDisplay(b.observation.asset);
-                    const symbol = meta.symbol;
-                    return [
-                      <span key="a" title={b.observation.asset}><Asset symbol={symbol} /></span>,
-                      <RawAmountCell key="v" amount={b.available} decimals={meta.decimals} symbol={symbol} />,
-                      <span key="h" className="num">{formatAtomicAmount(b.held, meta.decimals)} {symbol}</span>,
-                      <span key="f" className="num">{formatAtomicAmount(b.inFlight, meta.decimals)} {symbol}</span>,
-                      <span key="r" className="num">{formatAtomicAmount(b.received, meta.destDecimals)} {symbol}</span>,
-                    ];
-                  })}
-                />
-              </details>
-            </>
-          )}
-        </Card>
-
-        <Card aria-labelledby="ov-treasury-h">
-          <div className="card-heading">
-            <h3 id="ov-treasury-h">Treasury</h3>
-            <Link className="textlink" href="/app/treasuries">
-              Manage <Icon name="arrow" size={14} />
-            </Link>
-          </div>
-          <div className="flex">
-            <span className="workspace-letter" style={{ width: 44, height: 44 }}>
-              {name.slice(0, 1).toUpperCase()}
-            </span>
-            <div>
-              <h3>
-                <strong>{name}</strong>
-              </h3>
-              <ChainStrip />
-            </div>
-          </div>
-          <hr />
-          <Kv label="Contract">
-            <span className="mono">{activeTreasury?.contract ?? "Unavailable"}</span>
-          </Kv>
-          <Kv label="Account bindings">{accountCount}</Kv>
-          <section aria-labelledby="ov-freshness-h">
-            <h2 id="ov-freshness-h" style={VH}>Freshness</h2>
-            <Kv label="Snapshot freshness">
-              {staleBalances ? <Pill tone="warn">Stale</Pill> : <Pill tone="info">{state.mode === "LOCAL" ? "Fixture snapshot current" : "No stale observations"}</Pill>}
-            </Kv>
-            <p className="small num">Last observed: {state.lastObservedAt}</p>
-            {staleBalances ? (
-              <FeedbackBanner stateKey="stale" nextStep="Refresh observations before signing." />
-            ) : null}
-          </section>
-          <Kv label="Authority">Soroban TreasuryPolicy</Kv>
-        </Card>
-      </div>
-
-      <div className="app-split" style={{ marginTop: 18 }}>
-        <Card className="flush table-card" aria-labelledby="ov-recent-h">
-          <div className="card-heading">
-            <div>
-              <h3 id="ov-recent-h">Recent transfers</h3>
-              <p className="small">Latest intent and observed settlement state</p>
-            </div>
-            <Link className="textlink" href="/app/transfers">
-              View all <Icon name="arrow" size={14} />
-            </Link>
-          </div>
-          {isEmpty || intents.length === 0 ? (
-            <p className="small" style={{ padding: "0 20px 20px" }}>{EMPTY_STATE_COPY.transfers}</p>
-          ) : (
-            <Table
-              label="Recent transfers"
-              heads={["Intent", "Summary", "Status"]}
-              rows={intents.slice(0, 5).map((item) => [
-                <Link key="i" className="textlink mono" href={`/app/transfers/${item.intent.id}`} title={item.intent.id} aria-label={`Intent ${item.intent.id}`}>
-                  …{item.intent.id.slice(-6)}
-                </Link>,
-                <span key="s" className="small">{item.summary}</span>,
-                <StatusBadge key="st" status={shownStatus(item)} />,
-              ])}
-            />
-          )}
-        </Card>
-
+      <div className="app-split" style={{ marginTop: 16 }}>
+        <div className="stack">
         <Card>
           <CardHead title="Action required" />
+          {exceptions.some((i) => i.intent.status === "SUBMISSION_UNKNOWN") ? (
+            <StatusNotice kind="interrupted" nextStep="Open the intent to compare persisted evidence. Payment stays unresolved.">
+              A {state.mode === "LOCAL" ? "LOCAL fixture " : ""}submission has unknown outcome.
+            </StatusNotice>
+          ) : null}
+          {recoverable.length > 0 ? (
+            <StatusNotice kind="recovery" nextStep="Review eligible claims in Recovery.">
+              {recoverable.length} funded transfer{recoverable.length === 1 ? "" : "s"} with the action unexecuted.
+            </StatusNotice>
+          ) : null}
           <section aria-labelledby="ov-approvals-h">
             <h2 id="ov-approvals-h" style={VH}>Approvals</h2>
             {isEmpty || awaiting.length === 0 ? (
@@ -282,7 +179,112 @@ export function AppOverviewView() {
             )}
           </section>
         </Card>
+        <Card className="flush table-card" aria-labelledby="ov-recent-h">
+          <div className="card-heading">
+            <div>
+              <h3 id="ov-recent-h">Recent transfers</h3>
+              <p className="small">Latest intent and observed settlement state</p>
+            </div>
+            <Link className="textlink" href="/app/transfers">
+              View all <Icon name="arrow" size={14} />
+            </Link>
+          </div>
+          {isEmpty || intents.length === 0 ? (
+            <p className="small" style={{ padding: "0 20px 20px" }}>{EMPTY_STATE_COPY.transfers}</p>
+          ) : (
+            <Table
+              label="Recent transfers"
+              heads={["Intent", "Summary", "Status"]}
+              rows={intents.slice(0, 5).map((item) => [
+                <Link key="i" className="textlink mono" href={`/app/transfers/${item.intent.id}`} title={item.intent.id} aria-label={`Intent ${item.intent.id}`}>
+                  …{item.intent.id.slice(-6)}
+                </Link>,
+                <span key="s" className="small">{item.summary}</span>,
+                <StatusBadge key="st" status={shownStatus(item)} />,
+              ])}
+            />
+          )}
+        </Card>
+        </div>
+        <div className="stack">
+        <Card aria-labelledby="ov-balances-h">
+          <div className="card-heading">
+            <h3 id="ov-balances-h">Balances</h3>
+            <Link className="textlink" href="/app/accounts">
+              Accounts <Icon name="arrow" size={14} />
+            </Link>
+          </div>
+          {isEmpty || balances.length === 0 ? (
+            <p className="small">{SCREEN_STATES.empty}</p>
+          ) : (
+            <>
+              <p className="small" style={{ marginBottom: 20 }}>Native units · independent asset accounting</p>
+              <BalanceBars balances={balances} />
+              <hr />
+              <div className="mini-legend">
+                <span><i className="swatch" />Available</span>
+                <span><i className="swatch held" />Held</span>
+                <span><i className="swatch flight" />In flight</span>
+              </div>
+              <details className="exact">
+                <summary>Exact amounts</summary>
+                <Table
+                  label="Treasury balances table"
+                  heads={["Asset", "Available", "Held", "In flight", "Received"]}
+                  rows={balances.map((b) => {
+                    const meta = resolveAssetDisplay(b.observation.asset);
+                    const symbol = meta.symbol;
+                    return [
+                      <span key="a" title={b.observation.asset}><Asset symbol={symbol} /></span>,
+                      <RawAmountCell key="v" amount={b.available} decimals={meta.decimals} symbol={symbol} />,
+                      <span key="h" className="num">{formatAtomicAmount(b.held, meta.decimals)} {symbol}</span>,
+                      <span key="f" className="num">{formatAtomicAmount(b.inFlight, meta.decimals)} {symbol}</span>,
+                      <span key="r" className="num">{formatAtomicAmount(b.received, meta.destDecimals)} {symbol}</span>,
+                    ];
+                  })}
+                />
+              </details>
+            </>
+          )}
+        </Card>
+        <Card aria-labelledby="ov-treasury-h">
+          <div className="card-heading">
+            <h3 id="ov-treasury-h">Treasury</h3>
+            <Link className="textlink" href="/app/treasuries">
+              Manage <Icon name="arrow" size={14} />
+            </Link>
+          </div>
+          <div className="flex">
+            <span className="workspace-letter" style={{ width: 44, height: 44 }}>
+              {name.slice(0, 1).toUpperCase()}
+            </span>
+            <div>
+              <h3>
+                <strong>{name}</strong>
+              </h3>
+              <ChainStrip />
+            </div>
+          </div>
+          <hr />
+          <Kv label="Contract">
+            <span className="mono">{activeTreasury?.contract ?? "Unavailable"}</span>
+          </Kv>
+          <Kv label="Account bindings">{accountCount}</Kv>
+          <section aria-labelledby="ov-freshness-h">
+            <h2 id="ov-freshness-h" style={VH}>Freshness</h2>
+            <Kv label="Snapshot freshness">
+              {staleBalances ? <Pill tone="warn">Stale</Pill> : <Pill tone="info">{state.mode === "LOCAL" ? "Fixture snapshot current" : "No stale observations"}</Pill>}
+            </Kv>
+            <p className="small num">Last observed: {state.lastObservedAt}</p>
+            {staleBalances ? (
+              <FeedbackBanner stateKey="stale" nextStep="Refresh observations before signing." />
+            ) : null}
+          </section>
+          <Kv label="Authority">Soroban TreasuryPolicy</Kv>
+        </Card>
+        </div>
       </div>
+      <FeatureGroups />
     </AppFrame>
   );
 }

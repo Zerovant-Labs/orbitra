@@ -47,6 +47,7 @@ const MIGRATION_0027_SQL: &str = include_str!("../../../migrations/0027_r4_c01_c
 const MIGRATION_0028_SQL: &str = include_str!("../../../migrations/0028_intent_binding.sql");
 const MIGRATION_0029_SQL: &str = include_str!("../../../migrations/0029_secrets_assisted.sql");
 const MIGRATION_0032_SQL: &str = include_str!("../../../migrations/0032_r4_proposer_auth.sql");
+const MIGRATION_0033_SQL: &str = include_str!("../../../migrations/0033_balance_refresh.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1179,6 +1180,11 @@ impl PgStore {
                     .await
                     .map_err(|e| format!("apply 0032_r4_proposer_auth.sql failed: {e}"))?;
             }
+            // A grant is idempotent.
+            sqlx::raw_sql(MIGRATION_0033_SQL)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("apply 0033_balance_refresh.sql failed: {e}"))?;
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -4932,6 +4938,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0028_SQL,
         MIGRATION_0029_SQL,
         MIGRATION_0032_SQL,
+        MIGRATION_0033_SQL,
     ] {
         for line in sql.lines() {
             if let Some(rest) = line.strip_prefix("CREATE TABLE ") {
@@ -5838,17 +5845,34 @@ mod tests {
             .execute(pg.pool())
         };
         observe(1).await.expect("insert observation");
-        let one = pg
-            .hydrate_store(&BackendState::empty())
-            .await
-            .expect("hydrate");
-        observe(2).await.expect("insert observation");
-        observe(3).await.expect("insert observation");
-        let recovered = BackendState::empty();
-        assert_eq!(pg.hydrate_store(&recovered).await.expect("hydrate"), one);
+        // The hydrate count spans every org and other tests insert concurrently, so look for one
+        // quiet window where another observation of this account adds nothing to it.
+        let mut recovered = BackendState::empty();
+        let mut unchanged = false;
+        for height in (2..40u32).step_by(2) {
+            let before = pg
+                .hydrate_store(&BackendState::empty())
+                .await
+                .expect("hydrate");
+            observe(height).await.expect("insert observation");
+            observe(height + 1).await.expect("insert observation");
+            recovered = BackendState::empty();
+            if pg.hydrate_store(&recovered).await.expect("hydrate") == before {
+                unchanged = true;
+                break;
+            }
+        }
+        assert!(unchanged, "older balance observations were hydrated too");
+        let newest: i64 = sqlx::query_scalar(
+            "SELECT max(height)::bigint FROM orb_balance_observation WHERE account_id = $1::uuid",
+        )
+        .bind(acc)
+        .fetch_one(pg.pool())
+        .await
+        .expect("newest height");
         let store = recovered.store.read().unwrap();
         let key = (org.to_owned(), acc.to_owned(), "usdc".to_owned());
-        assert_eq!(store.balances[&key].obs.observed, "3");
+        assert_eq!(store.balances[&key].obs.observed, newest.to_string());
     }
 
     #[test]

@@ -103,7 +103,10 @@ pub(super) async fn intent_by(
                     end: iso(NOW + 86_400),
                     asset: SEPOLIA.into(),
                     routes: vec![RouteId::CctpSepoliaStellarUsdcV1],
-                    beneficiaries: vec![BENEF.into()],
+                    beneficiaries: vec![
+                        BENEF.into(),
+                        "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".into(),
+                    ],
                     actions: vec![Action::Transfer],
                     per_intent: "1000000000".into(),
                     daily: "1000000000".into(),

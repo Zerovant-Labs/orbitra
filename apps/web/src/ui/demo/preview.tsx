@@ -1,16 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FixtureScenario } from "../../docs";
 import { Button, Card, Pill } from "../primitives";
 import { GuidedJourney } from "./guided";
 import { HistoricalProofPanel } from "./proof";
 import { SettlementLab, SettlementReplay } from "./replay";
 
+const VIEWS = [
+  ["guided", "Guided flow"],
+  ["recorded", "Recorded transactions"],
+  ["replay", "Replay"],
+  ["lab", "Settlement Lab"],
+] as const;
+
 export function QuickPreview({ scenarios }: { scenarios: readonly FixtureScenario[] }) {
   // Remounting by key drops all preview state; nothing is persisted.
   const [run, setRun] = useState(0);
+  const [view, setView] = useState<string>("guided");
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (VIEWS.some(([id]) => id === hash)) setView(hash);
+  }, []);
   return (
     <div className="stack">
       <div style={{ position: "sticky", bottom: 12, zIndex: 20 }}>
@@ -30,11 +42,27 @@ export function QuickPreview({ scenarios }: { scenarios: readonly FixtureScenari
           </div>
         </Card>
       </div>
-      <div key={run} className="stack">
-        <GuidedJourney />
-        <HistoricalProofPanel />
-        <SettlementReplay scenarios={scenarios} preview />
-        <SettlementLab scenarios={scenarios} />
+      <nav className="preview-tabs" aria-label="Preview sections">
+        {VIEWS.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {/* Panels stay mounted so switching keeps each one's progress. */}
+      <div key={run}>
+        <div id="guided" hidden={view !== "guided"}>
+          <GuidedJourney />
+        </div>
+        <div id="recorded" hidden={view !== "recorded"}>
+          <HistoricalProofPanel />
+        </div>
+        <div id="replay" hidden={view !== "replay"}>
+          <SettlementReplay scenarios={scenarios} preview />
+        </div>
+        <div id="lab" hidden={view !== "lab"}>
+          <SettlementLab scenarios={scenarios} />
+        </div>
       </div>
     </div>
   );

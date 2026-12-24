@@ -14,6 +14,8 @@ import {
 } from "react";
 import type { components } from "@orbitra/generated-types";
 import {
+  rememberQuote,
+  storedQuote,
   OrbitraSessionClient,
   SESSION_STORAGE_KEY,
   SessionError,
@@ -22,6 +24,7 @@ import {
   restoreIntentAfterReload,
   savePendingIntentSnapshot,
 } from "./session";
+import { rememberSent } from "./intent-amount";
 import {
   WalletError,
   connectEvmWallet,
@@ -906,6 +909,7 @@ export interface IntentBundle {
   asset: string;
   destinationAsset: string;
   sourceGross: string;
+  quoteExpiresAt?: string;
   actualFee: string;
   actualCredit: string;
   claimRemaining: string;
@@ -947,10 +951,15 @@ export interface WorkspaceState {
   unknownTxHashes: Record<string, string>;
   discardedPreparationReason: string | null;
   toast: string | null;
+  prepareError?: { intentId: string; message: string } | null;
   lastError: ApiError | null;
   lastObservedAt: string;
   /** Result of the last API read. A failed or forbidden section must not look like an empty one. */
   load: { status: "loading" | "ready" | "error"; failed: string[]; forbidden: string[] };
+}
+
+function browserStorage(): Storage | null {
+  return typeof window === "undefined" ? null : window.localStorage;
 }
 
 export const NOT_REPORTED = "Not reported by the service";
@@ -1747,6 +1756,8 @@ export interface TreasuryContextValue {
   confirmPreparedWithWallet: (result: SubmitReferenceResult) => void;
   getSessionClient: () => OrbitraSessionClient | null;
   refreshWorkspace: (treasuryId?: string) => Promise<void>;
+  /** Re-read the workspace only when the server's copy of this intent has moved. */
+  refreshIfIntentChanged: (intentId: string, status: IntentStatus, revision: number) => Promise<void>;
   walletController: OrbitraWalletController | null;
   walletPickerOpen: boolean;
   openWalletPicker: () => void;
@@ -2013,9 +2024,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             proposals: proposals ?? (same ? prev.proposals : []),
             intents: intents
               ? bundles.map((b) => {
-                  const quote = prev.quotes.find((q) => q.id === b.intent.quoteId);
-                  return quote
-                    ? { ...b, route: quote.route, asset: quote.asset, destinationAsset: quote.destinationAsset, sourceGross: quote.gross, beneficiary: quote.beneficiary, action: quote.action }
+                  const quote = prev.quotes.find((q) => q.id === b.intent.quoteId) ?? storedQuote(browserStorage(), b.intent.quoteId);
+                  return quote && quote.treasuryId === b.intent.treasuryId
+                    ? { ...b, quoteExpiresAt: quote.expiresAt, route: quote.route, asset: quote.asset, destinationAsset: quote.destinationAsset, sourceGross: quote.gross, beneficiary: quote.beneficiary, action: quote.action }
                     : b;
                 })
               : same ? prev.intents : [],
@@ -2383,6 +2394,18 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
   }, [getSessionClient, hydrateWorkspaceFromApi, state.backendReachable, state.sessionAuthenticated]);
 
+  const refreshIfIntentChanged = useCallback(
+    async (intentId: string, status: IntentStatus, revision: number) => {
+      const client = getSessionClient();
+      if (!client) return;
+      const latest = await client.fetchIntent(intentId).catch(() => null);
+      if (latest && (latest.status !== status || latest.revision !== revision)) {
+        await hydrateWorkspaceFromApi(client, latest.treasuryId);
+      }
+    },
+    [getSessionClient, hydrateWorkspaceFromApi]
+  );
+
   const refreshObservations = useCallback(() => {
     const client = getSessionClient();
     if (state.backendReachable && state.sessionAuthenticated && client) {
@@ -2600,6 +2623,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               }
             ).freighterApi;
             let sig = "";
+            // Right after a page load the saved wallet is still being restored; wait, or there is nothing to sign with.
+            await ensureSharedWalletInitialized();
             const ctrlScope = walletController?.getSnapshot().activeScope;
             if (walletController && ctrlScope?.ecosystem === "stellar" && ctrlScope.networkMatched) {
               const res = await walletController.signStellarXdr(
@@ -3243,6 +3268,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               beneficiary: beneficiary.trim(),
               action,
             });
+            rememberQuote(browserStorage(), liveQuote);
             setState((prev) => ({
               ...prev,
               quotes: [liveQuote, ...prev.quotes],
@@ -3333,6 +3359,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               asset: quote.asset,
               destinationAsset: quote.destinationAsset,
               sourceGross: quote.gross,
+              quoteExpiresAt: quote.expiresAt,
               actualFee: "0",
               actualCredit: "0",
               claimRemaining: "0",
@@ -3380,6 +3407,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         asset: quote.asset,
         destinationAsset: quote.destinationAsset,
         sourceGross: quote.gross,
+        quoteExpiresAt: quote.expiresAt,
         actualFee: "0",
         actualCredit: "0",
         claimRemaining: "0",
@@ -3542,6 +3570,8 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       const expectedNetwork: NetworkId =
         phase === "RETRY" ||
         phase === "RECLAIM" ||
+        (phase === "MINT" && bundle?.route !== "cctp-sepolia-stellar-usdc-v1") ||
+        phase === "DEPOSIT" ||
         (phase === "DISPATCH" && bundle?.route === "cctp-sepolia-stellar-usdc-v1")
           ? "eip155:11155111"
           : "stellar:testnet";
@@ -3550,7 +3580,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         expectedNetwork,
         hasUnknownSubmission: bundle?.intent.status === "SUBMISSION_UNKNOWN",
         isBeneficiaryWallet:
-          phase === "RETRY" || phase === "RECLAIM"
+          phase === "RETRY" || phase === "RECLAIM" || phase === "DEPOSIT"
             ? state.activeAddress.toLowerCase() === (bundle?.beneficiary ?? "").toLowerCase()
             : true,
         bypassPause: phase === "RETRY" || phase === "RECLAIM",
@@ -3580,6 +3610,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             }
             setState((prev) => ({
               ...prev,
+              prepareError: null,
               activePreparation: prep,
               pendingGovernanceContext: {
                 kind: approveDecision ? "INTENT" : "REJECT_APPROVAL",
@@ -3588,7 +3619,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             }));
           } catch (err) {
             const msg = err instanceof SessionError ? err.message : "Failed to prepare intent phase.";
-            setState((prev) => ({ ...prev, toast: msg }));
+            // The toast fades; a refusal such as an exhausted budget stays on the transfer page.
+            const next = err instanceof SessionError ? err.nextStep : "";
+            setState((prev) => ({ ...prev, toast: msg, prepareError: { intentId, message: `${msg} ${next}`.trim() } }));
           }
         })();
         return g;
@@ -3634,6 +3667,10 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           nextStep: "Enter a cancellation reason.",
         };
       }
+      // A reserved hold is on chain: cancelling means signing a void, not editing the record.
+      if (state.mode === "TESTNET" && bundle?.intent.status === "RESERVED") {
+        return prepareIntentOperation(intentId, "VOID");
+      }
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client) {
         void (async () => {
@@ -3673,7 +3710,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       }));
       return g;
     },
-    [guard, state.intents, state.role]
+    [guard, state.intents, state.role, state.mode, prepareIntentOperation]
   );
 
   const toggleTreasuryPause = useCallback(
@@ -3689,7 +3726,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       if (state.backendReachable && state.sessionAuthenticated && client) {
         const treasuryId = state.activeTreasuryId;
         const digest =
-          state.policies.find((p) => p.treasuryId === treasuryId && p.state === "ACTIVE")?.digest ??
+          state.policies.find((p) => p.treasuryId === treasuryId && (p.state === "ACTIVE" || p.state === "PAUSED"))?.digest ??
           FIXTURE_IDS.zeroHash;
         void (async () => {
           try {
@@ -4330,6 +4367,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           savedAt: new Date().toISOString(),
         });
       }
+      if (typeof window !== "undefined" && ctxKind === "INTENT" && targetId && state.activePreparation) {
+        rememberSent(window.localStorage, targetId, state.activePreparation.phase);
+      }
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client) {
         if (!isPreparationClosedByBroadcast(state.mode, payload.network)) {
@@ -4361,8 +4401,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       state.backendReachable,
       state.mode,
       state.pendingGovernanceContext,
+      state.activePreparation,
       state.sessionAuthenticated,
-    ]
+    , state.activePreparation]
   );
 
   const recordUnknownSubmission = useCallback(
@@ -4487,6 +4528,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       confirmPreparedWithWallet,
       getSessionClient,
       refreshWorkspace,
+      refreshIfIntentChanged,
       walletController,
       walletPickerOpen,
       openWalletPicker,
@@ -4538,6 +4580,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       confirmPreparedWithWallet,
       getSessionClient,
       refreshWorkspace,
+      refreshIfIntentChanged,
       walletController,
       walletPickerOpen,
       openWalletPicker,
@@ -4807,12 +4850,16 @@ export async function verifyPayeeWithSignature(args: {
   supplier: Supplier | undefined;
   actorId: string | null;
   nowMs?: number;
+  /** A challenge already shown to the payee; without it a fresh one is requested. */
+  proof?: PayeeProof;
   sign: (challenge: string) => Promise<string>;
 }): Promise<{ result: InvoiceRuleResult; payee?: Payee }> {
   const now = args.nowMs ?? Date.now();
   const pre = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, nowMs: now });
   if (!pre.allowed) return { result: pre };
-  const proof = await supplierService.challenge(args.client, args.treasuryId, args.payee.id, args.payee.version);
+  // Both calls take the supplier revision, not the payee version.
+  const revision = args.supplier?.revision ?? args.payee.version;
+  const proof = args.proof ?? await supplierService.challenge(args.client, args.treasuryId, args.payee.id, revision);
   const post = evaluatePayeeVerification({ payee: args.payee, supplier: args.supplier, actorId: args.actorId, proof, nowMs: now });
   if (!post.allowed) return { result: post };
   let signature = "";
@@ -4825,7 +4872,7 @@ export async function verifyPayeeWithSignature(args: {
     return { result: deny("WALLET_REFUSED", "Signature was refused or not provided.", "The payee stays unverified. Obtain the signature and retry.") };
   }
   const payee = await supplierService.verify(args.client, args.treasuryId, args.payee.id, {
-    revision: args.payee.version,
+    revision,
     nonce: proof.nonce,
     signature,
   });
@@ -4847,7 +4894,9 @@ export const invoiceService = {
     if (!csrf) {
       throw new SessionError(401, { code: "SESSION_REQUIRED", message: "Missing X-Orbitra-CSRF token for session mutation.", nextStep: "Connect your wallet and verify authentication.", retryable: false, traceId: "00000000-0000-4000-8000-000000000000" });
     }
-    const res = await fetch(`${window.location.origin}${treasuryBase(tid)}/attachments`, {
+    const path = `${treasuryBase(tid)}/attachments`;
+    OrbitraSessionClient.assertScopedPath(path);
+    const res = await fetch(`${window.location.origin}${path}`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/pdf", "X-Orbitra-CSRF": csrf, "Idempotency-Key": key },
@@ -4900,32 +4949,37 @@ export const allocationService = {
 
 export type AllocateStage = "plan" | "bind" | "reserve";
 export type AllocateResult =
-  | { ok: true; plan: Plan; bound: RevisionAck; allocation: Allocation }
+  | { ok: true; plan?: Plan; bound?: RevisionAck; allocation?: Allocation }
   | { ok: false; stage: AllocateStage; error: ApiError; plan?: Plan; bound?: RevisionAck };
 
-/** plan -> bind -> reserve. Stops at the first failure; never retries a later stage after an earlier one failed. */
+/**
+ * With a quote: plan -> bind, and binding itself holds every leg. Without one: a direct reserve.
+ * Never both, because the server refuses a second hold on a reserved invoice.
+ */
 export async function allocateInvoice(
   c: OrbitraSessionClient,
   tid: string,
   a: { invoiceId: string; plan: CreatePlanInput; nonce: string; payeeId: string; legId: string; factId: string; amount: string; milestoneId?: string },
 ): Promise<AllocateResult> {
+  if (!a.plan.quoteId) {
+    try {
+      const allocation = await allocationService.reserve(c, tid, a.invoiceId, { payeeId: a.payeeId, legId: a.legId, factId: a.factId, amount: a.amount, ...(a.milestoneId ? { milestoneId: a.milestoneId } : {}) });
+      return { ok: true, allocation };
+    } catch (e) {
+      return { ok: false, stage: "reserve", error: describeServiceError(e) };
+    }
+  }
   let plan: Plan;
   try {
     plan = await allocationService.createPlan(c, tid, a.invoiceId, a.plan);
   } catch (e) {
     return { ok: false, stage: "plan", error: describeServiceError(e) };
   }
-  let bound: RevisionAck;
   try {
-    bound = await allocationService.bindPlan(c, tid, plan.id, { revision: plan.revision, digest: plan.digest, nonce: a.nonce });
+    const bound = await allocationService.bindPlan(c, tid, plan.id, { revision: plan.revision, digest: plan.digest, nonce: a.nonce });
+    return { ok: true, plan, bound };
   } catch (e) {
     return { ok: false, stage: "bind", error: describeServiceError(e), plan };
-  }
-  try {
-    const allocation = await allocationService.reserve(c, tid, a.invoiceId, { payeeId: a.payeeId, legId: a.legId, factId: a.factId, amount: a.amount, ...(a.milestoneId ? { milestoneId: a.milestoneId } : {}) });
-    return { ok: true, plan, bound, allocation };
-  } catch (e) {
-    return { ok: false, stage: "reserve", error: describeServiceError(e), plan, bound };
   }
 }
 

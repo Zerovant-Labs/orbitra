@@ -19,6 +19,7 @@ import {
   sanitizeDocHref,
   searchDocs,
 } from "../../apps/web/src/docs.ts";
+import { CCTP_CLI_PROOFS, CCTP_VERIFIED_NOTE } from "../../apps/web/src/cctp-proof.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,12 +53,10 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
     lead: "Know where every payment went, even when a deposit fails.",
     orderedRegions: [
       "A transfer can arrive before the job is done.",
-      "From intent to verified outcome.",
       "When a deposit fails.",
-      "Inspect the evidence.",
+      "From intent to verified outcome.",
       "Three routes, different assets.",
-      "Human-defined policy. Agents propose. Authorized people decide.",
-      "For finance teams, fintechs and developers.",
+      "Inspect the evidence.",
       "Build with Orbitra.",
     ],
     requiredControls: [
@@ -255,28 +254,25 @@ describe("E08-A design tokens, safety, and shell", () => {
   test("design-system.md ember/light tokens, grid, tabular-nums, and reduced-motion rules exist in theme.css", () => {
     const css = fs.readFileSync(path.join(WEB_DIR, "app/theme.css"), "utf8");
     const requiredTokens = [
-      // Ember (default warm dark)
-      "#0d0708",
-      "#161012",
-      "#F5F0EB",
-      "#C2B8B3",
-      "#7A6E70",
-      "#FF8A4C",
-      "#EAE4DD",
-      "#FFD183",
-      "#FFADB8",
-      "#C9BFBA",
-      // Light (warm cream redesign)
-      "#f6f4ef",
-      "#ffffff",
-      "#f1eee8",
-      "#131518",
-      "#555a61",
-      "#767b82",
-      "#b54a16",
-      "#13734d",
-      "#8a5300",
-      "#b3313b",
+      // Porcelain dark (ember)
+      "#1e1e1f",
+      "#262628",
+      "#dbdbdd",
+      "#a2a2a6",
+      "#85858a",
+      "#63b3ed",
+      "#7fd0a8",
+      "#e3bc6a",
+      "#f0989c",
+      // Porcelain light
+      "#f7f7f7",
+      "#fefefe",
+      "#2c2c2e",
+      "#616165",
+      "#1769aa",
+      "#1f7a52",
+      "#8a5a00",
+      "#b4393f",
       "tabular-nums",
       "ui-monospace",
       "system-ui",
@@ -661,12 +657,14 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
 
       // T-029 / INV-029: Show unavailable and omit external proof links
       assert.ok(
-        plain.includes("No published testnet proof yet."),
-        `${spec.id} must state "No published testnet proof yet."`
+        plain.includes(CCTP_VERIFIED_NOTE),
+        `${spec.id} must state the CLI-only CCTP verification`
       );
+      // The recorded CCTP round trip is the only explorer link allowed outside TESTNET mode.
+      const others = CCTP_CLI_PROOFS.reduce((h, p) => h.split(`href="${p.url}"`).join(""), html);
       for (const host of forbiddenExplorerHosts) {
         assert.equal(
-          html.includes(`href="https://${host}`) || html.includes(`href="http://${host}`),
+          others.includes(`href="https://${host}`) || others.includes(`href="http://${host}`),
           false,
           `${spec.id} must omit unverified external proof links (${host})`
         );
@@ -675,7 +673,7 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
 
     // Foundation test contract preserved on homepage
     const homeHtml = await (await fetch(`${baseUrl}/`)).text();
-    assert.ok(decodeHtmlText(homeHtml).includes("Treasury operations are unavailable"));
+    assert.ok(decodeHtmlText(homeHtml).includes("This preview runs on sample data"));
 
     // All 4 canonical routes and filter select appear on /integrations
     const integrationsHtml = await (await fetch(`${baseUrl}/integrations`)).text();
@@ -725,7 +723,7 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
       const html = await res.text();
       const plain = decodeHtmlText(html);
       assert.ok(plain.includes(entry.title), `Doc ${entry.href} missing title`);
-      assert.ok(plain.includes("No published testnet proof yet."), `Doc ${entry.href} missing unavailable proof notice`);
+      assert.ok(plain.includes(CCTP_VERIFIED_NOTE), `Doc ${entry.href} missing CCTP verification notice`);
       assert.equal((html.match(/<h1\b/gi) ?? []).length, 1, `Doc ${entry.href} must have single <h1>`);
     }
 

@@ -1,0 +1,551 @@
+/* In-app layout only. Colors, type and radii come from the theme tokens in theme.css / orbitra-ui.css. */
+
+/* Panels: each block of a screen is a bounded surface instead of a rule across the page. */
+html:root:root:root:root:root .app-content :is(.card, .number-card) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--pad);
+}
+html:root:root:root:root:root .app-content .card .card {
+  background: var(--surface2);
+  padding: var(--pad);
+}
+html:root:root:root:root:root .app-content .card.flush {
+  padding: 0;
+  overflow: hidden;
+}
+html:root:root:root:root:root .app-content .card.flush > .card-heading {
+  padding: 12px var(--pad) 0;
+}
+
+/* One rhythm between blocks, aligned at the top. */
+.app-content :is(.stack, .grid, .app-split) {
+  gap: 16px;
+}
+.app-content .app-split {
+  align-items: start;
+}
+.app-content .app-head h1 {
+  font-size: clamp(24px, 2.2vw, 30px);
+}
+.app-content .app-head p {
+  margin-top: 4px;
+  font-size: 13.5px;
+}
+
+/* Operation pages: consecutive tasks read as one panel, a row per task. */
+.app-content .stack:has(> .card > details.task) {
+  align-items: stretch;
+}
+html:root:root:root:root:root .app-content .stack > .card:has(> details.task) {
+  padding: 12px var(--pad);
+}
+html:root:root:root:root:root .app-content .stack > .card:has(> details.task) + .card:has(> details.task) {
+  margin-top: -16px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-top-width: 0;
+}
+html:root:root:root:root:root .app-content .stack > .card:has(> details.task):has(+ .card > details.task) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.app-content details.task > summary .card-heading {
+  margin: 0;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.app-content details.task > summary .card-heading > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.app-content details.task > summary .pill {
+  flex: none;
+  min-width: 96px;
+  justify-content: center;
+}
+.app-content .card > details.task[open] {
+  animation: none;
+}
+
+/* Empty and unavailable states stay small. */
+.app-content .empty {
+  padding: 20px 12px;
+  min-height: 0;
+}
+.app-content .alert {
+  padding: 10px 14px;
+}
+.app-content .workbench {
+  margin-top: 24px;
+}
+
+/* Wallet setup steps inside the connect dialog. */
+.wallet-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.wallet-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.wallet-steps li > div {
+  flex: 1;
+  min-width: 0;
+}
+.wallet-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line2);
+  font-size: 12px;
+  flex: none;
+}
+.wallet-steps li[data-done] .wallet-step-num {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.app-top .right {
+  gap: 8px;
+}
+.wallet-steps li p {
+  margin: 0;
+}
+.wallet-steps .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Wallet dialog: compact rows so both networks are visible without scrolling far. */
+.wallet-picker-stack {
+  gap: 10px;
+}
+.wallet-picker-stack .wallet-row,
+.wallet-picker-section button {
+  padding-block: 8px;
+  min-height: 44px;
+}
+
+/* All features: one panel per group, packed in columns; each group has its own accent. */
+.feature-index {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+.feature-index section {
+  --accent: var(--primary);
+  scroll-margin-top: 90px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.feature-index section:nth-child(4n + 2) { --accent: var(--eth); }
+.feature-index section:nth-child(4n + 3) { --accent: var(--stellar); }
+.feature-index section:nth-child(4n) { --accent: var(--success); }
+.feature-index header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--line);
+}
+.feature-badge,
+.feature-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.feature-index h2 {
+  margin: 0;
+  font-size: 14px;
+  flex: 1;
+}
+.feature-count {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.feature-index ul {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+}
+.feature-index li > * {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  height: 56px;
+  padding: 8px 8px 0;
+  border-radius: 8px;
+  color: inherit;
+}
+.feature-index li > * > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.feature-index a:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.feature-index a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.feature-go {
+  color: var(--accent);
+  opacity: 0;
+}
+.feature-index a:is(:hover, :focus-visible) .feature-go {
+  opacity: 1;
+}
+.feature-index li > [aria-disabled] {
+  opacity: 0.55;
+}
+.feature-index li b,
+.feature-index li small {
+  display: block;
+}
+.feature-index li b {
+  font-size: 13.5px;
+}
+.feature-index li small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.feature-strip {
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+/* Density: a readable column, and boxes only where they separate distinct summaries. */
+.app-content {
+  max-width: 1120px;
+}
+.app-content .app-head {
+  margin-bottom: 14px;
+}
+.app-content .grid:has(> .app-stat) {
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+html:root:root:root:root:root .app-content .grid:has(> .app-stat) > * {
+  border: 0;
+  background: none;
+  border-radius: 0;
+  padding: 12px var(--pad);
+  min-height: 0;
+}
+.app-content .grid:has(> .app-stat) .iconbox {
+  display: none;
+}
+.app-content .grid.g4 .metric {
+  font-size: 24px;
+  margin: 4px 0;
+}
+.app-content .card-heading {
+  margin-bottom: 10px;
+}
+.app-content .alert {
+  padding: 8px 0;
+  font-size: 13px;
+}
+.app-content .alert .iconbox,
+.app-content .empty .iconbox {
+  width: 28px;
+  height: 28px;
+}
+.app-content .empty {
+  padding: 12px;
+}
+.app-content .empty h3 {
+  font-size: 14px;
+  margin: 6px 0 2px;
+}
+.app-content .kv {
+  padding-block: 6px;
+}
+.app-content .list-row {
+  padding-block: 8px;
+}
+.app-content .task > summary .card-heading h2,
+.app-content .task > summary .card-heading h3 {
+  font-size: 15px;
+}
+html:root:root:root:root:root .app-content .card:has(> details.task) {
+  padding: 12px var(--pad);
+}
+
+/* One spacing rule for buttons: they never touch the control above or beside them.
+   Applies to app, public pages and dialogs. */
+form > .btn,
+form > button:not(.tab),
+.card > .btn,
+.card > button.btn,
+.stack > .btn,
+details > form > .btn,
+dialog form .btn:last-child {
+  margin-top: 12px;
+}
+.field > .btn,
+.field > button.btn {
+  margin-top: 8px;
+}
+.form-grid + .btn,
+.field + .btn,
+input + .btn,
+select + .btn,
+textarea + .btn,
+p + .btn,
+table + .btn,
+.kv + .btn,
+.form-grid + .flex,
+.field + .flex,
+table + .flex,
+.kv + .flex {
+  margin-top: 12px;
+}
+.btn + .btn {
+  margin-inline-start: 8px;
+}
+:is(.flex, .toolbar, .between, .hero-buttons, .hero-actions, .app-head > div) > .btn + .btn {
+  margin-inline-start: 0;
+}
+:is(.flex, .toolbar, .between):has(> .btn) {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+td .btn + .btn,
+td button + button {
+  margin-inline-start: 8px;
+}
+
+/* Grouped operations: a jump bar, then one panel per group with a row per task. */
+.task-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-group {
+  scroll-margin-top: 90px;
+}
+.task-group > h2 {
+  font-size: 15px;
+  margin: 0 0 2px;
+}
+.task-group > p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.task-list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+html:root:root:root:root:root .app-content .task-list > .card {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  padding: 12px var(--pad);
+}
+html:root:root:root:root:root .app-content .task-list > .card:last-child {
+  border-bottom: 0;
+}
+html:root:root:root:root:root .app-content .task-list > .card:has(> details[open]) {
+  background: var(--surface2);
+}
+.app-content .task-list details.task .card-heading {
+  margin: 0;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.app-content .task-list details.task .card-heading > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.app-content .task-list details.task .card-heading .pill {
+  flex: none;
+  min-width: 96px;
+  justify-content: center;
+}
+.app-content .task-list details.task .card-heading h3 {
+  font-size: 14px;
+}
+.app-content .task-list details.task form {
+  max-width: 760px;
+}
+
+/* One control height, so anything sharing a row shares top and bottom edges. */
+html:root:root:root .app-content :is(.btn, .orb-btn, input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+  min-height: 40px;
+}
+html:root:root:root .app-content :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+  height: 40px;
+}
+@media (max-width: 820px) {
+  html:root:root:root .app-content :is(.btn, .orb-btn, input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+    min-height: 44px;
+  }
+  html:root:root:root .app-content :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select) {
+    height: 44px;
+  }
+}
+/* Fields keep label and control at the top of the row; help text hangs below. */
+.app-content .field {
+  align-content: start;
+  align-self: start;
+}
+.app-content :is(th, td).num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Toolbars and rows align on the control box, so the form spacing above does not apply inside them. */
+.app-content .toolbar > .btn {
+  margin-top: 0;
+}
+html:root:root:root .app-content .orb-btn-sm {
+  min-height: 40px;
+}
+html:root:root:root .app-content .flex:has(> .orb-btn:not(.orb-btn-sm)) > .orb-btn {
+  min-height: 44px;
+  margin-block: 0;
+}
+
+/* Every panel carries the same header band: title left, actions right. */
+html:root:root:root .app-content .card:not(.flush, .app-stat, .card .card) > .card-heading:first-child {
+  margin: calc(var(--pad) * -1) calc(var(--pad) * -1) var(--pad);
+  padding: 12px var(--pad);
+  min-height: 52px;
+  align-items: center;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.app-content .card > .card-heading:first-child h3 {
+  font-size: 14px;
+  margin: 0;
+}
+
+/* Embedded panels use the same small heading as every other panel. */
+html:root:root:root .app-content .card :is(h1, h2) {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.app-content td .mono,
+.app-content td.mono {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Card anatomy, one for every boxed surface: 16px on all sides, header band 12px 16px,
+ * rows 12px 16px, flush tables 16px at the outer cells.
+ */
+.app-content {
+  --pad: 16px;
+}
+html:root:root:root:root:root:root .app-content :is(.card:not(.flush, :has(> details.task)), .number-card, .orb-panel, .grid:has(> .app-stat) > *) {
+  padding: var(--pad);
+}
+html:root:root:root:root:root:root .app-content .data-note {
+  padding: 12px var(--pad);
+}
+.app-content .card fieldset {
+  padding: var(--pad);
+}
+.app-content .card.flush :is(th, td):first-child {
+  padding-inline-start: var(--pad);
+}
+.app-content .card.flush :is(th, td):last-child {
+  padding-inline-end: var(--pad);
+}
+html:root:root:root:root:root:root .app-content .orb-panel .orb-btn {
+  min-height: 40px;
+  height: 40px;
+  margin-block: 0;
+}
+/* Titles inside any panel stay at panel-title size. */
+html:root:root:root:root:root:root .app-content .orb-panel :is(h1, h2) {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+html:root:root:root:root:root:root .app-content .card :is(h2, h3) {
+  font-size: 14px;
+}
+
+/* Short IDs stay on one line. */
+.app-content td .textlink.mono {
+  white-space: nowrap;
+}
+
+/* Older .orb-panel sections follow the card anatomy: 16px padding and a header band. */
+html:root:root:root:root:root .app-content section.orb-panel {
+  padding: 16px;
+  border-radius: 12px;
+}
+html:root:root:root:root:root .app-content section.orb-panel > .orb-row-wrap:first-child {
+  justify-content: space-between;
+  align-items: center;
+  margin: -16px -16px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface2);
+  border-radius: 12px 12px 0 0;
+}
+html:root:root:root:root:root .app-content section.orb-panel > .orb-row-wrap:first-child h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* Same striped rails as the public pages, framing the workspace column. */
+.app-content {
+  --rail: rgb(255 255 255 / 0.075);
+  --rail-soft: rgb(255 255 255 / 0.04);
+  --gutter: 16px;
+  min-height: calc(100vh - 60px);
+  background:
+    linear-gradient(var(--rail), var(--rail)) var(--gutter) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--rail), var(--rail)) calc(100% - var(--gutter)) 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--rail-soft) 0 1px, transparent 1px 9px) left / var(--gutter) 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--rail-soft) 0 1px, transparent 1px 9px) right / var(--gutter) 100% no-repeat;
+}
+html[data-theme="light"] .app-content {
+  --rail: rgb(24 24 30 / 0.09);
+  --rail-soft: rgb(24 24 30 / 0.05);
+}
+@media (max-width: 600px) {
+  .app-content {
+    --gutter: 6px;
+  }
+}
+
+/* Stripes replace the dot grid in the app too. */
+html[data-theme] body:has(.app-layout)::before {
+  display: none !important;
+}

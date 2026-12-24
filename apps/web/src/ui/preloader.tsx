@@ -171,7 +171,9 @@ function Network({ w, h, turn, className }: { w: number; h: number; turn: number
    then shows 100 and lifts the curtain. */
 const PROGRESS = `(function(){
 var el=document.querySelector(".preloader");if(!el||el.dataset.run)return;el.dataset.run="1";
-if(location.pathname==="/judge"){el.style.display="none";return}
+// Inside the app the splash is for arriving only: a later full load in the same tab skips it.
+var seen=false;try{seen=!!sessionStorage.getItem("orb-splash");sessionStorage.setItem("orb-splash","1")}catch(e){}
+if((seen&&location.pathname.indexOf("/app")===0)||location.pathname==="/judge"){el.style.display="none";return}
 var num=el.querySelector(".pre-num"),bar=el.querySelector(".pre-bar i"),msg=el.querySelector(".pre-msg");
 var MIN=4800,t0=Date.now(),p=0,loaded=false;
 function ready(){(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(function(){loaded=true})}

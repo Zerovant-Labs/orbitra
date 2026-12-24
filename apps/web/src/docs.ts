@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createElement, isValidElement, type ReactNode } from "react";
 import Markdown from "react-markdown";
+import Link from "next/link.js";
 import remarkGfm from "remark-gfm";
 import type { components } from "@orbitra/generated-types";
 
@@ -82,6 +83,8 @@ export const FOOTER_GROUPS: readonly FooterGroup[] = [
       { label: "How it works", href: "/how-it-works" },
       { label: "Supported routes", href: "/integrations" },
       { label: "Testnet demo", href: "/demo" },
+      { label: "Quick preview", href: "/judge" },
+      { label: "Receipt check", href: "/verify" },
       { label: "Launch testnet app", href: "/app" },
     ],
   },
@@ -138,7 +141,7 @@ export const CANONICAL_ROUTES: readonly CanonicalRouteEntry[] = [
       actions: ["TRANSFER", "REFERENCE_DEPOSIT"],
       evidence: "DOC_VERIFIED",
       available: false,
-      reason: "No published testnet proof yet. Gated on B01 bytecode and live verification.",
+      reason: "Verified on testnet by CLI. This preview runs on sample data.",
       checkedAt: "2026-12-18T12:00:00Z",
     },
     provider: "CCTP_V2",
@@ -162,7 +165,7 @@ export const CANONICAL_ROUTES: readonly CanonicalRouteEntry[] = [
       actions: ["TRANSFER"],
       evidence: "DOC_VERIFIED",
       available: false,
-      reason: "No published testnet proof yet. Gated on B01 bytecode and live verification.",
+      reason: "Verified on testnet by CLI. This preview runs on sample data.",
       checkedAt: "2026-12-18T12:00:00Z",
     },
     provider: "CCTP_V2",
@@ -186,7 +189,7 @@ export const CANONICAL_ROUTES: readonly CanonicalRouteEntry[] = [
       actions: ["TRANSFER"],
       evidence: "UNVERIFIED",
       available: false,
-      reason: "No published testnet proof yet. Gated on B02 peer and DVN readiness.",
+      reason: "Historical testnet record only. This preview runs on sample data.",
       checkedAt: "2026-12-18T12:00:00Z",
     },
     provider: "LZ_OFT_V2",
@@ -210,7 +213,7 @@ export const CANONICAL_ROUTES: readonly CanonicalRouteEntry[] = [
       actions: ["TRANSFER"],
       evidence: "UNVERIFIED",
       available: false,
-      reason: "No published testnet proof yet. Gated on B03 ITS manager and hub verification.",
+      reason: "Historical testnet record only. This preview runs on sample data.",
       checkedAt: "2026-12-18T12:00:00Z",
     },
     provider: "AXELAR_ITS",
@@ -1110,7 +1113,7 @@ export interface LoadedDoc {
 
 const MISSING_DOC_NOTICE = "Documentation file is unavailable on disk for this route.";
 
-function findRepoRoot(): string {
+export function findRepoRoot(): string {
   const cwd = process.cwd();
   const candidates = [
     cwd,
@@ -1474,7 +1477,8 @@ export function Docs({ doc, renderCodeBlock }: DocsProps): ReactNode {
                 children,
               );
             }
-            return createElement("a", { href }, children);
+            // Client navigation for site pages, so following a docs link never reloads the app.
+            return createElement(href.startsWith("/") ? Link : "a", { href }, children);
           },
           code: ({ className, children }) =>
             createElement(

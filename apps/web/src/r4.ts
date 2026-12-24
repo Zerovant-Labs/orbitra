@@ -72,7 +72,9 @@ export function buildBody(fields: readonly R4Field[], values: Record<string, str
 
 export function show(v: unknown): string {
   if (v === null || v === undefined) return "none";
-  return typeof v === "string" ? v : JSON.stringify(v);
+  if (Array.isArray(v)) return v.length ? v.map(show).join(", ") : "none";
+  if (typeof v !== "object") return String(v);
+  return Object.entries(v).map(([k, x]) => `${k} ${x !== null && typeof x === "object" && !Array.isArray(x) ? `(${show(x)})` : show(x)}`).join("; ");
 }
 
 export function factView(f: {

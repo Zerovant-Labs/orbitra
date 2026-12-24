@@ -80,7 +80,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Review available funds, commitments and exceptions by asset.",
     h1: "Treasury overview",
     lead: "Review available funds, commitments and exceptions by asset.",
-    orderedRegions: ["Balances", "Treasury", "Freshness", "Recent", "Approvals", "Exceptions"],
+    orderedRegions: ["Approvals", "Exceptions", "Recent", "Balances", "Treasury", "Freshness"],
     requiredControls: ["Get started", "New transfer"],
   },
   {
@@ -171,7 +171,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     h1: "Transfer details",
     lead: "Follow source finality, receipt and destination action separately.",
     orderedRegions: ["Amount", "Timeline", "Proof", "Receipt", "Authority", "Action"],
-    requiredControls: ["Prepare transaction", "Submit reference", "Cancel intent", "View recovery"],
+    requiredControls: ["Prepare transaction", "Cancel intent", "View recovery"],
   },
   {
     id: "UI-24",
@@ -180,7 +180,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Confirm the exact effect and expiry of each request.",
     h1: "Approvals",
     lead: "Confirm the exact effect and expiry of each request.",
-    orderedRegions: ["Pending", "Policy digest", "Signer", "Decision", "History"],
+    orderedRegions: ["Pending", "How approval works", "Active signer", "History"],
     requiredControls: ["Approve", "Reject"],
   },
   {
@@ -210,7 +210,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Inspect who authorized each change and which evidence supports it.",
     h1: "Audit history",
     lead: "Inspect who authorized each change and which evidence supports it.",
-    orderedRegions: ["Export", "Actor", "Time", "Version", "Trace"],
+    orderedRegions: ["Export", "Actor", "About these records", "trace IDs"],
     requiredControls: ["Download audit"],
   },
   {
@@ -220,8 +220,8 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
     description: "Review session security and treasury controls.",
     h1: "Settings",
     lead: "Review session security and treasury controls.",
-    orderedRegions: ["Identity", "Theme", "Pause", "Session"],
-    requiredControls: ["Change theme", "Pause transfers", "Resume transfers", "Sign out"],
+    orderedRegions: ["Identity", "Pause", "Session"],
+    requiredControls: ["Pause transfers", "Resume transfers", "Sign out"],
   },
 ];
 
@@ -814,6 +814,6 @@ describe("A81 settlement lab and replay (REL-01..03)", async () => {
 
   test("lab engine is isolated from signing, wallet and network code", () => {
     assert.ok(!/wallet|fetch\(|sign[A-Z(]/i.test(body.replace(/signingCalls/g, "")));
-    assert.match(fs.readFileSync(path.join(WEB_DIR, "app/demo/page.tsx"), "utf8"), /<SettlementLab/);
+    assert.match(fs.readFileSync(path.join(WEB_DIR, "src/ui/demo/preview.tsx"), "utf8"), /<SettlementLab/);
   });
 });

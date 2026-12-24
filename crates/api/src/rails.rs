@@ -79,7 +79,7 @@ impl Default for ApiRailConfig {
     fn default() -> Self {
         let mut vault_evm = DEFAULT_LOCAL_VAULT_EVM;
         if let Ok(raw) = std::env::var("ORBITRA_VAULT_EVM") {
-            if let Some(parsed) = parse_evm_bytes(raw.trim()) {
+            if let Some(parsed) = env_evm_bytes(&raw) {
                 if parsed != [0u8; 20] {
                     vault_evm = parsed;
                 }
@@ -96,7 +96,7 @@ impl Default for ApiRailConfig {
             .unwrap_or_else(|| DEFAULT_LZ_ENDPOINT_STELLAR.to_owned());
         let lz_sepolia_oft = std::env::var("ORBITRA_LZ_SEPOLIA_OFT")
             .ok()
-            .and_then(|v| parse_evm_bytes(v.trim()))
+            .and_then(|v| env_evm_bytes(&v))
             .unwrap_or([0u8; 20]);
         let axelar_its_gateway = std::env::var("ORBITRA_AXELAR_ITS_CONTRACT")
             .ok()
@@ -112,11 +112,7 @@ impl Default for ApiRailConfig {
                 .ok()
                 .and_then(|v| axelar_parse_hex32(v.trim()).ok())
         };
-        let env20 = |k: &str| {
-            std::env::var(k)
-                .ok()
-                .and_then(|v| parse_evm_bytes(v.trim()))
-        };
+        let env20 = |k: &str| std::env::var(k).ok().and_then(|v| env_evm_bytes(&v));
         let axelar_epoch = env32("ORBITRA_AXELAR_EPOCH").unwrap_or([0u8; 32]);
         let axelar_registration = match (
             env32("ORBITRA_AXELAR_SALT"),
@@ -216,6 +212,56 @@ impl Default for ApiRailConfig {
     }
 }
 
+/// Operators paste checksummed addresses; the wire parser accepts lowercase only.
+fn env_evm_bytes(raw: &str) -> Option<[u8; 20]> {
+    parse_evm_bytes(&raw.trim().to_ascii_lowercase())
+}
+
+/// TESTNET startup gate: `ApiRailConfig::default` replaces an unreadable value with a fixture or
+/// zero, so a missing or malformed one must stop the process instead.
+pub fn check_testnet_env(get: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    let set = |k: &str| get(k).filter(|v| !v.trim().is_empty());
+    let evm = |k: &str, v: &str| match env_evm_bytes(v) {
+        Some(a) if a != [0u8; 20] => Ok(()),
+        _ => Err(format!("{k} is not a non-zero EVM address")),
+    };
+    for k in ["ORBITRA_VAULT_EVM", "ORBITRA_REFERENCE_DEPOSIT_EVM"] {
+        evm(
+            k,
+            &set(k).ok_or_else(|| format!("{k} is required in TESTNET mode"))?,
+        )?;
+    }
+    for k in [
+        "ORBITRA_LZ_SEPOLIA_OFT",
+        "ORBITRA_AXELAR_SEPOLIA_TOKEN",
+        "ORBITRA_AXELAR_SEPOLIA_MANAGER",
+    ] {
+        if let Some(v) = set(k) {
+            evm(k, &v)?;
+        }
+    }
+    for k in [
+        "ORBITRA_AXELAR_TOKEN_ID",
+        "ORBITRA_AXELAR_EPOCH",
+        "ORBITRA_AXELAR_SALT",
+        "ORBITRA_AXELAR_STELLAR_TOKEN",
+        "ORBITRA_AXELAR_STELLAR_MANAGER",
+    ] {
+        if set(k).is_some_and(|v| axelar_parse_hex32(v.trim()).is_err()) {
+            return Err(format!("{k} is not a 32-byte hex value"));
+        }
+    }
+    let k = "ORBITRA_R3_POLICY_WASM_HASH";
+    if set(k).is_some_and(|v| {
+        let v = v.trim();
+        let raw = v.strip_prefix("0x").unwrap_or(v);
+        raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit())
+    }) {
+        return Err(format!("{k} is not a 32-byte hex value"));
+    }
+    Ok(())
+}
+
 pub fn route_id_str(route: &RouteId) -> &'static str {
     match route {
         RouteId::CctpStellarSepoliaUsdcV1 => "cctp-stellar-sepolia-usdc-v1",
@@ -231,6 +277,62 @@ pub fn stellar_testnet_passphrase_hash() -> [u8; 32] {
 
 pub fn is_route_live_enabled(cfg: &BackendConfig, route: &RouteId) -> bool {
     cfg.rails.mode == "TESTNET" && cfg.rails.routes_enabled.contains(route_id_str(route))
+}
+
+/// `cfg` with the Sepolia vault and reference deposit of this treasury's own CCTP rail. The
+/// configured pair stays only where the chain names none; an unreadable chain fails closed.
+pub async fn config_for_treasury(cfg: &BackendConfig, treasury: &str) -> Option<BackendConfig> {
+    let mut cfg = cfg.clone();
+    if cfg.rails.mode == "TESTNET" {
+        let found = orbitra_rail_cctp::rpc::treasury_vault(
+            &cfg.rails.soroban_rpc_url,
+            treasury,
+            Duration::from_secs(5),
+        )
+        .await
+        .ok()?;
+        if let Some((vault, deposit)) = found {
+            cfg.rails.vault_evm = vault;
+            cfg.reference_deposit_evm = format!("0x{}", hex_lower(&deposit));
+        }
+    }
+    Some(cfg)
+}
+
+/// Whether the configured vault mints this treasury's burns. A vault is immutably bound to one
+/// source treasury, so burning toward another one would strand the funds.
+pub async fn vault_serves(cfg: &BackendConfig, treasury: &str) -> bool {
+    let Ok(id) = decode_stellar_strkey(treasury, Some(StellarAddressKind::Contract)) else {
+        return false;
+    };
+    let selector = orbitra_rail_cctp::prepare::keccak256(b"sourceTreasury()");
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "eth_call",
+        "params": [{
+            "to": format!("0x{}", hex_lower(&cfg.rails.vault_evm)),
+            "data": format!("0x{}", hex_lower(&selector[..4])),
+        }, "latest"]
+    });
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+    else {
+        return false;
+    };
+    let Ok(resp) = client
+        .post(cfg.rails.sepolia_rpc_url.trim())
+        .json(&body)
+        .send()
+        .await
+    else {
+        return false;
+    };
+    let val: serde_json::Value = resp.json().await.unwrap_or_default();
+    val.get("result")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|r| r.eq_ignore_ascii_case(&format!("0x{}", hex_lower(&id))))
 }
 
 fn build_cctp_client(cfg: &BackendConfig) -> Result<LiveCircleRail, String> {
@@ -1128,10 +1230,12 @@ pub async fn try_prepare_soroban_invoke_with_auth(
         args,
         auth,
         None,
+        &mut String::new(),
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn prepare_invoke(
     soroban_rpc_url: &str,
     signer: &str,
@@ -1140,7 +1244,9 @@ async fn prepare_invoke(
     args: &[Vec<u8>],
     auth: &[Vec<u8>],
     fee: Option<OperatorFee>,
+    sim_error: &mut String,
 ) -> Option<String> {
+    crate::auth::note_simulation_error(None);
     let url = soroban_rpc_url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return None;
@@ -1221,7 +1327,11 @@ async fn prepare_invoke(
         .await
         .ok()?;
     let res = sim_resp.get("result")?;
-    if res.get("error").is_some_and(|v| !v.is_null()) {
+    if let Some(err) = res.get("error").filter(|v| !v.is_null()) {
+        let text: String = err.to_string().chars().take(600).collect();
+        eprintln!("simulate {fn_name} on {treasury_contract} failed: {text}");
+        crate::auth::note_simulation_error(Some(&text));
+        *sim_error = text;
         return None;
     }
     let tx_data_raw = base64_decode(res.get("transactionData")?.as_str()?)?;
@@ -1306,6 +1416,66 @@ fn strkey_to_sc_address(raw: &str) -> Option<stellar_xdr::curr::ScAddress> {
     None
 }
 
+/// The policy constructor's `RailSlots` struct. Rails are configured in `cctp,oft,its` order;
+/// a contracttype struct is a symbol-keyed map with its keys sorted.
+fn rail_slots_val(rails: &[String]) -> Option<stellar_xdr::curr::ScVal> {
+    use stellar_xdr::curr::{ContractId, Hash, ScAddress, ScMap, ScMapEntry, ScSymbol, ScVal};
+    if rails.len() > 3 {
+        return None;
+    }
+    let slot = |i: usize| match rails.get(i) {
+        Some(r) => decode_stellar_strkey(r, Some(StellarAddressKind::Contract))
+            .ok()
+            .map(|id| ScVal::Address(ScAddress::Contract(ContractId(Hash(id))))),
+        None => Some(ScVal::Void),
+    };
+    let entries = [("cctp", 0), ("its", 2), ("oft", 1)]
+        .into_iter()
+        .map(|(name, i)| {
+            Some(ScMapEntry {
+                key: ScVal::Symbol(ScSymbol(name.try_into().ok()?)),
+                val: slot(i)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(ScVal::Map(Some(ScMap(entries.try_into().ok()?))))
+}
+
+#[cfg(test)]
+mod rail_slot_tests {
+    use super::*;
+
+    #[test]
+    fn rail_slots_are_a_sorted_map_with_empty_slots_void() {
+        use stellar_xdr::curr::ScVal;
+        let rail = stellar_strkey::Contract([1; 32]).to_string().to_string();
+        let Some(ScVal::Map(Some(map))) = rail_slots_val(&[rail]) else {
+            panic!("expected a map");
+        };
+        let keys: Vec<String> = map
+            .0
+            .iter()
+            .map(|e| match &e.key {
+                ScVal::Symbol(s) => s.0.to_utf8_string_lossy(),
+                _ => panic!("expected a symbol key"),
+            })
+            .collect();
+        assert_eq!(keys, ["cctp", "its", "oft"]);
+        assert_eq!(map.0[1].val, ScVal::Void);
+        assert_eq!(map.0[2].val, ScVal::Void);
+    }
+
+    #[test]
+    fn rails_read_from_chain_keep_cctp_oft_its_order() {
+        let rail = |n: u8| stellar_strkey::Contract([n; 32]).to_string().to_string();
+        let rails = [rail(1), rail(2), rail(3)];
+        let slots = rail_slots_val(&rails).unwrap();
+        assert_eq!(rails_from_slots(&slots).unwrap(), rails);
+        let cctp_only = rails_from_slots(&rail_slots_val(&rails[..1]).unwrap()).unwrap();
+        assert_eq!(cctp_only, [rail(1), String::new(), String::new()]);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn try_prepare_create_treasury_xdr(
     soroban_rpc_url: &str,
@@ -1335,7 +1505,7 @@ pub async fn try_prepare_create_treasury_xdr(
         || operators.is_empty()
         || operators.len() > 8
         || rails.is_empty()
-        || rails.len() > 8
+        || rails.len() > 3
         || admins[0] != signer
     {
         return None;
@@ -1353,18 +1523,12 @@ pub async fn try_prepare_create_treasury_xdr(
     for o in operators {
         op_vals.push(ScVal::Address(strkey_to_sc_address(o)?));
     }
-    let mut rail_vals = Vec::with_capacity(rails.len());
-    for r in rails {
-        let cid = decode_stellar_strkey(r, Some(StellarAddressKind::Contract)).ok()?;
-        rail_vals.push(ScVal::Address(ScAddress::Contract(
-            stellar_xdr::curr::ContractId(Hash(cid)),
-        )));
-    }
+    let rail_slots = rail_slots_val(rails)?;
     let ctor_args: VecM<ScVal> = vec![
         ScVal::Vec(Some(ScVec(admin_vals.try_into().ok()?))),
         ScVal::Vec(Some(ScVec(op_vals.try_into().ok()?))),
         ScVal::Bytes(ScBytes(epoch.to_vec().try_into().ok()?)),
-        ScVal::Vec(Some(ScVec(rail_vals.try_into().ok()?))),
+        rail_slots,
     ]
     .try_into()
     .ok()?;
@@ -1514,6 +1678,7 @@ pub async fn try_prepare_soroban_xdr(
     bound: &orbitra_rail_common::BoundIntent,
     rails: &[String],
     oft_endpoint: &str,
+    sim_error: &mut String,
 ) -> Option<String> {
     let operator_scval = encode_sc_address(signer)?;
     let intent_scval = encode_bound_intent_scval(bound)?;
@@ -1525,8 +1690,69 @@ pub async fn try_prepare_soroban_xdr(
         &[operator_scval, intent_scval],
         &[],
         dispatch_operator_fee(signer, treasury_contract, bound, rails, oft_endpoint),
+        sim_error,
     )
     .await
+}
+
+/// Inverse of `rail_slots_val`: the treasury's rails as `cctp,oft,its`, an unset slot empty.
+fn rails_from_slots(slots: &ScVal) -> Option<Vec<String>> {
+    let ScVal::Map(Some(map)) = slots else {
+        return None;
+    };
+    ["cctp", "oft", "its"]
+        .into_iter()
+        .map(|name| {
+            let entry = map.0.iter().find(
+                |e| matches!(&e.key, ScVal::Symbol(k) if k.0.as_slice() == name.as_bytes()),
+            )?;
+            Some(match &entry.val {
+                ScVal::Address(ScAddress::Contract(id)) => {
+                    orbitra_rail_cctp::message::encode_stellar_strkey(
+                        StellarAddressKind::Contract,
+                        &id.0 .0,
+                    )
+                }
+                _ => String::new(),
+            })
+        })
+        .collect()
+}
+
+/// The rails the treasury itself resolves on dispatch, read from its `rails` view.
+async fn treasury_rails(
+    soroban_rpc_url: &str,
+    signer: &str,
+    treasury: &str,
+) -> Option<Vec<String>> {
+    let signer_pk = decode_stellar_strkey(signer, Some(StellarAddressKind::Account)).ok()?;
+    let contract_id = decode_stellar_strkey(treasury, Some(StellarAddressKind::Contract)).ok()?;
+    // A simulation does not check the sequence number.
+    let tx = build_soroban_invoke_tx_xdr(&signer_pk, 100, 1, &contract_id, "rails", &[], &[], None);
+    let resp: serde_json::Value = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .ok()?
+        .post(soroban_rpc_url.trim())
+        .json(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "simulateTransaction",
+            "params": { "transaction": base64_encode(&tx) }
+        }))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let xdr = resp
+        .get("result")?
+        .get("results")?
+        .get(0)?
+        .get("xdr")?
+        .as_str()?;
+    rails_from_slots(&ScVal::from_xdr_base64(xdr, Limits::len(128 * 1024)).ok()?)
 }
 
 /// Reads the real ERC-20 allowance(owner, spender) on Sepolia USDC via eth_call.
@@ -1677,6 +1903,117 @@ pub fn recorded_burns(
                 .flatten(),
         })
         .collect()
+}
+
+/// Names what a web-created treasury still lacks: USDC, or a CCTP rail bound to it. An unread
+/// balance or any other simulation failure stays a plain dependency error.
+fn cctp_dispatch_error(
+    treasury: &str,
+    balance: Option<u64>,
+    gross: i128,
+    sim_error: &str,
+    trace_id: &str,
+) -> ApiError {
+    if balance.is_some_and(|b| i128::from(b) < gross) {
+        return ApiError::treasury_unfunded(treasury, trace_id);
+    }
+    // #14 is the treasury policy's `Provider` error: its rail refused the call.
+    if balance.is_some() && sim_error.contains("Error(Contract, #14)") {
+        return ApiError::cctp_rail_missing(treasury, trace_id);
+    }
+    ApiError::dependency_unavailable(trace_id)
+}
+
+#[allow(clippy::too_many_arguments)]
+/// Sepolia calls that finish an outbound CCTP transfer: the vault mint, then the first deposit attempt.
+pub async fn prepare_destination_payload(
+    cfg: &BackendConfig,
+    mint: bool,
+    stellar_tx_hashes: &[String],
+    digest: &str,
+    signer: &str,
+) -> Option<String> {
+    if cfg.rails.vault_evm == [0u8; 20] || cfg.rails.vault_evm == DEFAULT_LOCAL_VAULT_EVM {
+        return None;
+    }
+    let (method, calldata) = if mint {
+        let client = build_cctp_client(cfg).ok()?;
+        let mut found = None;
+        // Only the burn transaction has a message; the reserve hash answers with none.
+        for hash in stellar_tx_hashes {
+            found = client.fetch_stellar_burn_message(hash).await;
+            if found.is_some() {
+                break;
+            }
+        }
+        let (message, attestation) = found?;
+        (
+            "receiveCctp",
+            orbitra_rail_cctp::prepare::encode_receive_cctp(&message, &attestation),
+        )
+    } else {
+        ("execute", encode_vault_execute(digest, 1)?)
+    };
+    Some(encode_evm_json_envelope(
+        "eip155:11155111",
+        signer,
+        &format!("0x{}", hex_lower(&cfg.rails.vault_evm)),
+        method,
+        "0xaa36a7",
+        &calldata,
+        digest,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ))
+}
+
+/// Unsigned `mint_and_forward(message, attestation)` for an attested Sepolia burn, signed by
+/// whoever relays it. `None` while Circle has not attested the burn.
+pub async fn prepare_inbound_mint_payload(
+    cfg: &BackendConfig,
+    sepolia_tx_hashes: &[String],
+    signer: &str,
+) -> Option<String> {
+    let client = build_cctp_client(cfg).ok()?;
+    let mut found = None;
+    // The ERC-20 approval hash answers with no message; only the burn does.
+    for hash in sepolia_tx_hashes {
+        found = client.fetch_sepolia_burn_message(hash).await;
+        if found.is_some() {
+            break;
+        }
+    }
+    let (message, attestation) = found?;
+    let arg = |b: Vec<u8>| {
+        ScVal::Bytes(stellar_xdr::curr::ScBytes(b.try_into().ok()?))
+            .to_xdr(Limits::none())
+            .ok()
+    };
+    prepare_invoke(
+        &cfg.rails.soroban_rpc_url,
+        signer,
+        STELLAR_FORWARDER,
+        "mint_and_forward",
+        &[arg(message)?, arg(attestation)?],
+        &[],
+        None,
+        &mut String::new(),
+    )
+    .await
+}
+
+pub fn encode_vault_execute(digest: &str, attempt: u32) -> Option<Vec<u8>> {
+    let mut calldata =
+        orbitra_rail_cctp::prepare::keccak256(b"execute(bytes32,uint32)")[..4].to_vec();
+    calldata.extend_from_slice(&crate::treasury::parse_hex32(digest)?);
+    let mut word = [0u8; 32];
+    word[28..].copy_from_slice(&attempt.to_be_bytes());
+    calldata.extend_from_slice(&word);
+    Some(calldata)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2022,13 +2359,23 @@ pub async fn prepare_dispatch_payload(
 
     if strict_live && quote.route != RouteId::CctpSepoliaStellarUsdcV1 {
         if let Some((mut prepared, _)) = prepared_opt {
+            let mut sim_error = String::new();
+            // The operator fee must name this treasury's own OFT/ITS rail, not the default one.
+            let rails = if quote.route == RouteId::CctpStellarSepoliaUsdcV1 {
+                Vec::new()
+            } else {
+                treasury_rails(&cfg.rails.soroban_rpc_url, signer, &t_row.treasury.contract)
+                    .await
+                    .unwrap_or_default()
+            };
             if let Some(xdr_b64) = try_prepare_soroban_xdr(
                 &cfg.rails.soroban_rpc_url,
                 signer,
                 &t_row.treasury.contract,
                 &normalized_bound,
-                &cfg.rails.r3_default_rails,
+                &rails,
                 &cfg.rails.lz_stellar_endpoint,
+                &mut sim_error,
             )
             .await
             {
@@ -2038,6 +2385,20 @@ pub async fn prepare_dispatch_payload(
             let unsigned = prepared.unsigned.clone();
             // Never hand out a non-signable placeholder payload in TESTNET (AUD fail-closed).
             let _ = unsigned;
+            if quote.route == RouteId::CctpStellarSepoliaUsdcV1 {
+                let treasury = &t_row.treasury.contract;
+                let balance = match build_cctp_client(cfg) {
+                    Ok(client) => client.read_pre_burn(treasury).await.ok().map(|(b, _)| b),
+                    Err(_) => None,
+                };
+                return Err(cctp_dispatch_error(
+                    treasury,
+                    balance,
+                    normalized_bound.gross,
+                    &sim_error,
+                    trace_id,
+                ));
+            }
             return Err(ApiError::dependency_unavailable(trace_id));
         }
     }
@@ -2118,7 +2479,7 @@ mod tests {
             .routes_enabled
             .insert("cctp-stellar-sepolia-usdc-v1".to_owned());
         cfg.rails.iris_base_url = iris_url;
-        cfg.rails.vault_evm = [0x22; 20];
+        cfg.rails.vault_evm = [0x55; 20];
         cfg.reference_deposit_evm = "0x3434343434343434343434343434343434343434".to_owned();
 
         let caps = static_route_capabilities(&cfg, "2026-12-18T10:00:00Z");
@@ -2265,9 +2626,11 @@ mod tests {
         assert_eq!(prepared.digest, agg.intent.digest);
 
         // TESTNET strict-live without a reachable Soroban RPC must fail closed (no non-signable payload).
+        let mut dead_cfg = cfg.clone();
+        dead_cfg.rails.soroban_rpc_url = "http://127.0.0.1:1".to_owned();
         let strict_err = rt
             .block_on(prepare_dispatch_payload(
-                &cfg,
+                &dead_cfg,
                 &agg,
                 &quote,
                 [0x44; 32],
@@ -2521,6 +2884,21 @@ mod tests {
     }
 
     #[test]
+    fn cctp_dispatch_error_names_the_missing_funds_or_rail() {
+        let provider = "HostError: Error(Contract, #14)";
+        let text = |balance, sim: &str| {
+            format!(
+                "{:?}",
+                cctp_dispatch_error("CTREASURY", balance, 10, sim, "t")
+            )
+        };
+        assert!(text(Some(9), provider).contains("holds too little USDC"));
+        assert!(text(Some(10), provider).contains("wire-cctp-rail.sh CTREASURY"));
+        assert!(text(Some(10), "Error(Contract, #4)").contains("required service"));
+        assert!(text(None, provider).contains("required service"));
+    }
+
+    #[test]
     fn try_prepare_soroban_xdr_assembles_envelope_from_mock_rpc() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock soroban rpc");
         let port = listener.local_addr().unwrap().port();
@@ -2586,6 +2964,7 @@ mod tests {
                 &bound,
                 &[],
                 DEFAULT_LZ_ENDPOINT_STELLAR,
+                &mut String::new(),
             ))
             .expect("assembled XDR");
         let raw = base64_decode(&xdr_b64).expect("base64");
@@ -3380,5 +3759,55 @@ mod tests {
         for cap in caps {
             assert!(!cap.available, "{:?} {}", cap.route, cap.reason);
         }
+    }
+
+    #[test]
+    fn testnet_env_rejects_missing_or_malformed_addresses() {
+        let checksummed = "0x9187D2ceF1e74640b5DfDbEC708239B60f9267B3";
+        let env = |vault: &'static str, oft: &'static str| {
+            move |k: &str| match k {
+                "ORBITRA_VAULT_EVM" => Some(vault.to_owned()),
+                "ORBITRA_REFERENCE_DEPOSIT_EVM" => Some(checksummed.to_owned()),
+                "ORBITRA_LZ_SEPOLIA_OFT" => Some(oft.to_owned()),
+                _ => None,
+            }
+        };
+        assert_eq!(
+            check_testnet_env(&env("0x9187D2ceF1e74640b5DfDbEC708239B60f9267B3", "")),
+            Ok(())
+        );
+        assert!(env_evm_bytes(checksummed).is_some());
+        assert!(check_testnet_env(&env("", "")).is_err());
+        assert!(check_testnet_env(&env("0x1234", "")).is_err());
+        assert!(
+            check_testnet_env(&env("0x9187D2ceF1e74640b5DfDbEC708239B60f9267B3", "nope")).is_err()
+        );
+    }
+}
+
+#[cfg(test)]
+mod destination_tests {
+    #[tokio::test]
+    async fn deposit_payload_executes_attempt_one_on_the_vault() {
+        let mut cfg = crate::treasury::BackendConfig::default();
+        cfg.rails.vault_evm = [0x55; 20];
+        let digest = format!("0x{}", "ab".repeat(32));
+        let signer = "0x1111111111111111111111111111111111111111";
+        let raw = super::prepare_destination_payload(&cfg, false, &[], &digest, signer)
+            .await
+            .expect("payload");
+        let data = super::encode_vault_execute(&digest, 1).expect("calldata");
+        assert_eq!(data.len(), 68);
+        assert_eq!(data[67], 1);
+        let json =
+            String::from_utf8(crate::auth::base64_decode(&raw).unwrap_or(raw.clone().into_bytes()))
+                .expect("utf8");
+        assert!(json.contains(&format!("0x{}", "55".repeat(20))), "{json}");
+        // A mint without a recorded burn has nothing to attest.
+        assert!(
+            super::prepare_destination_payload(&cfg, true, &[], &digest, signer)
+                .await
+                .is_none()
+        );
     }
 }

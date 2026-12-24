@@ -57,6 +57,9 @@ const FORWARD_RESPONSE_HEADERS = [
 ] as const;
 
 const MAX_PROXY_BODY_BYTES = 65_536;
+// Invoice PDFs: mirrors MAX_ATTACHMENT_BYTES in crates/api/src/suppliers.rs.
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const ATTACHMENT_PATH = /^\/api\/v1\/treasuries\/[^/?]+\/attachments$/;
 
 function failClosedUnavailable(traceSuffix: string): Response {
   return Response.json(
@@ -115,16 +118,19 @@ export async function proxyOrbitraApi(req: Request, pathAndQuery: string): Promi
 
   const method = req.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+  const maxBytes = method === "POST" && ATTACHMENT_PATH.test(target.pathname) ? MAX_ATTACHMENT_BYTES : MAX_PROXY_BODY_BYTES;
+  const tooLarge = () =>
+    rejectProxyRequest(413, "TOO_LARGE", `Request exceeds the ${maxBytes / 1024} KiB limit.`, "too-large");
   const contentLengthHeader = req.headers.get("content-length");
   if (hasBody && contentLengthHeader) {
     const parsedLen = Number.parseInt(contentLengthHeader, 10);
-    if (Number.isFinite(parsedLen) && parsedLen > MAX_PROXY_BODY_BYTES) {
-      return rejectProxyRequest(413, "TOO_LARGE", "Request exceeds the 64 KiB limit.", "too-large");
+    if (Number.isFinite(parsedLen) && parsedLen > maxBytes) {
+      return tooLarge();
     }
   }
   const body = hasBody ? await req.arrayBuffer() : undefined;
-  if (body && body.byteLength > MAX_PROXY_BODY_BYTES) {
-    return rejectProxyRequest(413, "TOO_LARGE", "Request exceeds the 64 KiB limit.", "too-large");
+  if (body && body.byteLength > maxBytes) {
+    return tooLarge();
   }
 
   try {

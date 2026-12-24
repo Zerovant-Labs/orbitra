@@ -1,0 +1,141 @@
+/* Public pages only. Colors and fonts come from the theme variables. */
+@keyframes of-dash{to{stroke-dashoffset:-16}}
+@keyframes of-ring{0%,30%,100%{opacity:0;stroke-width:1.5}6%{opacity:.9;stroke-width:5}}
+
+.outcome-story{margin-top:40px;text-align:center}
+.outcome-story .gitflow{text-align:left}
+.outcome-story h3{font-size:22px;margin-bottom:6px}
+.outcome-story p{max-width:620px;margin:0 auto 22px}
+
+/* Route and proof tables become one card per row on phones. */
+@media (max-width:700px){
+  .stack-mobile.table-scroll{overflow:visible}
+  .stack-mobile table,.stack-mobile tbody,.stack-mobile tr,.stack-mobile td{display:block;width:100%;white-space:normal}
+  .stack-mobile thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .stack-mobile tr{padding:12px 0;border-bottom:1px solid var(--line)}
+  .stack-mobile tr:last-child{border-bottom:0}
+  .stack-mobile table td{border:0;padding:5px 18px;overflow-wrap:anywhere}
+  .stack-mobile td::before{content:attr(data-label);display:block;font-size:11px;color:var(--soft);margin-bottom:2px}
+}
+
+footer.footer{padding-top:44px}
+footer.footer .footer-wordmark{font-size:clamp(90px,21vw,300px);margin:0 0 14px}
+
+.preview-tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.preview-tabs button{padding:9px 14px;border-radius:9px;font-size:13px;font-weight:600;color:var(--muted)}
+.preview-tabs button[aria-pressed=true]{background:var(--surface3);color:var(--text)}
+
+.docs-index-grid a.card{display:block;margin:0;color:var(--muted)}
+.docs-index-grid a.card h3{color:var(--text)}
+.docs-index-grid a.card:hover h3{color:var(--primary)}
+@media (max-width:700px){.docs-index-grid{grid-template-columns:1fr}}
+
+/* Settlement lifecycle drawn as a commit graph: main line with side branches. */
+.gitflow-wrap{margin:0 0 22px}
+.gitflow{display:grid;grid-template-columns:140px minmax(0,1fr);gap:8px;margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius)}
+.gitflow ol{list-style:none;margin:0;padding:0}
+.gitflow li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;column-gap:12px;height:60px;border-bottom:1px solid var(--line)}
+.gitflow li:last-child{border-bottom:0}
+.gitflow h3{font-size:14px;margin:0;grid-column:1}
+.gitflow p{font-size:12.5px;line-height:1.35;color:var(--muted);margin:2px 0 0;grid-column:1}
+.gf-main{--tone:var(--primary)}
+.gf-deny{--tone:var(--danger)}
+.gf-wait{--tone:var(--warn)}
+.gf-recover{--tone:var(--success)}
+.gf-reclaim{--tone:var(--soft)}
+.gf-edge{fill:none;stroke:var(--tone);stroke-width:2}
+.gf-node{fill:var(--bg);stroke:var(--tone);stroke-width:2.5}
+.gf-pulse{fill:var(--primary)}
+.gf-hold{--tone:var(--warn)}
+.gf-proof{--tone:var(--info)}
+.gf-edge.gf-dash{stroke-dasharray:6 5}
+.gf-edge.gf-dot{stroke-dasharray:1 6;stroke-linecap:round;stroke-width:2.5}
+.gf-tick{fill:var(--tone)}
+.gf-legend{display:flex;flex-wrap:wrap;gap:18px;margin-top:10px;font-size:11.5px;color:var(--muted)}
+.gf-legend i{display:inline-block;width:24px;margin-right:6px;vertical-align:middle;border-top:2px solid currentColor}
+.gf-legend i.dash{border-top-style:dashed}
+.gf-legend i.fine{border-top-style:dotted}
+@media(max-width:859px){.gitflow{grid-template-columns:76px minmax(0,1fr)}.gitflow>svg{width:76px}}
+.gf-branch{grid-column:2;grid-row:1/span 2;align-self:center;padding:2px 10px;border:1px solid var(--tone);border-radius:var(--radius-sm);font:11px var(--mono,monospace);color:var(--tone)}
+@media(min-width:860px){
+  .gitflow li{grid-template-columns:200px minmax(0,1fr) 100px;align-items:center}
+  .gitflow p{grid-column:2;margin:0;font-size:13px}
+  .gf-branch{grid-column:3;grid-row:1;justify-self:end}
+}
+@media(prefers-reduced-motion:reduce){.gf-pulse{display:none}}
+
+/* Hero stays crisp: no soft colour blooms behind it. */
+.hero .aurora{display:none}
+
+/* Footer wordmark lights with the same colors as the headline text glow above it. */
+footer.footer .footer-wordmark {
+  --lit: #63b3ed;
+  --lit2:#8fd0f7;
+  --lit3: #6fcfd0;
+}
+html[data-theme="light"] footer.footer .footer-wordmark {
+  --lit: #1769aa;
+  --lit2:#2b7fc4;
+  --lit3: #0f7c80;
+}
+
+/* Public pages: column rails on the real content width instead of the dot grid. */
+html[data-theme] body:not(:has(.app-layout))::before {
+  --rail: rgb(255 255 255 / 0.075);
+  --rail-soft: rgb(255 255 255 / 0.04);
+  --col: min(1380px, calc(100vw - 32px)); /* same width as the top nav bar */
+  background:
+    linear-gradient(var(--rail), var(--rail)) calc(50% - var(--col) / 2) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--rail), var(--rail)) calc(50% + var(--col) / 2) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--rail-soft), var(--rail-soft)) calc(50% - var(--col) / 6) 0 / 1px 100% no-repeat,
+    linear-gradient(var(--rail-soft), var(--rail-soft)) calc(50% + var(--col) / 6) 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--rail-soft) 0 1px, transparent 1px 9px) left / calc(50% - var(--col) / 2) 100% no-repeat,
+    repeating-linear-gradient(135deg, var(--rail-soft) 0 1px, transparent 1px 9px) right / calc(50% - var(--col) / 2) 100% no-repeat;
+}
+html[data-theme="light"] body:not(:has(.app-layout))::before {
+  --rail: rgb(24 24 30 / 0.09);
+  --rail-soft: rgb(24 24 30 / 0.05);
+}
+
+/* Hero trace: one framed panel with a header, body and footer, sized to sit in the first screen. */
+html[data-theme] .hero .trace {
+  max-width: 500px;
+  margin-inline-start: auto;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--bg-elev);
+  overflow: hidden;
+}
+html[data-theme] .hero .trace-head {
+  padding: 14px 16px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+html[data-theme] .hero .trace .tabs {
+  margin: 12px 16px 4px;
+  width: auto;
+}
+html[data-theme] .hero .trace .graph-detail {
+  padding: 0 16px;
+  margin-block: 8px 12px;
+  font-size: 12.5px;
+}
+html[data-theme] .hero .trace-foot {
+  padding: 10px 16px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* The running payment in the hero trace. */
+.bridge-art .ripple{stroke:var(--primary);stroke-width:1.5}
+.bridge-art .observe{stroke:var(--line3);stroke-width:1.2;stroke-dasharray:1 6;stroke-linecap:round}
+.bridge-art .indexer{fill:var(--bg-elev);stroke:var(--line3)}
+.bridge-art .indexer-led,.bridge-art .report{fill:var(--success)}
+.bridge-art .signer-link{stroke:var(--line3);stroke-dasharray:2 4}
+.bridge-art .signer{fill:var(--bg-elev);stroke:var(--line3);stroke-width:1.5}
+.bridge-art .signer-on{fill:var(--primary)}
+.bridge-art .trail circle{fill:var(--primary)}
+.bridge-art :is(.live-label,.live-stage){fill:var(--muted);stroke:none;font-size:11px;font-weight:600}
+.bridge-art .live-stage{fill:var(--primary);font-size:12px}
+@media(prefers-reduced-motion:reduce){.bridge-art .live :is(.ripple,.report,.token,.live-stage){display:none}}

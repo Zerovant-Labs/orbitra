@@ -347,6 +347,10 @@ impl LiveCircleRail {
         let body = self
             .send_with_retry(|| self.http.post(&url).json(&payload).send())
             .await?;
+        // The SAC traps #13 for a G account with no trustline: it holds none, which is a known zero.
+        if func == "balance" && is_missing_trustline(&body) {
+            return Ok(0);
+        }
         parse_simulated_u64(&body)
     }
 
@@ -695,6 +699,28 @@ impl LiveCircleRail {
         )))
     }
 
+    /// Attested message bytes of a Stellar burn, `None` until Circle has signed it.
+    pub async fn fetch_stellar_burn_message(&self, tx_hash: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+        let hash = tx_hash.trim_start_matches("0x");
+        self.fetch_burn_message(STELLAR_TESTNET_DOMAIN, hash).await
+    }
+
+    /// The same for a Sepolia burn; Iris wants the `0x` prefix there.
+    pub async fn fetch_sepolia_burn_message(&self, tx_hash: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+        self.fetch_burn_message(SEPOLIA_DOMAIN, tx_hash).await
+    }
+
+    async fn fetch_burn_message(&self, domain: u32, hash: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+        let base = self.cfg.iris_base_url.trim_end_matches('/');
+        let url = format!("{base}/v2/messages/{domain}?transactionHash={hash}");
+        let body = self
+            .send_with_retry(|| self.http.get(&url).send())
+            .await
+            .ok()?;
+        let att = parse_attestation_fixture_json(&body).ok()?;
+        extract_iris_bytes_for_nonce(&body, &hex_encode_prefixed(&att.nonce))
+    }
+
     pub async fn observe_live(&self, tx: &ChainTransaction) -> Result<Vec<RailFact>, String> {
         let (src_domain, route, dst_domain, src_network, fee_asset) = match tx.network {
             NetworkId::StellarTestnet => (
@@ -1003,6 +1029,86 @@ fn sc_address(strkey: &str) -> Result<ScAddress, String> {
     })
 }
 
+/// (vault, reference deposit) held in bytes 28..68 of a rail `config` value. `None` when unset.
+fn vault_from_config(config: &[u8]) -> Option<([u8; 20], [u8; 20])> {
+    let vault: [u8; 20] = config.get(28..48)?.try_into().ok()?;
+    let deposit: [u8; 20] = config.get(48..68)?.try_into().ok()?;
+    (vault != [0; 20] && deposit != [0; 20]).then_some((vault, deposit))
+}
+
+/// The Sepolia (vault, reference deposit) pair of a treasury's own CCTP rail. A vault serves one
+/// treasury, so this, not a process-wide setting, is the truth. `Ok(None)` = the chain names none
+/// (the caller may use its configured pair); `Err` = the chain could not be read, so do not guess.
+pub async fn treasury_vault(
+    soroban_rpc_url: &str,
+    treasury: &str,
+    timeout: Duration,
+) -> Result<Option<([u8; 20], [u8; 20])>, String> {
+    let url = soroban_rpc_url.trim();
+    if url.is_empty() {
+        return Ok(None);
+    }
+    let Ok(treasury) = decode_stellar_strkey(treasury, None) else {
+        return Ok(None);
+    };
+    let http = reqwest::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|_| "http client build failed".to_owned())?;
+    let view = async |contract: [u8; 32], func: &str| -> Result<Option<ScVal>, String> {
+        let envelope = simulate_envelope(contract, func, Vec::new())?;
+        let body: Value = http
+            .post(url)
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"simulateTransaction","params":{"transaction": envelope}}))
+            .send()
+            .await
+            .map_err(|_| format!("{func}: soroban rpc unreachable"))?
+            .json()
+            .await
+            .map_err(|_| format!("{func}: soroban rpc returned invalid json"))?;
+        let result = body
+            .get("result")
+            .ok_or_else(|| format!("{func}: soroban rpc returned no result"))?;
+        Ok(result
+            .pointer("/results/0/xdr")
+            .and_then(Value::as_str)
+            .and_then(|x| ScVal::from_xdr_base64(x, Limits::none()).ok()))
+    };
+    let Some(ScVal::Map(Some(rails))) = view(treasury, "rails").await? else {
+        return Ok(None);
+    };
+    let Some(rail) = rails.0.iter().find_map(|e| match (&e.key, &e.val) {
+        (ScVal::Symbol(k), ScVal::Address(ScAddress::Contract(id)))
+            if k.0.as_slice() == b"cctp" =>
+        {
+            Some(id.0 .0)
+        }
+        _ => None,
+    }) else {
+        return Ok(None);
+    };
+    let Some(ScVal::Bytes(config)) = view(rail, "config").await? else {
+        return Ok(None);
+    };
+    Ok(vault_from_config(config.0.as_slice()))
+}
+
+#[cfg(test)]
+mod vault_config_tests {
+    use super::vault_from_config;
+
+    #[test]
+    fn reads_vault_and_deposit_from_rail_config_offsets() {
+        let mut config = vec![0u8; 196];
+        config[28..48].copy_from_slice(&[0xaa; 20]);
+        config[48..68].copy_from_slice(&[0xbb; 20]);
+        assert_eq!(vault_from_config(&config), Some(([0xaa; 20], [0xbb; 20])));
+        config[48..68].fill(0);
+        assert_eq!(vault_from_config(&config), None);
+        assert_eq!(vault_from_config(&config[..60]), None);
+    }
+}
+
 /// Unsigned single-op invoke envelope; simulateTransaction needs no signature or real sequence.
 fn simulate_envelope(contract: [u8; 32], func: &str, args: Vec<ScVal>) -> Result<String, String> {
     let e = |x: stellar_xdr::curr::Error| format!("xdr: {x}");
@@ -1032,6 +1138,16 @@ fn simulate_envelope(contract: [u8; 32], func: &str, args: Vec<ScVal>) -> Result
     })
     .to_xdr_base64(Limits::none())
     .map_err(e)
+}
+
+fn is_missing_trustline(body: &str) -> bool {
+    serde_json::from_str::<Value>(body).is_ok_and(|v| {
+        v.pointer("/result/error")
+            .and_then(Value::as_str)
+            .is_some_and(|e| {
+                e.contains("Error(Contract, #13)") && e.contains("trustline entry is missing")
+            })
+    })
 }
 
 fn parse_simulated_u64(body: &str) -> Result<u64, String> {
@@ -1706,6 +1822,18 @@ mod tests {
             unconfigured.prepare_mint(dummy_msg).await,
             Err(DomainError::Unavailable)
         ));
+    }
+
+    #[test]
+    fn only_a_missing_trustline_reads_as_zero() {
+        let err = |e: &str| serde_json::json!({"result": {"error": e}}).to_string();
+        assert!(is_missing_trustline(&err(
+            "HostError: Error(Contract, #13) ... trustline entry is missing for account"
+        )));
+        assert!(!is_missing_trustline(&err(
+            "HostError: Error(Contract, #13)"
+        )));
+        assert!(!is_missing_trustline(r#"{"result":{"results":[]}}"#));
     }
 
     #[tokio::test]
