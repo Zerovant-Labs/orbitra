@@ -124,3 +124,5 @@ Important caveats for `L05`:
 
 - Cross-check deposit caps and route limits against `config/testnet.manifest.json` and the deployed vault configuration.
 - Distinguish live deployed testnet contracts from upgraded local source builds whenever contract source edits have not yet been redeployed. Changes in local contract source directories do not change live on-chain behavior until rebuilt and redeployed.
+
+Feature-by-feature testnet web results, transaction hashes and rerun steps: [web verification record](testing/web-verification.md).
