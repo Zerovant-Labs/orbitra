@@ -19,13 +19,13 @@
  * `.app-content` is the page's <main id="main-content"> (skip link target).
  */
 
+import { DISCLAIMER } from "../disclaimer";
 import { PageSkeleton } from "./skeleton";
 import { openCommandMenu } from "./command-menu";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
-  TESTNET_DISCLAIMER,
   SCREEN_STATES,
   canRoleSatisfyPermission,
   sanitizeReturnPath,
@@ -629,7 +629,7 @@ export function AppFrame({
           <div className="notice-footer between wraprow">
             <span>
               {isLocal ? "Local fixtures, simulated values. " : "Transfers may be irreversible. "}
-              Orbitra is {TESTNET_DISCLAIMER}.
+              <strong>{DISCLAIMER}</strong>
             </span>
             <span>
               <Link className="textlink" href="/status">

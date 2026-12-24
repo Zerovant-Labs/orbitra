@@ -103,8 +103,6 @@ export const SCREEN_STATES: Record<ScreenStateKey, string> = {
   expired: "Quote expired. Get a new quote.",
 };
 
-export const TESTNET_DISCLAIMER = "public testnet; unaudited; test assets only";
-
 export const EMPTY_STATE_COPY = {
   approvals: "No requests need your approval.",
   claims: "No eligible claims are available.",

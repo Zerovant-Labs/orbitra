@@ -2,7 +2,7 @@
 
 import { DISCLAIMER } from "./disclaimer";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { SCREEN_STATES, TESTNET_DISCLAIMER } from "./client";
+import { SCREEN_STATES } from "./client";
 import { StatusChip } from "./timeline";
 import {
   subscribeWalletEvents,
@@ -341,8 +341,6 @@ export function WalletConfirmationDialog({
             <dd className="orb-num" style={{ margin: 0 }}>{prepared.expiresAt}</dd>
           </div>
         </dl>
-
-        <p className="small">Orbitra is {TESTNET_DISCLAIMER}.</p>
 
         <div className="orb-row-wrap">
           <button
