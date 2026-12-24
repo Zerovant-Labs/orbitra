@@ -2801,7 +2801,7 @@ impl PgStore {
                    tx_hash = COALESCE(orb_preparation.tx_hash, CASE WHEN orb_preparation.status = 'PREPARED' THEN EXCLUDED.tx_hash ELSE NULL END), \
                    closed = CASE WHEN orb_preparation.projection_state IN ('APPLIED', 'QUARANTINED') THEN orb_preparation.closed WHEN orb_preparation.status = 'PREPARED' THEN EXCLUDED.closed ELSE orb_preparation.closed END, \
                    treasury_id = COALESCE(EXCLUDED.treasury_id, orb_preparation.treasury_id), \
-                   projection_state = CASE WHEN orb_preparation.projection_state IN ('APPLIED', 'QUARANTINED') THEN orb_preparation.projection_state ELSE EXCLUDED.projection_state END, \
+                   projection_state = CASE WHEN orb_preparation.projection_state IN ('APPLIED', 'QUARANTINED', 'FAILED') THEN orb_preparation.projection_state ELSE EXCLUDED.projection_state END, \
                    verified_observation_id = COALESCE(orb_preparation.verified_observation_id, EXCLUDED.verified_observation_id), \
                    quarantine_reason = COALESCE(orb_preparation.quarantine_reason, EXCLUDED.quarantine_reason) \
                  WHERE orb_preparation.org_id = EXCLUDED.org_id \
