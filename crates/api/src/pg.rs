@@ -48,6 +48,7 @@ const MIGRATION_0028_SQL: &str = include_str!("../../../migrations/0028_intent_b
 const MIGRATION_0029_SQL: &str = include_str!("../../../migrations/0029_secrets_assisted.sql");
 const MIGRATION_0032_SQL: &str = include_str!("../../../migrations/0032_r4_proposer_auth.sql");
 const MIGRATION_0033_SQL: &str = include_str!("../../../migrations/0033_balance_refresh.sql");
+const MIGRATION_0034_SQL: &str = include_str!("../../../migrations/0034_binding_linked_by.sql");
 
 /// Canonical syntactic validation for a Stellar Ed25519 public key (`^G[A-Z2-7]{55}$`).
 pub fn is_valid_stellar_g_address(candidate: &str) -> bool {
@@ -1185,6 +1186,18 @@ impl PgStore {
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| format!("apply 0033_balance_refresh.sql failed: {e}"))?;
+            let has_linked_by: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'orb_account_binding' AND column_name = 'linked_by')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0034 failed: {e}"))?;
+            if !has_linked_by {
+                sqlx::raw_sql(MIGRATION_0034_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0034_binding_linked_by.sql failed: {e}"))?;
+            }
             sqlx::query("SELECT set_config('orbitra.org', $1, false)")
                 .bind(crate::auth::BOOTSTRAP_ORG_ID)
                 .execute(&mut *conn)
@@ -2204,9 +2217,10 @@ impl PgStore {
             let a = &row.binding;
             let net = enum_to_db_str(&a.network)?;
             sqlx::query(
-                "INSERT INTO orb_account_binding (id, org_id, treasury_id, network, address, verified_at, enabled) \
-                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::timestamptz, $7) \
-                 ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled",
+                "INSERT INTO orb_account_binding (id, org_id, treasury_id, network, address, verified_at, enabled, linked_by) \
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::timestamptz, $7, $8::uuid) \
+                 ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, \
+                 verified_at = EXCLUDED.verified_at, linked_by = EXCLUDED.linked_by",
             )
             .bind(&a.id)
             .bind(&a.org_id)
@@ -2215,6 +2229,7 @@ impl PgStore {
             .bind(&a.address)
             .bind(&a.verified_at)
             .bind(a.enabled)
+            .bind(&row.linked_by)
             .execute(&mut *tx)
             .await
             .map_err(|e| format!("upsert orb_account_binding {}: {e}", a.id))?;
@@ -3009,7 +3024,7 @@ impl PgStore {
 
         let accounts = sqlx::query(
             "SELECT id::text, org_id::text, treasury_id::text, network, address, \
-             to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS verified_at, enabled, row_no \
+             to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS verified_at, enabled, row_no, linked_by::text \
              FROM orb_account_binding WHERE org_id = $1::uuid ORDER BY row_no ASC",
         )
         .bind(org_id)
@@ -3034,6 +3049,7 @@ impl PgStore {
                         verified_at: r.get("verified_at"),
                         enabled: r.get("enabled"),
                     },
+                    linked_by: r.get("linked_by"),
                 },
             );
             count += 1;

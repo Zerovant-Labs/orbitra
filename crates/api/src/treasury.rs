@@ -104,6 +104,8 @@ pub struct TreasuryRow {
 pub struct AccountRow {
     pub row_no: u64,
     pub binding: AccountBinding,
+    /// User who submitted the ownership proof; None for bindings older than migration 0034.
+    pub linked_by: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -574,8 +576,14 @@ impl BackendState {
     pub fn seed_account(&self, binding: AccountBinding) {
         let mut s = self.store.write().expect("backend write lock");
         let row_no = s.alloc_row_no();
-        s.accounts
-            .insert(binding.id.clone(), AccountRow { row_no, binding });
+        s.accounts.insert(
+            binding.id.clone(),
+            AccountRow {
+                row_no,
+                binding,
+                linked_by: None,
+            },
+        );
     }
 
     pub fn seed_balance_observation(&self, obs: BalanceObservation) {
@@ -2898,7 +2906,8 @@ pub async fn link_account(
             if acc.binding.network == body.network && acc.binding.address == body.address {
                 if acc.binding.org_id != ctx.session.user.org_id
                     || acc.binding.treasury_id != treasury_id
-                    || acc.binding.enabled
+                    // An enabled binding with no recorded linker is re-proved once to record one.
+                    || (acc.binding.enabled && acc.linked_by.is_some())
                 {
                     return Err(state_conflict(trace_id));
                 }
@@ -2914,6 +2923,7 @@ pub async fn link_account(
             let row = s.accounts.get_mut(&acc_id).expect("checked");
             row.binding.enabled = true;
             row.binding.verified_at = now_str.clone();
+            row.linked_by = Some(ctx.session.user.id.clone());
             row.binding.clone()
         } else {
             let acc_id = auth.new_uuid();
@@ -2932,6 +2942,7 @@ pub async fn link_account(
                 AccountRow {
                     row_no,
                     binding: b.clone(),
+                    linked_by: Some(ctx.session.user.id.clone()),
                 },
             );
             b

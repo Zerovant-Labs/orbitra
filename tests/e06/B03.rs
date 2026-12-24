@@ -124,6 +124,7 @@ pub(super) async fn intent_by(
         });
         let row_no = s.alloc_row_no();
         s.accounts.entry(uid(tag, 700)).or_insert(AccountRow {
+            linked_by: None,
             row_no,
             binding: AccountBinding {
                 id: uid(tag, 700),

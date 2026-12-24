@@ -1057,16 +1057,18 @@ async fn observe_vault_deposits(
                     .is_some_and(|t| t.eq_ignore_ascii_case(topic))
             })
         };
-        // The funds went back to the beneficiary: there is nothing to claim or complete.
-        if has(VAULT_RECLAIMED_TOPIC).is_some() {
-            continue;
-        }
+        let reclaimed = has(VAULT_RECLAIMED_TOPIC);
         let applied = has(VAULT_APPLIED_TOPIC);
-        // With a claim already open only a later `Applied` changes anything.
-        if applied.is_none() && row.get::<String, _>("status") != "RECEIVED" {
+        let received = row.get::<String, _>("status") == "RECEIVED";
+        // With a claim already open only a later `Applied` or `Reclaimed` changes anything.
+        if reclaimed.is_none() && applied.is_none() && !received {
             continue;
         }
-        let Some(log) = applied.or_else(|| has(VAULT_REJECTED_TOPIC)) else {
+        // shortcut: a reclaim before any claim was opened leaves the intent RECEIVED.
+        if reclaimed.is_some() && received {
+            continue;
+        }
+        let Some(log) = reclaimed.or(applied).or_else(|| has(VAULT_REJECTED_TOPIC)) else {
             // The 24h timeout emits nothing: ask the vault for the claim's state at the finalized block.
             if let Some(evidence) = timed_out_claim(http, url, cfg, &row, actual, finalized).await?
             {
@@ -1095,6 +1097,10 @@ async fn observe_vault_deposits(
         {
             continue;
         }
+        if reclaimed.is_some() {
+            reclaim_deposit(pool, org_id, &intent_id, &row, &tx_hash).await?;
+            continue;
+        }
         if applied.is_none() {
             open_recovery_claim(pool, org_id, &intent_id, &row, &tx_hash).await?;
             continue;
@@ -1109,6 +1115,52 @@ async fn observe_vault_deposits(
         }
     }
     Ok(())
+}
+
+/// RECLAIMED on the vault's finalized `Reclaimed` event; the beneficiary signs on Sepolia, so
+/// no preparation job reports it.
+async fn reclaim_deposit(
+    pool: &PgPool,
+    org_id: &str,
+    intent_id: &str,
+    row: &sqlx::postgres::PgRow,
+    tx_hash: &str,
+) -> Result<(), String> {
+    let db = |e: sqlx::Error| format!("record reclaim failed: {e}");
+    let digest: String = row.get("digest");
+    let prep = LockedPreparation {
+        id: intent_id.to_owned(),
+        org_id: org_id.to_owned(),
+        subject_id: intent_id.to_owned(),
+        treasury_id: row.get("treasury_id"),
+        signer: row.get("beneficiary"),
+        tx_hash: tx_hash.to_owned(),
+        action_kind: "INTENT_RECLAIM".to_owned(),
+        projection_state: "UNAPPLIED".to_owned(),
+        action_payload: Some(
+            json!({"kind": "INTENT_RECLAIM", "intent_id": intent_id, "digest": digest}),
+        ),
+    };
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    match project_intent_reclaim(&mut tx, &prep, tx_hash).await {
+        Ok(()) => {}
+        Err(ProjectionError::Quarantine { reason }) => {
+            return Err(format!("record reclaim refused: {reason}"))
+        }
+        Err(ProjectionError::Database(e)) => return Err(format!("record reclaim failed: {e}")),
+    }
+    sqlx::query(
+        "UPDATE orb_preparation SET projection_state = 'APPLIED', status = 'FINALIZED', \
+         closed = true, updated_at = now() \
+         WHERE org_id = $1::uuid AND subject_id = $2::uuid AND phase = 'RECLAIM' AND tx_hash = $3",
+    )
+    .bind(org_id)
+    .bind(intent_id)
+    .bind(tx_hash)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+    tx.commit().await.map_err(db)
 }
 
 /// A 32-byte ABI word that fits in `u128`.
@@ -9097,6 +9149,24 @@ mod tests {
         assert_eq!(
             obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
             "beneficiary opening 2497500"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_reclaimed_event_closes_the_open_claim() {
+        let (pool, c, status) =
+            obs_deposit(0xe7, |w| w.vault_event = Some(VAULT_REJECTED_TOPIC)).await;
+        assert_eq!(status, "ACTION_FAILED");
+        let mut world = ObsWorld::of(&c);
+        world.vault_event = Some(VAULT_RECLAIMED_TOPIC);
+        obs_cycle(&pool, &c, world.clone()).await;
+        obs_cycle(&pool, &c, world).await;
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "RECLAIMED");
+        assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "RECLAIMED 2497500 0");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
+            "beneficiary claim 2497500|claim opening 2497500"
         );
     }
 

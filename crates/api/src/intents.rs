@@ -29,7 +29,7 @@ use orbitra_rail_common::{
     ChainTransaction, ClaimState, Confirm, DestinationAction, ExecutionAttempt, Intent,
     LedgerEntry, Machine, NetworkId, NewIntent, Outcome, Phase, PlanRequest, PolicyState, Prepare,
     Prepared, ProviderMessage, Quote, QuoteRequest, Reason, Receipt, Recovery, RecoveryClaim,
-    Report, ReservationState, Role, RouteId, Status, Submit, Transition,
+    Report, ReservationState, Role, RouteId, Status, Submit, Transition, User,
 };
 use std::collections::BTreeMap;
 
@@ -2350,6 +2350,19 @@ pub async fn get_receipt(
     }
 }
 
+/// The claim beneficiary, or the user whose proof linked that address to this treasury. The
+/// transaction itself is still signed by the beneficiary's wallet.
+fn may_act_for(s: &BackendStore, agg: &IntentAggregate, user: &User, beneficiary: &str) -> bool {
+    beneficiary.eq_ignore_ascii_case(&user.wallet)
+        || s.accounts.values().any(|a| {
+            a.linked_by.as_deref() == Some(user.id.as_str())
+                && a.binding.enabled
+                && a.binding.org_id == agg.intent.org_id
+                && a.binding.treasury_id == agg.intent.treasury_id
+                && a.binding.address.eq_ignore_ascii_case(beneficiary)
+        })
+}
+
 /// One eligibility rule for GET recovery and both POSTs (F02 vectors): only the claim beneficiary may act
 /// (an admin cannot substitute), a RECOVERABLE claim is reclaimable at once (OrbitraVault's 24 h delay
 /// applies only to FUNDED claims), and any broadcast retry/reclaim whose
@@ -2357,7 +2370,7 @@ pub async fn get_receipt(
 fn recovery_view(
     s: &BackendStore,
     agg: &IntentAggregate,
-    caller: &str,
+    caller: &User,
 ) -> (bool, bool, &'static str) {
     let Some(claim) = agg.recovery_claims.iter().find(|c| {
         c.state == ClaimState::Recoverable
@@ -2378,7 +2391,7 @@ fn recovery_view(
     if unknown {
         return (false, false, "SUBMISSION_UNKNOWN");
     }
-    if !claim.beneficiary.eq_ignore_ascii_case(caller) {
+    if !may_act_for(s, agg, caller, &claim.beneficiary) {
         return (false, false, "NOT_CLAIM_BENEFICIARY");
     }
     let paused = s
@@ -2399,7 +2412,7 @@ pub async fn get_recovery(
         auth_read_fresh(auth, backend, headers, Permission::Member, false, trace_id).await?;
     let s = backend.store.read().expect("backend read lock");
     let agg = check_intent_access(&s, &session.user.org_id, intent_id, trace_id)?;
-    let (may_retry, may_reclaim, reason) = recovery_view(&s, agg, &session.user.wallet);
+    let (may_retry, may_reclaim, reason) = recovery_view(&s, agg, &session.user);
     Ok(json_private_response(
         StatusCode::OK,
         &Recovery {
@@ -2474,17 +2487,12 @@ pub async fn retry_intent(
         if body.digest != intent_digest || status != Status::ActionFailed {
             return Err(state_conflict(trace_id));
         }
-        if !ctx
-            .session
-            .user
-            .wallet
-            .eq_ignore_ascii_case(&claim_beneficiary)
-        {
-            return Err(ApiError::forbidden(trace_id));
-        }
         let view = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-            recovery_view(&s, agg, &ctx.session.user.wallet)
+            if !may_act_for(&s, agg, &ctx.session.user, &claim_beneficiary) {
+                return Err(ApiError::forbidden(trace_id));
+            }
+            recovery_view(&s, agg, &ctx.session.user)
         };
         if view.2 == "SUBMISSION_UNKNOWN" || !view.0 {
             return Err(state_conflict(trace_id));
@@ -2664,17 +2672,12 @@ pub async fn reclaim_intent(
         if body.digest != intent_digest || status != Status::ActionFailed {
             return Err(state_conflict(trace_id));
         }
-        if !ctx
-            .session
-            .user
-            .wallet
-            .eq_ignore_ascii_case(&claim_beneficiary)
-        {
-            return Err(ApiError::forbidden(trace_id));
-        }
         let view = {
             let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
-            recovery_view(&s, agg, &ctx.session.user.wallet)
+            if !may_act_for(&s, agg, &ctx.session.user, &claim_beneficiary) {
+                return Err(ApiError::forbidden(trace_id));
+            }
+            recovery_view(&s, agg, &ctx.session.user)
         };
         if view.2 == "SUBMISSION_UNKNOWN" || !view.1 {
             return Err(state_conflict(trace_id));
