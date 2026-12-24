@@ -1382,6 +1382,10 @@ export class OrbitraWalletController {
         throw makeError("SCOPE_CHANGED_MID_FLIGHT", "Wallet scope changed during connection.");
       }
       rejectSecretSeedInput(res.address);
+      if (!res.address) {
+        this.#invalidateScope("IDLE", { code: "PROVIDER_UNAVAILABLE", message: "The wallet returned no account. Unlock it and try again." });
+        throw makeError("PROVIDER_UNAVAILABLE", "The wallet returned no account. Unlock it and try again.");
+      }
       if (!isValidStellarGAddress(res.address)) {
         this.#invalidateScope("IDLE", { code: "INVALID_ADDRESS", message: "Expected a Stellar G... public key." });
         throw makeError("INVALID_ADDRESS", "Expected a Stellar G... public key.");
@@ -1453,6 +1457,10 @@ export class OrbitraWalletController {
     }
     const addr = Array.isArray(accountsRaw) && typeof accountsRaw[0] === "string" ? accountsRaw[0].trim() : "";
     rejectSecretSeedInput(addr);
+    if (!addr) {
+      this.#invalidateScope("IDLE", { code: "PROVIDER_UNAVAILABLE", message: "The wallet returned no account. Unlock it and try again." });
+      throw makeError("PROVIDER_UNAVAILABLE", "The wallet returned no account. Unlock it and try again.");
+    }
     if (!isValidEvmAddress(addr)) {
       this.#invalidateScope("IDLE", { code: "INVALID_ADDRESS", message: "Expected an EVM 0x address." });
       throw makeError("INVALID_ADDRESS", "Expected an EVM 0x address.");
