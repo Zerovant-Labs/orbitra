@@ -48,7 +48,7 @@ function parseInvoiceCsv(text: string): CreateInvoiceInput[] {
     });
 }
 
-const randHash = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
+const randHash = () => "0x" + Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }) {
   const { guard, getSessionClient } = useTreasury();
@@ -106,7 +106,7 @@ function AllocatePanel({ dir }: { dir: ReturnType<typeof useSupplierDirectory> }
         <Field label="Quote ID" htmlFor="al-quote"><input id="al-quote" value={f.quoteId} onChange={set("quoteId")} /></Field>
         <Field label="Policy ID" htmlFor="al-pol"><input id="al-pol" value={f.policyId} onChange={set("policyId")} /></Field>
         <Field label="Deadline (UTC, ends in Z)" htmlFor="al-dl"><input id="al-dl" value={f.deadline} onChange={set("deadline")} /></Field>
-        <Field label="Leg ID (64 hex)" htmlFor="al-leg"><input id="al-leg" value={f.legId} onChange={set("legId")} /></Field>
+        <Field label="Leg ID (0x + 64 hex)" htmlFor="al-leg"><input id="al-leg" value={f.legId} onChange={set("legId")} /></Field>
         <Field label="Milestone ID (required if the invoice has milestones)" htmlFor="al-ms"><input id="al-ms" value={f.milestoneId} onChange={set("milestoneId")} /></Field>
       </div>
       <div className="flex wraprow">
