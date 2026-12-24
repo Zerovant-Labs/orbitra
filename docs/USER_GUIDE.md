@@ -24,7 +24,7 @@ There is no Orbitra CLI in this repository. "Contract" means calling Soroban or 
 | Recovery: retry, reclaim | Yes (`/app/recovery`) | `retry`, `reclaim`, `recovery` | Yes | `OrbitraVault.execute`, `reclaim` |
 | Ledger, audit, reports | Yes | `ledger`, `audit-events`, `reports` | Yes | n/a |
 | Webhooks | n/a | `webhooks` | Yes | n/a |
-| Inbound CCTP funding | Assisted (EOA confirmation) | route `cctp-sepolia-stellar-usdc-v1` | Yes | Sepolia burn then Stellar mint (script-driven in L02) |
+| Inbound CCTP funding | Yes (`Mint on Stellar` not yet run live) | route `cctp-sepolia-stellar-usdc-v1` | Yes | Sepolia burn then Stellar mint |
 
 Canonical operation list: [spec/openapi.yaml](../spec/openapi.yaml).
 
@@ -36,7 +36,7 @@ Canonical operation list: [spec/openapi.yaml](../spec/openapi.yaml).
 4. Optionally grant an agent (`/app/agents`).
 5. Create a transfer (`/app/transfers/new`): pick route, amount, quote, review policy evaluation.
 6. Approvers approve the exact digest (`/app/approvals`). The proposer cannot approve its own intent.
-7. An operator reserves and dispatches. Signing and submission are not settlement; wait for the timeline.
+7. An operator reserves and dispatches. On the transfer page, then send the offered `Mint on Sepolia` and deposit steps, or `Mint on Stellar` for inbound funding. Signing and submission are not settlement; wait for the timeline. Sepolia finality takes about 13 to 19 minutes.
 8. Track at `/app/transfers/[intentId]`. Final states: `COMPLETED`, `RECLAIMED`, `DENIED`, `CANCELLED`, `EXPIRED`, `FAILED_SOURCE`, `RECONCILIATION_REQUIRED`.
 9. If the status is `RECOVERABLE`, the named beneficiary retries or reclaims at `/app/recovery`.
 10. Review `/app/ledger` and `/app/audit`.
@@ -45,5 +45,5 @@ Canonical operation list: [spec/openapi.yaml](../spec/openapi.yaml).
 
 - Amounts are atomic integers. Stellar USDC has 7 decimals; Sepolia USDC has 6. Outbound CCTP and OFT amounts must be multiples of 10 atomic units (dust is rejected).
 - Policy pause blocks new approvals, reservations and dispatch; it does not stop destination recovery.
-- Organization registration, single-use invitations, and top-left `/app` wallet selection (`Varial`, `xBull`, `Hana`, `Albedo`, `LOBSTR`, lazy-loaded Stellar WalletConnect QR + desktop EIP-6963) are live in `main`; full browser-wallet proof matrix `L-R3-01..L-R3-13` remains `PENDING` (partial `L-R3-01`, `L-R3-02`, `L-R3-08` recorded).
-- Live proofs were produced by operator harness scripts and testnet identities (see [DEMO](DEMO.md) and [TESTING](TESTING.md)); the guide above describes the app surface, not a claim that every live proof was clicked through the UI.
+- Organization registration, single-use invitations and the top-bar wallet setup popup are in `main`. A full browser-extension proof matrix `L-R3-01..L-R3-13` remains `PENDING`.
+- The `L01`-`L08` proofs were produced by operator harness scripts (see [DEMO](DEMO.md) and [TESTING](TESTING.md)). Web app runs with a scripted wallet are in the [web verification record](testing/web-verification.md).

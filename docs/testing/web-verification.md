@@ -2,7 +2,7 @@
 
 What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, what happened, and how to run it again. Read this before retesting anything.
 
-- Dates: 2026-12-23 to 2026-12-24. Branch `ui/revamp`, last commit covered `aed16a3` (not pushed or deployed when written).
+- Dates: 2026-12-23 to 2026-12-24. Branch `ui/revamp`; most of it is on `main` through PR 45. The reclaim fixes (`613e756`) were not merged or deployed when written.
 - Wallets: a scripted browser with a stub wallet signing by CLI keys. **No real browser extension was used.**
 - Test tokens only. Nothing here is mainnet or audit evidence, and it is not release evidence. The CCTP transfer and reclaim hashes are listed in `evidence/e01/testnet/cctp-web.md`, so `/verify` finds them.
 
@@ -198,4 +198,4 @@ Treasury contract errors: 1 Auth, 2 Version, 3 Paused, 4 Expired, 5 Route, 6 Amo
 - Intent `496b986f-419d-4b17-bf2d-6eb9e90e64b6`: deposit rejected (vault pair with 0.5 USDC capacity), then reclaimed from the web to `RECLAIMED`.
 - Sepolia reclaim: `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`.
 - Fixed: a Sepolia beneficiary could never retry or reclaim (migration 0034, `linked_by`; old address links need one relink), web compared the wrong beneficiary, indexer ignored `Reclaimed`.
-- Retry is still not tested live. This supersedes any "pending" recovery row above.
+- Retry is still not tested live.

@@ -221,8 +221,8 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 
 - **Live deployment:** [https://orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`).
 - **Landing page:** the headline "One treasury. Multiple chains. Verify every outcome." beside a clickable settlement trace with a tab per rail (CCTP V2, LayerZero OFT V2, Axelar ITS), from Stellar Testnet to Ethereum Sepolia. Base, Arbitrum and Optimism appear dimmed and labelled **not supported**.
-- **Navigation and themes:** uniform navbar across unscrolled transparent hero and scrolled views, restored top testnet environment notice bar, search command menu (`Cmd/Ctrl+K`), theme dial switching between charcoal dark (`ember`, default) and light grey (`light`).
-- **Workspace wallet picker inside `/app`:** top-left trigger inside the authenticated workspace supports Stellar (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, and lazy-loaded Stellar WalletConnect QR when configured) plus desktop EIP-6963 EVM wallets (`MetaMask`, `Rabby`, `Coinbase Wallet` under narrowed `SE-R3-01`), with component entrance fade delays disabled inside `/app`.
+- **Navigation and themes:** the flat, neutral Porcelain design with one blue accent, a top testnet notice bar, search (`Cmd/Ctrl+K`), and one button that switches between dark (default) and light. The app sidebar groups pages by task.
+- **Wallet setup inside `/app`:** a top-bar button opens one popup to choose a wallet, check the network, sign and link the account. It lists only detected wallets: Stellar (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, Stellar WalletConnect when configured) and EVM via EIP-6963 (`MetaMask`, `Rabby`, `Coinbase Wallet`).
 - **Self-hosted typography:** Space Grotesk and DM Sans under the SIL Open Font License 1.1 ([notice](apps/web/public/fonts/NOTICE.txt)).
 
 ### Screenshots
@@ -278,14 +278,14 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 
 ## R4 additions (not released)
 
-R4 code is merged into `main` (PR 39). It is **not released and not independently reviewed**. One CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`) ran with new contracts driven by CLI: USDC in both directions, plus a rejected action and reclaim ([record](evidence/e01/testnet/cctp-live.md)). The API, indexer and web app were not in that run, LayerZero and Axelar have no proof for R4, and `config/testnet.manifest.json` still names the R2.1 contracts. Other R4 feature results are local or fixture-based. See the [version matrix](docs/VERSIONS.md).
+R4 code is merged into `main`. It is **not released and not independently reviewed**. A CCTP round trip by CLI ran on 2026-12-23 ([record](evidence/e01/testnet/cctp-live.md)). On 2026-12-24 the web app, API and indexer ran transfers in both directions, a rejected deposit with reclaim, approvals and governance on testnet, signed by a scripted test wallet, not a browser extension ([web verification record](docs/testing/web-verification.md)). LayerZero and Axelar have no R4 proof, Intent V2 is not used by the API or web, and `config/testnet.manifest.json` still names the R2.1 contracts. See the [version matrix](docs/VERSIONS.md).
 
 - **Treasury controls:** governance, weekly and monthly limits and holds, risk sources, exposure, valuation and stress, evidence and access.
 - **Payments:** suppliers and payees, invoices, ERP and batch import, mandates and orders, mandated funding.
 - **Settlement:** inbound attribution, segregated settlement plans, route comparison, forecasts.
 - **Agents and integration:** scoped proposal tools, SDK API version `1.4.0` (TypeScript and Rust), stored webhook endpoints.
 
-Several parts are inert: nothing delivers webhooks, nothing observes inbound payments or plan legs, and corridor and protocol qualification are blocked. See the [R4 status table](docs/ROADMAP.md#r4-local-work-not-released-not-verified-on-testnet) and [Limitations](docs/LIMITATIONS.md#4-r4-local-work).
+Several parts are inert: nothing delivers webhooks, nothing observes inbound payments or plan legs, and corridor and protocol qualification are blocked. See the [R4 status table](docs/ROADMAP.md#r4-local-work-not-released-not-verified-on-testnet) and [Limitations](docs/LIMITATIONS.md#4-r4-work).
 
 **Upgrading:** migration `0029` erases webhook secrets stored in plaintext and disables those endpoints. Set `ORBITRA_WEBHOOK_SECRET_KEY` and register the endpoints again.
 

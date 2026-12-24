@@ -22,6 +22,8 @@ All API failures return the canonical `Error` schema (`code`, `message`, `nextSt
 | 422 | `INVALID_PROOF` | false | Check network and signer. |
 | 503 | `DEPENDENCY_UNAVAILABLE` | true | Check status before continuing. |
 
+A second `prepare` for a step that already has a sent transaction hash returns `409` unless that transaction provably failed. In `TESTNET`, a quote above the rail limit returns `422 INVALID_AMOUNT`.
+
 ## Expected result
 
 Treasury policy contract errors `1..18` map to API codes through `CONTRACT_ERRORS` in `@orbitra/sdk` and `contract_error` in `orbitra_sdk`. The API does not return contract codes itself.
