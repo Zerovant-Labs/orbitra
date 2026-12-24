@@ -305,6 +305,35 @@ fn build_quote_for_request(
     } else if parse_evm_bytes(&req.beneficiary).is_none_or(|b| b == [0u8; 20]) {
         return Err(ApiError::invalid_request(trace_id));
     }
+    // The rail refuses these at prepare time, long after the user approved: refuse the quote.
+    if *mode == orbitra_rail_common::Mode::Testnet {
+        let (max, label) = match req.route {
+            RouteId::CctpStellarSepoliaUsdcV1 => (
+                orbitra_rail_cctp::message::OUTBOUND_MAX_ATOMIC_STELLAR,
+                "2 USDC",
+            ),
+            RouteId::CctpSepoliaStellarUsdcV1 => (
+                orbitra_rail_cctp::message::INBOUND_MAX_ATOMIC_SEPOLIA,
+                "3 USDC",
+            ),
+            RouteId::OftStellarSepoliaOrblzV1 => (
+                orbitra_rail_layerzero::packet::OUTBOUND_MAX_ATOMIC_STELLAR,
+                "1 ORBLZ",
+            ),
+            RouteId::ItsStellarSepoliaOrbaxV1 => {
+                (orbitra_rail_axelar::command::ORBAX_MAX_ATOMIC, "1 ORBAX")
+            }
+        };
+        if i128::try_from(gross).map_or(true, |g| g > max) {
+            return Err(crate::treasury::api_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                orbitra_rail_common::ErrorCode::InvalidAmount,
+                &format!("Amount exceeds the testnet route limit of {label}."),
+                "Enter a lower amount.",
+                trace_id.into(),
+            ));
+        }
+    }
     if spec.divisible_by_ten && !gross.is_multiple_of(10) {
         return Err(ApiError::invalid_amount(trace_id));
     }
@@ -1290,6 +1319,47 @@ pub async fn approve_intent(
 
 /// `void` also covers intents cancelled off-chain whose hold the contract still carries;
 /// simulation refuses it when nothing is left to void.
+/// A second payload for a step that already has a sent transaction could move the funds twice
+/// (burn, mint, deposit). The indexer takes minutes to move the intent status, so check the hash.
+/// Only a proven failure reopens the step.
+fn refuse_resubmit(
+    s: &BackendStore,
+    intent_id: &str,
+    phase: &Phase,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    for p in s.preparations.values() {
+        if p.subject_id != intent_id || &p.phase != phase || p.projection_state == "FAILED" {
+            continue;
+        }
+        let Some(hash) = p.tx_hash.as_deref() else {
+            continue;
+        };
+        let lease = s.broadcast_leases.get(&p.id).map(|l| l.state.as_str());
+        let failed = lease == Some("FAILED_SOURCE")
+            || s.intents.get(intent_id).is_some_and(|a| {
+                a.chain_txs
+                    .iter()
+                    .any(|t| t.tx_hash == hash && t.result == Outcome::Failed)
+            });
+        if failed {
+            continue;
+        }
+        return Err(if matches!(lease, Some("LEASED" | "SUBMISSION_UNKNOWN")) {
+            submission_unknown_err(trace_id)
+        } else {
+            crate::treasury::api_error(
+                StatusCode::CONFLICT,
+                orbitra_rail_common::ErrorCode::StateConflict,
+                "A transaction for this step was already sent.",
+                "Wait for confirmation. Do not sign it again.",
+                trace_id.into(),
+            )
+        });
+    }
+    Ok(())
+}
+
 fn voidable(agg: &IntentAggregate) -> bool {
     let released = agg
         .reservation
@@ -1324,6 +1394,10 @@ pub async fn prepare_intent(
     }
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "prepare", trace_id)? {
         return Ok(cached);
+    }
+    {
+        let s = backend.store.read().expect("backend read lock");
+        refuse_resubmit(&s, intent_id, &body.phase, trace_id)?;
     }
 
     let now = auth.now_secs();

@@ -24,6 +24,7 @@ import {
   restoreIntentAfterReload,
   savePendingIntentSnapshot,
 } from "./session";
+import { rememberSent } from "./intent-amount";
 import {
   WalletError,
   connectEvmWallet,
@@ -950,6 +951,7 @@ export interface WorkspaceState {
   unknownTxHashes: Record<string, string>;
   discardedPreparationReason: string | null;
   toast: string | null;
+  prepareError?: { intentId: string; message: string } | null;
   lastError: ApiError | null;
   lastObservedAt: string;
   /** Result of the last API read. A failed or forbidden section must not look like an empty one. */
@@ -3608,6 +3610,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             }
             setState((prev) => ({
               ...prev,
+              prepareError: null,
               activePreparation: prep,
               pendingGovernanceContext: {
                 kind: approveDecision ? "INTENT" : "REJECT_APPROVAL",
@@ -3616,7 +3619,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             }));
           } catch (err) {
             const msg = err instanceof SessionError ? err.message : "Failed to prepare intent phase.";
-            setState((prev) => ({ ...prev, toast: msg }));
+            // The toast fades; a refusal such as an exhausted budget stays on the transfer page.
+            const next = err instanceof SessionError ? err.nextStep : "";
+            setState((prev) => ({ ...prev, toast: msg, prepareError: { intentId, message: `${msg} ${next}`.trim() } }));
           }
         })();
         return g;
@@ -4362,6 +4367,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           savedAt: new Date().toISOString(),
         });
       }
+      if (typeof window !== "undefined" && ctxKind === "INTENT" && targetId && state.activePreparation) {
+        rememberSent(window.localStorage, targetId, state.activePreparation.phase);
+      }
       const client = getSessionClient();
       if (state.backendReachable && state.sessionAuthenticated && client) {
         if (!isPreparationClosedByBroadcast(state.mode, payload.network)) {
@@ -4393,8 +4401,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       state.backendReachable,
       state.mode,
       state.pendingGovernanceContext,
+      state.activePreparation,
       state.sessionAuthenticated,
-    ]
+    , state.activePreparation]
   );
 
   const recordUnknownSubmission = useCallback(

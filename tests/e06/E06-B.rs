@@ -1001,6 +1001,18 @@ async fn t_023_full_api_lifecycle_recovery_timelock_idempotency_and_cursor_snaps
         }
     );
     assert_eq!(disp_sub.status, StatusCode::ACCEPTED);
+    // Sent but not yet observed: a second dispatch payload would be a second transfer.
+    let again = authed_post!(
+        addr,
+        &op_a,
+        &format!("/api/v1/intents/{}/prepare", intent.id),
+        "00000000-0000-4000-8000-100000000099",
+        Prepare {
+            phase: Phase::Dispatch,
+            digest: intent.digest.clone(),
+        }
+    );
+    assert_eq!(again.status, StatusCode::CONFLICT);
     backend
         .observe_preparation_finalized(&auth, &disp_prep.id, auth.now_secs())
         .expect("finalize dispatch");
@@ -1346,7 +1358,9 @@ async fn t_022_cancellation_releases_hold_audit_chain_continuity_and_quote_expir
                 end: "2026-12-25T12:00:00Z".to_owned(),
                 asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
                 routes: vec![RouteId::CctpSepoliaStellarUsdcV1],
-                beneficiaries: vec!["CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".to_owned()],
+                beneficiaries: vec![
+                    "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".to_owned()
+                ],
                 actions: vec![Action::Transfer],
                 per_intent: "50000000".to_owned(),
                 daily: "100000000".to_owned(),

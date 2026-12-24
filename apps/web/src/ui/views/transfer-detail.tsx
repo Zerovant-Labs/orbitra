@@ -15,6 +15,7 @@ import {
   shownStatus,
 } from "../../client";
 import { DEFAULT_TERMINAL_STATUSES, planSigningResume, quoteSecondsLeft } from "../../session";
+import { sentRecently } from "../../intent-amount";
 import { AppFrame } from "../app-shell";
 import {
   AlertBox,
@@ -167,6 +168,10 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const quoteExpired = quoteSecondsLeft(bundle.quoteExpiresAt, Date.now()) === 0;
 
   const sourceGross = bundle.sourceGross || heldAmount(state.ledger, bundle.timeline);
+
+  const alreadySent =
+    state.mode === "TESTNET" && sentRecently(typeof window === "undefined" ? null : window.localStorage, bundle.intent.id, nextPhase);
+  const prepareError = state.prepareError?.intentId === bundle.intent.id ? state.prepareError.message : "";
 
   const unknownHash = state.unknownTxHashes[bundle.intent.id];
   const proofHashes = Array.from(
@@ -347,11 +352,15 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
 
             <Card>
               <CardHead title="Available actions" />
+              {alreadySent && !isFinal ? (
+                <p className="small" role="status">Transaction sent. Waiting for confirmation on chain; do not sign it again.</p>
+              ) : null}
+              {prepareError ? <p className="small" role="alert">{prepareError}</p> : null}
               <Field label="Cancellation reason" htmlFor="td-cancel-reason">
                 <input id="td-cancel-reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
               </Field>
               <div className="flex wraprow" style={{ marginTop: 14 }}>
-                <button
+                {alreadySent ? null : <button
                   type="button"
                   className="btn primary"
                   disabled={!prepGuard.allowed || isUnknown || isFinal || bundle.intent.status === "AWAITING_APPROVAL" || (nextPhase === "DISPATCH" && quoteExpired)}
@@ -364,7 +373,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                     : destinationPhase === "DEPOSIT"
                     ? "Apply deposit"
                     : "Prepare transaction"}
-                </button>
+                </button>}
                 <button
                   type="button"
                   className="btn danger"
