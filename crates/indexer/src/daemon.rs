@@ -984,8 +984,7 @@ async fn settle_vault_actions(
     let finalized = hex_quantity(&head["number"]).ok_or("finalized block number missing")?;
     for (id, hash) in rows {
         // Unmined or unreadable stays unknown.
-        let Ok(receipt) =
-            sepolia_call(http, url, "eth_getTransactionReceipt", json!([hash])).await
+        let Ok(receipt) = sepolia_call(http, url, "eth_getTransactionReceipt", json!([hash])).await
         else {
             continue;
         };

@@ -3827,7 +3827,15 @@ mod destination_tests {
     #[test]
     fn vault_last_attempt_is_the_fifth_claims_word() {
         let word = |n: u64| format!("{n:064x}");
-        let claim = format!("0x{}{}{}{}{}{}", word(9), word(9), word(9), word(9), word(2), word(1));
+        let claim = format!(
+            "0x{}{}{}{}{}{}",
+            word(9),
+            word(9),
+            word(9),
+            word(9),
+            word(2),
+            word(1)
+        );
         assert_eq!(super::parse_last_attempt(&claim), Some(2));
         assert_eq!(super::parse_last_attempt("0x"), None);
     }
