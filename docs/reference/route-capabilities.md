@@ -24,4 +24,4 @@ Attempting to route an unsupported asset or direction returns `422 UNSUPPORTED_R
 
 ## Related evidence
 
-See `docs/reference/contract-addresses.md`, `docs/reference/release-evidence.md`, and `config/testnet.manifest.json` for deployed Stellar Testnet and Ethereum Sepolia contract addresses and `L01`-`L08` verification records.
+See `docs/reference/contract-addresses.md`, `docs/reference/release-evidence.md`, and `config/testnet.r2.1.manifest.json` for deployed Stellar Testnet and Ethereum Sepolia contract addresses and `L01`-`L08` verification records.

@@ -22,4 +22,4 @@ Out-of-range amounts (`< 1` or `> 1000000`), unsupported directions (`422 UNSUPP
 
 ## Related evidence
 
-Live testnet proof `L07` verifies Stellar `ORBAX` burn and Sepolia `InterchainToken` mint through shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`. See `docs/reference/release-evidence.md`, `docs/reference/contract-addresses.md`, and `config/testnet.manifest.json`.
+Live testnet proof `L07` verifies Stellar `ORBAX` burn and Sepolia `InterchainToken` mint through shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`. See `docs/reference/release-evidence.md`, `docs/reference/contract-addresses.md`, and `config/testnet.r2.1.manifest.json`.

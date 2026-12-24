@@ -1,6 +1,6 @@
 # Contract Interfaces
 
-> **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). Contract IDs below are historical R2.1 `L01..L08` testnet deployments from [testnet.manifest.json](../../config/testnet.manifest.json). Local R3 source updates (such as `UsedDigest(BytesN<32>)` on Stellar rail contracts) are not yet deployed to those addresses.
+> **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). Contract IDs below are historical R2.1 `L01..L08` testnet deployments from [testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json). Local R3 source updates (such as `UsedDigest(BytesN<32>)` on Stellar rail contracts) are not yet deployed to those addresses.
 
 ## Deployed R2.1 Testnet Contracts (Orbitra)
 
