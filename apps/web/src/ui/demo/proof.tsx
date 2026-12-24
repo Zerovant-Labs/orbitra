@@ -1,3 +1,4 @@
+import { CCTP_WEB_NOTE, CCTP_WEB_PROOFS } from "../../cctp-proof";
 import { Card, Pill } from "../primitives";
 
 // Copied from evidence/lead/live/L03.json and L04.json; test/judge.test.mjs fails if they drift.
@@ -42,6 +43,20 @@ export function HistoricalProofPanel() {
           Recorded transactions, separate from the simulation
         </h2>
         <p className="small">These records are not the INV-1042 example above. They are not a statement about current service health.</p>
+      </Card>
+      <Card>
+        <h3>Paid through the web app</h3>
+        <p className="small">{CCTP_WEB_NOTE}</p>
+        <ol>
+          {CCTP_WEB_PROOFS.map((t) => (
+            <li key={t.url}>
+              {t.label} ({t.chain}):{" "}
+              <a className="textlink" href={t.url} target="_blank" rel="noopener noreferrer" style={{ overflowWrap: "anywhere" }}>
+                <code>{t.url.split("/tx/")[1]}</code>
+              </a>
+            </li>
+          ))}
+        </ol>
       </Card>
       {HISTORICAL_PROOFS.map((p) => (
         <Card key={p.id}>

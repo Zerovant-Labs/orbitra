@@ -41,7 +41,7 @@ export function LegalPage({
           ))}
         </div>
         {aside}
-        <div className="notice-footer">Prototype text for a testnet product. It is not final legal advice.</div>
+        <div className="notice-footer">Text for the testnet release. It is not final legal advice.</div>
       </div>
     </div>
   );

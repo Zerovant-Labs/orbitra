@@ -2,7 +2,7 @@
 
 This roadmap separates what is shipped, what is in flight, and what is a hypothesis. Nothing here is a commitment, and no mainnet or real-funds use is authorized.
 
-## Shipped on main (testnet prototype)
+## Shipped on main (testnet)
 
 - Soroban `TreasuryPolicy` with versioned policies, grants, exact-intent approvals, reservations, pause, revoke, admin-gated `pin_wasm`/`upgrade`/`rollback`.
 - Rails: Circle CCTP V2 (outbound with destination action, inbound assisted funding), LayerZero OFT V2 (ORBLZ), Axelar ITS (ORBAX).

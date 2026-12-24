@@ -41,7 +41,7 @@ export default function SecurityPage() {
             <BtnLink href="/docs/security/trust-model" primary>
               Read the trust model <Icon name="arrow" />
             </BtnLink>
-            <BtnLink href="/docs/security/limitations">Review prototype limitations</BtnLink>
+            <BtnLink href="/docs/security/limitations">Review limitations</BtnLink>
           </>
         }
       />
@@ -70,8 +70,8 @@ export default function SecurityPage() {
           />
         </div>
 
-        <AlertBox title="No audit · unaudited prototype, test assets only" tone="warn">
-          This prototype has not been independently audited. Use dedicated test accounts and valueless test assets only
+        <AlertBox title="Not audited · test assets only" tone="warn">
+          Orbitra has not been independently audited. Use dedicated test accounts and valueless test assets only
           (testnet USDC, ORBLZ, ORBAX, test XLM, Sepolia ETH). Source transfers may be irreversible, and direct-credit
           routes cannot be reclaimed.
         </AlertBox>

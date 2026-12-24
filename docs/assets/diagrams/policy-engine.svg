@@ -1,16 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 620" width="800" height="620" role="img" aria-labelledby="ti de"><title id="ti">Orbitra policy engine</title><desc id="de">An outbound intent is checked against an immutable policy version inside the Soroban TreasuryPolicy contract. Each failed check reverts with a named error; success holds budget and allows dispatch.</desc><style>
-  .bg{fill:#131110}.surface{fill:#1d1a18}.line{stroke:#5c524b}.t{fill:#f4f2ec}.m{fill:#aca49c}
-  .acc{stroke:#ffb27a}.accfill{fill:#ffb27a}.okc{fill:#82e3b8}.warnc{fill:#f6c97c}.errc{fill:#ff9e95}
-  .errs{stroke:#ff9e95}
+  .bg{fill:#f7f7f7}.surface{fill:#fefefe}.line{stroke:#c6c6c8}.t{fill:#2c2c2e}.m{fill:#616165}
+  .acc{stroke:#1769aa}.accfill{fill:#1769aa}.okc{fill:#1f7a52}.warnc{fill:#8a5a00}.errc{fill:#b4393f}
+  .errs{stroke:#b4393f}
   .sans{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
   .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
   .box{stroke-width:1.5}.hair{stroke-width:1;fill:none}.arrow{stroke-width:1.5;fill:none}
-  @media (prefers-color-scheme: light){
-    .bg{fill:#f2ede4}.surface{fill:#f7f1e6}.line{stroke:#c6bbaa}.t{fill:#1c1d1f}.m{fill:#5b5e63}
-    .acc{stroke:#c4531b}.accfill{fill:#c4531b}.okc{fill:#13734d}.warnc{fill:#8a5300}.errc{fill:#b3313b}
-    .errs{stroke:#b3313b}
-  }
-.dot{fill:#ffe9d6;fill-opacity:.11}.wash{opacity:.17}.w1{stop-color:#ff8a4c}.w2{stop-color:#8a63e0}.w3{stop-color:#2fb38f}@media (prefers-color-scheme: light){.dot{fill:#3b2f20;fill-opacity:.14}.wash{opacity:.55}.w1{stop-color:#ffc9a8}.w2{stop-color:#d3c6f5}.w3{stop-color:#bfe6d8}}
+
+.dot{fill:#2c2c2f;fill-opacity:.14}.wash{opacity:.45}.w1{stop-color:#d2d2d5}.w2{stop-color:#dcdcdf}.w3{stop-color:#bfe6d7}
 </style>
 <defs><radialGradient id="w1" cx=".94" cy="0" r=".6"><stop offset="0" class="w1"/><stop offset="1" class="w1" stop-opacity="0"/></radialGradient><radialGradient id="w2" cx="0" cy=".38" r=".6"><stop offset="0" class="w2"/><stop offset="1" class="w2" stop-opacity="0"/></radialGradient><radialGradient id="w3" cx=".7" cy="1.05" r=".6"><stop offset="0" class="w3"/><stop offset="1" class="w3" stop-opacity="0"/></radialGradient><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle class="dot" cx="1.5" cy="1.5" r="1.1"/></pattern></defs><defs>
   <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="accfill"/></marker>

@@ -1,6 +1,6 @@
-# Orbitra Demo Guide (Hackathon Judges)
+# Orbitra Demo Guide
 
-This guide walks through the ten workflows Orbitra demonstrates on Stellar Testnet and Ethereum Sepolia. It is written so a judge can inspect every claim without funded accounts.
+This guide walks through the ten workflows Orbitra demonstrates on Stellar Testnet and Ethereum Sepolia. It is written so a reader can inspect every claim without funded accounts.
 
 ## Start here (no wallet required)
 
@@ -24,7 +24,7 @@ This validates the stored evidence, not a fresh on-chain execution or independen
 
 ## Recorded walkthrough preview
 
-Full narrated screen capture (`02:12`, 1080p MP4) against `https://orbitra.zerovant-labs.tech`, moving from `/app/onboarding` and wallet discovery through `Policies`, `Overview`, and all four `/demo` settlement paths.
+Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), the signed-in workspace, then recorded testnet transfers, a reclaim, and the explorers.
 
 <p align="center">
 <a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
@@ -32,15 +32,17 @@ Full narrated screen capture (`02:12`, 1080p MP4) against `https://orbitra.zerov
 </a>
 </p>
 
-- **Narrated video (`02:12`, 1080p MP4):** [assets/demo/Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
+- **Narrated video (`2:45`, 1080p MP4):** [assets/demo/Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
 - **Subtitles (`.srt`):** [assets/demo/Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
+
+For the short click-by-click version see the [walkthrough](demo/demo-script.md).
 
 ## Read this first: how the live proofs were produced
 
 - The live transactions below are `HISTORICAL R2.1`. The operator ran them with harness scripts, the `stellar` CLI and `forge`/RPC calls using funded testnet identities held by the operator.
 - Results are recorded in `evidence/lead/live/L01.json` through `L08.json` (each has `result`, `commit`, `specDigest`, `txHashes`, and `limitations`).
-- Judges are expected to **inspect** the evidence and explorer links. Re-executing a flow needs funded Stellar Testnet and Sepolia identities plus `CONFIRM_LIVE_TESTNET=1`; see `scripts/testnet/README.md`.
-- Everything is testnet only, with test assets. Orbitra is an unaudited prototype (see [LIMITATIONS.md](LIMITATIONS.md)).
+- Readers can **inspect** the evidence and explorer links. Re-executing a flow needs funded Stellar Testnet and Sepolia identities plus `CONFIRM_LIVE_TESTNET=1`; see `scripts/testnet/README.md`.
+- Everything is testnet only, with test assets. Orbitra is not audited (see [LIMITATIONS.md](LIMITATIONS.md)).
 - The public app is at https://orbitra.zerovant-labs.tech (`ORBITRA_MODE=TESTNET`).
 
 Legend for the "Surface" lines: **UI** = a page exists in `apps/web`; **API** = an `/api/v1` operation exists in `spec/openapi.yaml`; **Script** = operator harness or direct contract call (`stellar` CLI, `forge`, scripts under `scripts/testnet/`).
@@ -64,7 +66,7 @@ Offline structural checks that exist in the repo: `bash scripts/verify-handoff.s
 - Surface: **UI** `/app/onboarding`, `/app/treasuries`, `/app/accounts`; **API** `POST/GET /api/v1/treasuries`, `/accounts`, `/api/v1/auth/challenge` and `/auth/verify`.
 - Login is a Stellar SEP-10 wallet signature; mutation calls need a signed session cookie.
 - The configured testnet treasury is the Soroban `TreasuryPolicy` contract [`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`](https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ).
-- Judges without a wallet role can still open the public pages (`/`, `/integrations`, `/status`, `/demo`, `/docs`) and read `GET /api/v1/routes`.
+- Visitors without a wallet role can still open the public pages (`/`, `/integrations`, `/status`, `/demo`, `/docs`) and read `GET /api/v1/routes`.
 - Evidence: `L01` (policy upgrade and multi-rail wiring): `set_rails` [`e78ed10b...`](https://stellar.expert/explorer/testnet/tx/e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2), upgrade [`f3cd5955...`](https://stellar.expert/explorer/testnet/tx/f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2). Limitation recorded in L01: governance is a single test admin key.
 
 ## 2. Policy creation or inspection
@@ -139,7 +141,7 @@ Both are token `TRANSFER` routes of test tokens (not USDC), Stellar to Sepolia o
 
 ## Screenshots
 
-Application screenshots are committed under `docs/assets/screenshots/`. The manifest there marks which show the current UI; the others predate the web UI redesign. Capture fresh ones from the running app at these routes:
+Application screenshots are committed under `docs/assets/screenshots/`. They are light-theme fixture-mode captures listed in the manifest there. Retake them from the running app, including these routes:
 
 - `/app` (overview)
 - `/app/policies` (active policy)

@@ -200,7 +200,8 @@ export function ActionForm({
           </Field>
         ) : null}
         {action.fields.map((f) => {
-          const inputId = `${prefix}-${f.name}`;
+          // A field named "action" must not take the action picker's id.
+          const inputId = `${prefix}-${f.name === "action" ? "action-value" : f.name}`;
           const common = {
             id: inputId,
             value: values[f.name] ?? "",

@@ -15,11 +15,11 @@ One treasury. Multiple chains. Verify every outcome.
 [**Demo video**](docs/assets/demo/Orbitra-Product-Demo.mp4) &nbsp;|&nbsp;
 [**On-chain evidence**](#on-chain-verification-evidence)
 
-<sub>Testnet prototype &nbsp;|&nbsp; Unaudited &nbsp;|&nbsp; Stellar Testnet + Ethereum Sepolia &nbsp;|&nbsp; Test assets only &nbsp;|&nbsp; [License](LICENSE)</sub>
+<sub>Testnet &nbsp;|&nbsp; Not audited &nbsp;|&nbsp; Stellar Testnet + Ethereum Sepolia &nbsp;|&nbsp; Test assets only &nbsp;|&nbsp; [License](LICENSE)</sub>
 
 </div>
 
-> **Status: public testnet prototype (Stellar Testnet + Ethereum Sepolia). Unaudited. Test assets only. No mainnet.** Read [Limitations](docs/LIMITATIONS.md) before relying on any claim below.
+> **Status: public testnet (Stellar Testnet + Ethereum Sepolia). Unaudited. Test assets only. No mainnet.** Read [Limitations](docs/LIMITATIONS.md) before relying on any claim below.
 
 ---
 
@@ -206,23 +206,23 @@ Recovery applies **only** to funds that reached `OrbitraVault` on the outbound C
 
 ### Demo video preview
 
-Narrated walkthrough (`02:12`, 1080p 30 fps) captured against `https://orbitra.zerovant-labs.tech`: workspace wallet picker (`/app/onboarding`), Policies and Overview navigation, search menu, and all four `/demo` settlement replay scenarios (`Policy denial`, `Completed deposit`, `Action failed / claim preserved` over the `1.50` cap, and `Beneficiary reclaim` down to `0.000000`). Click the preview to open the full MP4 in GitHub.
+Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), the signed-in workspace, then recorded testnet transfers, a reclaim, and the explorers.
 
 <p align="center">
 <a href="docs/assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="docs/assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview: wallet onboarding, policy workspace, and interactive settlement replay." width="100%">
+  <img src="docs/assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview: policy preview, recorded transactions and explorer proof." width="100%">
 </a>
 </p>
 
-- **Full narrated MP4 (`02:12`, 1080p):** [docs/assets/demo/Orbitra-Product-Demo.mp4](docs/assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
+- **Full narrated MP4 (`2:45`, 1080p):** [docs/assets/demo/Orbitra-Product-Demo.mp4](docs/assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
 - **English subtitles (`.srt`):** [docs/assets/demo/Orbitra-Product-Demo.srt](docs/assets/demo/Orbitra-Product-Demo.srt)
 
 ### Web app
 
 - **Live deployment:** [https://orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`).
 - **Landing page:** the headline "One treasury. Multiple chains. Verify every outcome." beside a clickable settlement trace with a tab per rail (CCTP V2, LayerZero OFT V2, Axelar ITS), from Stellar Testnet to Ethereum Sepolia. Base, Arbitrum and Optimism appear dimmed and labelled **not supported**.
-- **Navigation and themes:** uniform navbar across unscrolled transparent hero and scrolled views, restored top testnet environment notice bar, search command menu (`Cmd/Ctrl+K`), theme dial switching between smooth charcoal dark (`ember`, default) and warm cream (`light`).
-- **Workspace wallet picker inside `/app`:** top-left trigger inside the authenticated workspace supports Stellar (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, and lazy-loaded Stellar WalletConnect QR when configured) plus desktop EIP-6963 EVM wallets (`MetaMask`, `Rabby`, `Coinbase Wallet` under narrowed `SE-R3-01`), with component entrance fade delays disabled inside `/app`.
+- **Navigation and themes:** the flat, neutral Porcelain design with one blue accent, a top testnet notice bar, search (`Cmd/Ctrl+K`), and one button that switches between dark (default) and light. The app sidebar groups pages by task.
+- **Wallet setup inside `/app`:** a top-bar button opens one popup to choose a wallet, check the network, sign and link the account. It lists only detected wallets: Stellar (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, Stellar WalletConnect when configured) and EVM via EIP-6963 (`MetaMask`, `Rabby`, `Coinbase Wallet`).
 - **Self-hosted typography:** Space Grotesk and DM Sans under the SIL Open Font License 1.1 ([notice](apps/web/public/fonts/NOTICE.txt)).
 
 ### Screenshots
@@ -232,21 +232,21 @@ Captures from local fixture runs (`docs/assets/screenshots/MANIFEST.md`), separa
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/home-desktop-dark.png" alt="Orbitra landing page in the dark theme." width="100%"><br>
-<sub><strong>Landing page, dark.</strong> Hero and settlement trace (<code>/</code>).</sub>
+<img src="docs/assets/screenshots/preview-desktop-light.png" alt="Orbitra quick preview." width="100%"><br>
+<sub><strong>Quick preview.</strong> Guided, simulated walkthrough (<code>/judge</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/home-desktop-light.png" alt="Orbitra landing page in the light theme." width="100%"><br>
-<sub><strong>Landing page, light.</strong> Same page, light theme.</sub>
+<img src="docs/assets/screenshots/home-desktop-light.png" alt="Orbitra landing page." width="100%"><br>
+<sub><strong>Landing page.</strong> Hero and settlement trace (<code>/</code>).</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/app-overview-desktop-dark.png" alt="Orbitra app overview showing fixture data." width="100%"><br>
+<img src="docs/assets/screenshots/app-overview-desktop-light.png" alt="Orbitra app overview showing fixture data." width="100%"><br>
 <sub><strong>App overview.</strong> Workspace console (<code>/app</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/integrations-desktop-dark.png" alt="Orbitra integrations page listing the supported routes." width="100%"><br>
+<img src="docs/assets/screenshots/integrations-desktop-light.png" alt="Orbitra integrations page listing the supported routes." width="100%"><br>
 <sub><strong>Route explorer.</strong> Supported routes and assets (<code>/integrations</code>).</sub>
 </td>
 </tr>
@@ -278,14 +278,14 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 
 ## R4 additions (not released)
 
-R4 code is merged into `main` (PR 39). It is **not released and not independently reviewed**. One CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`) ran with new contracts driven by CLI: USDC in both directions, plus a rejected action and reclaim ([record](evidence/e01/testnet/cctp-live.md)). The API, indexer and web app were not in that run, LayerZero and Axelar have no proof for R4, and `config/testnet.manifest.json` still names the R2.1 contracts. Other R4 feature results are local or fixture-based. See the [version matrix](docs/VERSIONS.md).
+R4 code is merged into `main`. It is **not released and not independently reviewed**. A CCTP round trip by CLI ran on 2026-12-23 ([record](evidence/e01/testnet/cctp-live.md)). On 2026-12-24 the web app, API and indexer ran transfers in both directions, a rejected deposit with reclaim, approvals and governance on testnet, signed by a scripted test wallet, not a browser extension ([web verification record](docs/testing/web-verification.md)). LayerZero and Axelar have no R4 proof, Intent V2 is not used by the API or web, and `config/testnet.manifest.json` still names the R2.1 contracts. See the [version matrix](docs/VERSIONS.md).
 
 - **Treasury controls:** governance, weekly and monthly limits and holds, risk sources, exposure, valuation and stress, evidence and access.
 - **Payments:** suppliers and payees, invoices, ERP and batch import, mandates and orders, mandated funding.
 - **Settlement:** inbound attribution, segregated settlement plans, route comparison, forecasts.
 - **Agents and integration:** scoped proposal tools, SDK API version `1.4.0` (TypeScript and Rust), stored webhook endpoints.
 
-Several parts are inert: nothing delivers webhooks, nothing observes inbound payments or plan legs, and corridor and protocol qualification are blocked. See the [R4 status table](docs/ROADMAP.md#r4-local-work-not-released-not-verified-on-testnet) and [Limitations](docs/LIMITATIONS.md#4-r4-local-work).
+Several parts are inert: nothing delivers webhooks, nothing observes inbound payments or plan legs, and corridor and protocol qualification are blocked. See the [R4 status table](docs/ROADMAP.md#r4-local-work-not-released-not-verified-on-testnet) and [Limitations](docs/LIMITATIONS.md#4-r4-work).
 
 **Upgrading:** migration `0029` erases webhook secrets stored in plaintext and disables those endpoints. Set `ORBITRA_WEBHOOK_SECRET_KEY` and register the endpoints again.
 
@@ -307,13 +307,13 @@ Several parts are inert: nothing delivers webhooks, nothing observes inbound pay
 - **Trust assumptions:** Circle attesters, LayerZero and Axelar infrastructure, Stellar and Sepolia RPC providers.
 - **Known limits:** unaudited; recovery applies only to outbound CCTP `ReferenceDeposit`; LayerZero and Axelar use test tokens; Stellar-to-Sepolia `USDC`/`ORBLZ` must satisfy 7-to-6 decimal precision (`gross % 10 == 0`); under narrowed `SE-R3-01`, EVM uses desktop EIP-6963 wallets while Stellar inside `/app` supports Varial, xBull, Hana, Albedo, LOBSTR, and WalletConnect QR; full `L-R3-01..L-R3-13` multi-wallet matrix remains `PENDING` until partner verification finishes.
 
-Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Submission card](docs/hackathon/R3_SUBMISSION_CARD.md), and [Limitations](docs/LIMITATIONS.md).
+Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Demo](docs/demo/README.md), and [Limitations](docs/LIMITATIONS.md).
 
 ---
 
 ## On-chain verification evidence
 
-Runtime config binds to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17. Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/hackathon/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
+Runtime config binds to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17. Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/demo/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
 
 <details>
 <summary><strong>Deployed contracts</strong> (6 R2.1 Soroban, 4 EVM + partial R3 isolated contract)</summary>
@@ -423,4 +423,4 @@ Licensed under [LICENSE](LICENSE). See [NOTICE](NOTICE) for third-party and depe
 
 Start at the [documentation hub](docs/README.md), or jump to:
 
-[Product](docs/PRODUCT.md) | [Use cases](docs/USE_CASES.md) | [User guide](docs/USER_GUIDE.md) | [Treasury policies](docs/TREASURY_POLICIES.md) | [Agent delegation](docs/AGENT_DELEGATION.md) | [Supported routes](docs/SUPPORTED_ROUTES.md) | [Settlement](docs/SETTLEMENT.md) | [Recovery](docs/RECOVERY.md) | [Architecture](docs/ARCHITECTURE.md) | [R3 submission card](docs/hackathon/R3_SUBMISSION_CARD.md) | [Integration](docs/INTEGRATION.md) | [Demo](docs/DEMO.md) | [Security](docs/SECURITY.md) | [Limitations](docs/LIMITATIONS.md) | [Testing](docs/TESTING.md) | [Glossary](docs/GLOSSARY.md)
+[Product](docs/PRODUCT.md) | [Use cases](docs/USE_CASES.md) | [User guide](docs/USER_GUIDE.md) | [Treasury policies](docs/TREASURY_POLICIES.md) | [Agent delegation](docs/AGENT_DELEGATION.md) | [Supported routes](docs/SUPPORTED_ROUTES.md) | [Settlement](docs/SETTLEMENT.md) | [Recovery](docs/RECOVERY.md) | [Architecture](docs/ARCHITECTURE.md) | [Integration](docs/INTEGRATION.md) | [Demo](docs/DEMO.md) | [Security](docs/SECURITY.md) | [Limitations](docs/LIMITATIONS.md) | [Testing](docs/TESTING.md) | [Glossary](docs/GLOSSARY.md)

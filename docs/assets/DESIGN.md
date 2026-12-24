@@ -9,8 +9,7 @@ Shared by every SVG in `docs/assets/`. Self-contained SVGs, no external fonts, s
 - Every SVG has `<title>` and `<desc>`, `role="img"`, and a `<style>` block with the palette below.
 
 ## Palette (CSS classes in each SVG)
-Dark (default, matches the dark theme in `apps/web/app/orbitra-ui.css`): bg #131110, surface #1d1a18, text #f4f2ec, muted #aca49c, line #5c524b, accent #ffb27a, ok #82e3b8, warn #f6c97c, err #ff9e95.
-Light via `@media (prefers-color-scheme: light)`: bg #f2ede4, surface #f7f1e6, text #1c1d1f, muted #5b5e63, line #c6bbaa, accent #c4531b, ok #13734d, warn #8a5300, err #b3313b.
+Light only, matching the light theme in `apps/web/app/theme.css`: bg #f7f7f7, surface #fefefe, text #2c2c2e, muted #616165, line #c6c6c8, accent #1769aa, ok #1f7a52, warn #8a5a00, err #b4393f.
 Classes: `.bg .surface .t .m .line .acc .accfill .okc .warnc .errc`. Never rely on color alone: pair status with a label or glyph.
 
 ## Components

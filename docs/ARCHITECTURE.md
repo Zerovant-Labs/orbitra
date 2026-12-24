@@ -2,7 +2,7 @@
 
 This page describes how Orbitra is built and where each trust boundary sits. Every component named here exists in the repository. Canonical specifications are linked, not copied: [spec/openapi.yaml](../spec/openapi.yaml), [spec/transitions.yaml](../spec/transitions.yaml), [spec/route-matrix.yaml](../spec/route-matrix.yaml), [spec/domain-types.yaml](../spec/domain-types.yaml).
 
-Orbitra is an unaudited prototype on Stellar Testnet and Ethereum Sepolia. See [LIMITATIONS.md](LIMITATIONS.md) and [SECURITY.md](SECURITY.md).
+Orbitra is a testnet release, not audited, on Stellar Testnet and Ethereum Sepolia. See [LIMITATIONS.md](LIMITATIONS.md) and [SECURITY.md](SECURITY.md).
 
 ## Components
 

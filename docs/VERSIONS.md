@@ -1,10 +1,10 @@
 # Version matrix
 
-As of 2026-12-23. Each column is a separate claim. "Merged" means on `main` at `f407d4e` (PR 43). Nothing below is independently accepted.
+As of 2026-12-24. Each column is a separate claim. "Merged" means on `main` (PR 45). The reclaim fixes after PR 45 are not yet merged. Nothing below is independently accepted.
 
 | Component | Version | Merged | Locally tested | Deployed | Exercised on testnet | Accepted |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Source (R4) | `f407d4e` | Yes | R4 local records in [`evidence/lead/r4/`](../evidence/lead/r4/) | Not as a release | Policy contracts and one CCTP round trip (below) | No: [release review](../evidence/lead/r4/release.md) says NOT RELEASABLE at `b10b454` |
+| Source (R4) | `991db62` (PR 45) | Yes | R4 local records in [`evidence/lead/r4/`](../evidence/lead/r4/) | Not as a release | Policy contracts and one CCTP round trip (below) | No: [release review](../evidence/lead/r4/release.md) says NOT RELEASABLE at `b10b454` |
 | Backend | workspace `0.1.0` | Yes | R4 task records in [`evidence/r4/tasks/`](../evidence/r4/tasks/) | Revision on the public host not recorded | R2.1 cases `L01`-`L08`; R3 partial | No |
 | Web | workspace package | Yes | Same records | Revision on the public host not recorded | R2.1 and partial R3 | No |
 | SDK | API `1.4.0`, private packages | Yes | Same records | Not published | Not recorded for `1.4.0` | No |
@@ -16,6 +16,6 @@ As of 2026-12-23. Each column is a separate claim. "Merged" means on `main` at `
 | R4 CCTP round trip | policy `CAW3EVJ...`, rail `CAOD6X2...`, vault `0x9187...` | Source `5567fe0` | n/a | Yes, contracts only | Both CCTP directions, capacity rejection and reclaim, by CLI ([record](../evidence/e01/testnet/cctp-live.md)) | No |
 | Proof matrix | [`evidence/proof-matrix.json`](../evidence/proof-matrix.json) | Yes | `verify` fails: `RELEASE_STOP`, digests predate later changes | n/a | n/a | No |
 
-R4 has no LayerZero or Axelar proof, and no run through the API, indexer or web app. There is one [policy upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) with one admin key and no holds or claims.
+R4 has no LayerZero or Axelar proof. A run through the web app, API and indexer on testnet is in the [web verification record](testing/web-verification.md); it is not release evidence. There is one [policy upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) with one admin key and no holds or claims.
 
 PR 42 and PR 43 merged the `/judge` preview, `/verify`, status page health reporting and the audit fixes listed in [LIMITATIONS](LIMITATIONS.md#5-audit-finding-dispositions). Their deployment to the public host is not recorded.

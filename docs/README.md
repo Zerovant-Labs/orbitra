@@ -1,12 +1,12 @@
 # Orbitra documentation
 
-Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Stellar Testnet and Ethereum Sepolia. This is an unaudited testnet prototype; see [Limitations](LIMITATIONS.md).
+Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Stellar Testnet and Ethereum Sepolia. It runs on testnet and is not audited; see [Limitations](LIMITATIONS.md).
 
 ![Orbitra](assets/hero/orbitra-hero.svg)
 
 ## Product demo preview
 
-Walkthrough (`02:12`, 1080p MP4 with English narration and `.srt` captions) covering `/app/onboarding`, workspace policy navigation, and the four `/demo` settlement scenarios (`Policy denial`, `Completed deposit`, `Action failed / claim preserved`, and `Beneficiary reclaim`). Click the preview to open the video file.
+Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), the signed-in workspace, then recorded testnet transfers, a reclaim, and the explorers.
 
 <p align="center">
 <a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
@@ -17,7 +17,7 @@ Walkthrough (`02:12`, 1080p MP4 with English narration and `.srt` captions) cove
 - **Video file:** [Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
 - **Subtitles:** [Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
 
-## Reading order for judges
+## Reading order
 
 1. [Interactive demo](https://orbitra.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.
 2. [Product overview](PRODUCT.md) and [use cases](USE_CASES.md) - what Orbitra is, who it is for and what has been validated.
@@ -100,7 +100,7 @@ Walkthrough (`02:12`, 1080p MP4 with English narration and `.srt` captions) cove
 
 | Page | Description |
 | :--- | :--- |
-| [Demo guide](DEMO.md) | Reproducible walk-through for judges. |
+| [Demo guide](DEMO.md) | Reproducible walk-through. |
 | [Roadmap](ROADMAP.md) | Shipped, in-flight and hypothetical work. |
 | [Glossary](GLOSSARY.md) | Term definitions. |
 | [Assets](assets/README.md) | Visual asset inventory and design rules. |

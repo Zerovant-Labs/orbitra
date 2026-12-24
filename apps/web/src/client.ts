@@ -1983,8 +1983,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             const route = pol?.rules.routes[0] ?? defaultTreasuryRoute(pol?.rules.asset ?? "");
             const asset = pol?.rules.asset ?? FIXTURE_IDS.usdcStellarAsset;
             // The Intent record carries no amount or beneficiary. Only a receipt or an unambiguous policy can supply one.
+            // A recovery claim names who it pays, so it wins over receipt and policy.
             const beneficiary =
-              receipt?.beneficiary ?? (pol?.rules.beneficiaries.length === 1 ? pol.rules.beneficiaries[0] : "");
+              recRes.claims[0]?.beneficiary ?? receipt?.beneficiary ?? (pol?.rules.beneficiaries.length === 1 ? pol.rules.beneficiaries[0] : "");
             const action = pol?.rules.actions[0] ?? "REFERENCE_DEPOSIT";
             const totalRemaining = recRes.claims
               .reduce((acc, c) => acc + BigInt(c.remaining || "0"), BigInt(0))

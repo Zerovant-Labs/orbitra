@@ -51,7 +51,7 @@ export function TxCheckView() {
           <input value={hash} onChange={(e) => setHash(e.target.value)} required spellCheck={false} autoComplete="off" />
         </label>
         <div>
-          <button type="submit" disabled={state.busy}>{state.busy ? "Checking…" : "Verify transaction"}</button>
+          <button type="submit" className="btn primary" disabled={state.busy}>{state.busy ? "Checking…" : "Verify transaction"}</button>
         </div>
       </form>
       <div role="status">

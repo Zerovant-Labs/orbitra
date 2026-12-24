@@ -4,7 +4,7 @@ import { LegalPage } from "../../src/ui/marketing/legal-page";
 import { LiveBadge, Pill } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "Prototype privacy | Orbitra",
+  title: "Privacy | Orbitra",
   description: "We process wallet addresses and transaction references to reconcile testnet activity.",
   alternates: {
     canonical: getCanonicalUrl("/privacy"),
@@ -15,12 +15,12 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       kicker="Privacy"
-      title="Prototype privacy"
+      title="Privacy"
       desc="We process wallet addresses and transaction references to reconcile testnet activity."
       badges={
         <>
           <Pill tone="brand">Transparency</Pill>
-          <Pill tone="info">Prototype policy</Pill>
+          <Pill tone="info">Testnet policy</Pill>
           <LiveBadge mode={getOrbitraMode()} />
         </>
       }

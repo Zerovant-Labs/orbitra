@@ -7,7 +7,7 @@ const REASONS: Record<string, string> = {
   RECLAIM_TIMELOCK_ELAPSED: "The reclaim delay has passed.",
   RECLAIM_TIMELOCK_ACTIVE: "The treasury is paused and the reclaim delay has not passed.",
   SUBMISSION_UNKNOWN: "An earlier retry or reclaim has no confirmed outcome. No new attempt until it resolves.",
-  NOT_CLAIM_BENEFICIARY: "The signed-in wallet is not the claim beneficiary.",
+  NOT_CLAIM_BENEFICIARY: "Only the claim beneficiary, or the member who linked that address, can act.",
   NO_RECOVERABLE_CLAIM: "No funded claim is recoverable.",
 };
 
