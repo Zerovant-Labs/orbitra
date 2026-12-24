@@ -1,0 +1,140 @@
+# Web verification record
+
+What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, what happened, and how to run it again. Read this before retesting anything.
+
+- Dates: 2026-12-23 to 2026-12-24. Branch `ui/revamp`, last commit covered `aed16a3` (not pushed or deployed when written).
+- Wallets: a scripted browser with a stub wallet signing by CLI keys. **No real browser extension was used.**
+- Test tokens only. Nothing here is mainnet or audit evidence, and none of it is in the published release evidence: `/verify` reports these hashes as "not in the published evidence".
+
+## Status by feature
+
+| Feature | Status | Notes |
+|---|---|---|
+| Organization register, treasury deploy, Stellar and Sepolia account link, member invite and accept | Worked after fixes | |
+| Treasury member add and remove | Worked | A treasury `AUDITOR` grant overrides an `OPERATOR` role: quote returns 403 |
+| Policy create, activate (tighten) | Worked | Direct loosening is refused (409) |
+| Policy queue (loosen), pause, resume, revoke | Worked after `32961fc` | Loosening waits 86400 s |
+| Governance proposal signing, admin rotation, quorum changes | Fixed `ac5d110`, `ba0e3cc` | |
+| Agent grant and revoke | Fixed `d7f1262`, `166253d` | |
+| Multi-party approval, threshold 2 | Worked | One approval keeps `AWAITING APPROVAL` |
+| Quote, intent, policy check, approve, reserve | Worked after fixes | |
+| Cancel and release on-chain hold | Fixed `32b39df` | One `VOID` prepare returned 503, likely a transient RPC timeout; not retried |
+| CCTP rail setup and funding from Treasuries page | Built `3e53899`, never clicked with a real signature | Copies the default vault, so dispatch now refuses those rails. Use `wire-cctp-rail.sh` |
+| Stellar → Sepolia: dispatch, mint, deposit, `COMPLETED` | **Worked end to end** | Intent `7f4d62b8` below |
+| `/verify` | Worked | |
+| Suppliers, invoices, schedules, departments, settlements, sponsor, ERP, evidence, auditor, ledger, reports screens | Worked after fixes | |
+| Recovery and reclaim after a rejected deposit | **Pending** (running) | |
+| Sepolia → Stellar | **Pending** (running) | Burn works from web; the mint was relayed by CLI, app left the intent `AUTHORIZED` |
+| Webhooks, payee verification retest, orders, allocation, payroll, mandates, governance cancel and veto, remaining buttons | **Pending** (running) | Webhooks need `ORBITRA_WEBHOOK_SECRET_KEY` |
+| LayerZero ORBLZ and Axelar ORBAX transfers | **Blocked** | No key on the test machine holds the test tokens (issuer `GB7W2GO5…TYWQ4`) |
+| Intent V2 (`approve_v2`, `reserve_v2`, `dispatch_v2`) | **Not built** | Contract exports them; API and web call only v1. Do not claim V2 |
+| Upgrade and rail governance actions from web | Not tested | |
+| Testnet manifest update, release evidence, live site deploy | Not done | |
+
+## Automated suite (base `10b46a2`, fixes in `f5d230b`)
+
+| Check | Result |
+|---|---|
+| Typecheck, web build, `cargo fmt --check`, `clippy -D warnings` | pass |
+| Web tests | 34/34 and 122/122 |
+| Browser e2e | 141 passed, 0 failed, 10 deferred; accessibility rules did not run (no `axe-core`) |
+| `cargo test` | api 193, indexer 28, other crates 111; 0 failed |
+| Ignored Postgres tests | indexer 27/27; api 60/61, the 61st passes alone |
+
+Later commits (`65cea56`, `a20a725`) were not covered by this run. Known test flakes: `live_pg_hydrate_loads_only_newest_balance_observation` compares a global row count; on an empty cluster the first Postgres run can fail on a role-creation race. Source `.orbitra/activate.sh` from the repo root, or `UI-01` fails.
+
+## Evidence
+
+### Stellar → Sepolia, completed: intent `7f4d62b8-b39b-4440-9d69-c1f32894a653`
+
+| Step | Transaction |
+|---|---|
+| Dispatch (Stellar burn, 1 USDC) | `d468fe5fa5da2a665350b41d75d605b0fa50fa6f6c743e426c5d81300b17e4a9` |
+| Mint (Sepolia) | `0x6f7d6fe3ba93450a5a9baba6510590d4a8ff96d3fad10cacfe35554aa028bf5f` |
+| Deposit (Sepolia) | `0xb2224a8b49e40e1d4f5cde13a4314e29058ddfbd2a630ab1431fa2540fa9b951` |
+
+Treasury contract `CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT`, rail `CCPPW5NPAPEZWR6QHL53K5YYUYANU4INLQA2EQXULPLWYN2T7R7ZHXIS`, OrbitraVault `0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe` (deploy `0x7fbfc179cb5f3efb6ad5598a6654eacc523406f6bdddbb0248824e7edc5b66cd`), ReferenceDeposit `0xA15a818c7DB36609D94090B682654e8878F786F5` (deploy `0x7fbd03e86e9dcf2c76d1824fc6e3b93ebe8d7b6e71c86997b41d441bcb56345b`, capacity 1 USDC).
+
+Left over: intent `e938a5af` is `RECONCILIATION_REQUIRED` (indexer had a stale vault address). Its burn `7adaee898d6fda71e65cc070c600f5d1866d4e5d8460d1f4b4e8e0ffd3ca99e6` is unminted and the web offers no way out of that state.
+
+### Multi-party approval: intent `ff56181f-5ca7-478c-b23e-038a0620aaff`
+
+Contract `CBBORDXJKUWJT4JVEUZMDHDYKW6GNE7II2GZHYUYP3FDFRNYFJSEPQO5`.
+
+| Step | Transaction |
+|---|---|
+| Activate policy | `0xc6836330f851438fb4081c527fc917b1a6e79727ed1dda8456c3afe3d05800e4` |
+| Approval 1 | `0xfe0d708e1e398112def4308b7b6321ffbe3eab0165b3d325a9a13872a0fa7d18` |
+| Approval 2 | `0xdc8c8efa82d1ea902e810c123427f976c1dc67607c73fd11d0081bd4d4486a2d` |
+| Reserve | `0xf99ad05ebdeafffe8bf130ce3b645084ac050ffdfd37dbc750cf4ac8acb4ded9` |
+
+Hashes are copied from page text; some may be truncated. Confirm on the explorer before quoting them.
+
+### Sepolia → Stellar, partial: intent `07146290-8227-47d5-a8b7-fe3554390a0e`
+
+Treasury `CBXO66XXBMKHJVGAI7SEUWIYXIL5QHTAEWLNJUMGVXRGKOQ4URIYFDS4`.
+
+| Step | Via | Transaction |
+|---|---|---|
+| `approve_funding` | web | `0xca1ce11988e0657969e08a0beac6a8d705479f0fe476675aaa88a99b5c203ce6` |
+| USDC `approve` (Sepolia) | web | `0xc2a173d4bd62643f0fc10f3a3245ecb4f4d9dfb03323b7e579db6c885c3d68f2` |
+| `depositForBurnWithHook` | web | `0x51fe729f9b6aece978091ed113032ec41750948dc99ef6796c78ea135376601b` |
+| `mint_and_forward`, 2 USDC | **CLI** | `309279d378a2616c1ec0b9fa22036d0dc55564a940c83a2294009b13eef5c228` |
+
+A CLI-only round trip with other contracts is in `evidence/e01/testnet/cctp-live.md`.
+
+## Rerun
+
+### Live stack
+
+All state lives in `.orbitra/work/live/` (ignored by git): `env.sh`, `manifest.json`, `bin/`, Postgres data, certificates.
+
+| Service | Address | Start |
+|---|---|---|
+| Postgres 17 | `127.0.0.1:55433`, database `orbitra_live` | `pg_ctl` |
+| API | `127.0.0.1:8082` | `source ./env.sh && ./bin/orbitra-api` |
+| Web | `:3000` | `source ./env.sh`, then in `apps/web`: `pnpm build && PORT=3000 pnpm start` |
+| TLS front | `https://orbitra.127.0.0.1.nip.io:3443` | `node scripts/testnet/web-drive/front.mjs` in the cert directory |
+| Indexer | none | `source ./env.sh && ORBITRA_ORG_ID=<org> ./bin/orbitra-indexer daemon --poll-secs 10` |
+
+Start in that order. Health: `GET /healthz` and `/readyz` on the API.
+
+Variables in `env.sh`: `ORBITRA_MODE`, `ORBITRA_ORIGIN`, `ORBITRA_SLOT`, `ORBITRA_MANIFEST`, `ORBITRA_AUTH_SIGNING_KEY`, `DATABASE_URL`, `ORBITRA_DATABASE_URL`, `ORBITRA_SOROBAN_RPC_URL`, `ORBITRA_SEPOLIA_RPC_URL`, `ORBITRA_IRIS_URL`, `ORBITRA_VAULT_EVM`, `ORBITRA_REFERENCE_DEPOSIT_EVM`, `ORBITRA_VAULT_ADDRESS`, `ORBITRA_R3_POLICY_WASM_HASH`, `ORBITRA_R3_DEFAULT_RAILS`, `NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS`, `ORBITRA_WEBHOOK_SECRET_KEY` (32-byte hex).
+
+- Changed code or addresses: rebuild, then restart **API, web and indexer together**. A service left on old addresses quarantines transfers.
+- `NEXT_PUBLIC_*` is baked in at web build time.
+- Never copy a new binary over a running one (macOS kills it, exit 137). `rm` the file, then `cp`.
+- A shared `CARGO_TARGET_DIR` can leave stale binaries: `find crates -name '*.rs' -exec touch {} +` before building.
+- The indexer follows one organization.
+
+### A transfer
+
+See [`scripts/testnet/web-drive`](../../scripts/testnet/web-drive/README.md). A new treasury needs its own Sepolia vault pair and CCTP rail (`scripts/testnet/wire-cctp-rail.sh`, never run since it gained the pair deploy) plus testnet USDC in the treasury contract.
+
+## Gotchas
+
+| Symptom | Cause |
+|---|---|
+| Contract `#1 Auth` on approve | Self-approval. The approver must differ from the proposer |
+| Contract `#7 Budget` on reserve | Cancelled or abandoned intents still hold the daily cap. Release the holds |
+| Contract `#10 Recipient` on dispatch | Rail names another vault or deposit |
+| Contract `#13 State` on activate | Loosening needs `queue_policy` and the delay. On dispatch: rail config has another treasury's epoch |
+| Contract `#14 Provider` on dispatch | Read the inner error: wrong rail, no USDC in the treasury, wrong handler or epoch |
+| `STALE_QUOTE` | Quote lives 120 s; intent, approval, reserve and dispatch prepare must fit |
+| Mint succeeds, vault never accepts | `OrbitraVault.sourceTreasury` is immutable: one vault and one ReferenceDeposit per treasury |
+| Deposit rejected | ReferenceDeposit capacity is used up |
+| `RECEIVED` or `COMPLETED` shows late | Observe jobs back off; waiting on Sepolia finality takes about 13 to 19 minutes. To retry now: `update orb_outbox_job set due_at=now() where subject_id='<intent>'` |
+| Stuck `RECEIVED`, `eth_getLogs: error sending request` | Mint stored with block height 0, scan started at genesis. Fixed `a20a725` |
+| Mixed-case EVM address ignored or rejected | Fixed for web, API env and vault; keep API input lowercase |
+| Governance or limits show "Unknown STALE" | Balance records expire after 300 s |
+
+Treasury contract errors: 1 Auth, 2 Version, 3 Paused, 4 Expired, 5 Route, 6 Amount, 7 Budget, 8 Approval, 9 Replay, 10 Recipient, 11 Fee, 12 Evidence, 13 State, 14 Provider, 15 Capacity, 16 Resource, 17 Leg, 18 Quote.
+
+## Known limits
+
+- Treasury creation in the web takes one admin; `cfg_approve` needs a hand-typed sequence number.
+- A browser that did not request the quote shows no amount before reservation.
+- One Sepolia address links to only one organization.
+- A Sepolia → Stellar quote with a `G` beneficiary is accepted but the mint goes to the treasury contract (fix pending).
+- Mint detection needs the burn snapshot taken at dispatch; overlapping burns from one account can leave an intent `PENDING`.
+- The TESTNET policy is single-asset: Sepolia → Stellar needs its own Sepolia USDC policy.

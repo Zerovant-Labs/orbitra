@@ -94,6 +94,7 @@ Walkthrough (`02:12`, 1080p MP4 with English narration and `.srt` captions) cove
 | [Limitations](LIMITATIONS.md) | Verified boundaries and deployed contract facts. |
 | [Release evidence](reference/release-evidence.md) | Live proofs `L01`-`L08`. |
 | [Testing](TESTING.md) | Verification commands and evidence scope. |
+| [Web verification record](testing/web-verification.md) | What was tested on testnet, results, hashes and how to rerun. |
 
 ## Resources
 
