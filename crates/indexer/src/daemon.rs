@@ -9443,7 +9443,12 @@ mod tests {
         assert_eq!(r.dead_lettered, 1);
         assert_eq!(obs_text(&pool, &c, OBS_JOB).await, "UNKNOWN");
         assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "DELAYED");
-        obs_exec(&pool, &c, "UPDATE orb_outbox_job SET due_at = now() + interval '1 hour' WHERE org_id = $1::uuid").await;
+        obs_exec(
+            &pool,
+            &c,
+            "UPDATE orb_outbox_job SET due_at = now() + interval '1 hour' WHERE org_id = $1::uuid",
+        )
+        .await;
         obs_exec(&pool, &c, "UPDATE orb_preparation SET phase = 'MINT', submitted_at = now() + interval '1 second' WHERE org_id = $1::uuid").await;
         let mut tx = begin_runtime_tx(&pool, &c.org).await.unwrap();
         ensure_dispatch_jobs(&mut tx, &c.org).await.unwrap();
