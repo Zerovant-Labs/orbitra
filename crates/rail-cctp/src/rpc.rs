@@ -701,9 +701,18 @@ impl LiveCircleRail {
 
     /// Attested message bytes of a Stellar burn, `None` until Circle has signed it.
     pub async fn fetch_stellar_burn_message(&self, tx_hash: &str) -> Option<(Vec<u8>, Vec<u8>)> {
-        let base = self.cfg.iris_base_url.trim_end_matches('/');
         let hash = tx_hash.trim_start_matches("0x");
-        let url = format!("{base}/v2/messages/{STELLAR_TESTNET_DOMAIN}?transactionHash={hash}");
+        self.fetch_burn_message(STELLAR_TESTNET_DOMAIN, hash).await
+    }
+
+    /// The same for a Sepolia burn; Iris wants the `0x` prefix there.
+    pub async fn fetch_sepolia_burn_message(&self, tx_hash: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+        self.fetch_burn_message(SEPOLIA_DOMAIN, tx_hash).await
+    }
+
+    async fn fetch_burn_message(&self, domain: u32, hash: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+        let base = self.cfg.iris_base_url.trim_end_matches('/');
+        let url = format!("{base}/v2/messages/{domain}?transactionHash={hash}");
         let body = self
             .send_with_retry(|| self.http.get(&url).send())
             .await

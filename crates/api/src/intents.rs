@@ -295,9 +295,10 @@ fn build_quote_for_request(
         return Err(unsupported_route(trace_id));
     }
     if spec.require_stellar_beneficiary {
-        // Inbound mints into the treasury contract, so a C address must be accepted too.
-        if !is_valid_stellar_strkey(&req.beneficiary, 'G')
-            && !is_valid_stellar_strkey(&req.beneficiary, 'C')
+        // Inbound mints into the treasury contract; a `G` account would be silently redirected.
+        if !is_valid_stellar_strkey(&req.beneficiary, 'C')
+            || (*mode == orbitra_rail_common::Mode::Testnet
+                && req.beneficiary != t_row.treasury.contract)
         {
             return Err(unsupported_route(trace_id));
         }
@@ -1619,37 +1620,51 @@ pub async fn prepare_intent(
                         .get(&agg.intent.quote_id)
                         .ok_or_else(|| ApiError::not_found(trace_id))?
                         .quote;
-                    if quote.route != RouteId::CctpStellarSepoliaUsdcV1 {
+                    let inbound = quote.route == RouteId::CctpSepoliaStellarUsdcV1;
+                    if !(quote.route == RouteId::CctpStellarSepoliaUsdcV1
+                        || inbound && body.phase == Phase::Mint)
+                    {
                         return Err(ApiError::dependency_unavailable(trace_id));
                     }
+                    let burn_network = if inbound {
+                        NetworkId::Eip15511155111
+                    } else {
+                        NetworkId::StellarTestnet
+                    };
                     let hashes: Vec<String> = agg
                         .chain_txs
                         .iter()
                         .rev()
-                        .filter(|t| t.network == NetworkId::StellarTestnet)
+                        .filter(|t| t.network == burn_network)
                         .map(|t| t.tx_hash.clone())
                         .collect();
-                    (
-                        hashes,
-                        quote.beneficiary.clone(),
-                        agg.intent.treasury_id.clone(),
-                    )
+                    let signer = if inbound {
+                        ctx.session.user.wallet.clone()
+                    } else {
+                        quote.beneficiary.clone()
+                    };
+                    (hashes, signer, agg.intent.treasury_id.clone())
                 };
+                // None: Circle has not attested the burn yet, or no burn is recorded.
                 let org = &ctx.session.user.org_id;
                 let t_row = check_treasury_exists(backend, org, &treasury_id, trace_id)?;
                 let vault_cfg =
                     crate::rails::config_for_treasury(&backend.config, &t_row.treasury.contract)
                         .await
                         .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                // None: Circle has not attested the burn yet, or no burn is recorded.
-                let payload = crate::rails::prepare_destination_payload(
-                    &vault_cfg,
-                    body.phase == Phase::Mint,
-                    &hashes,
-                    &body.digest,
-                    &signer,
-                )
-                .await
+                let payload = if signer.starts_with('G') {
+                    crate::rails::prepare_inbound_mint_payload(&backend.config, &hashes, &signer)
+                        .await
+                } else {
+                    crate::rails::prepare_destination_payload(
+                        &vault_cfg,
+                        body.phase == Phase::Mint,
+                        &hashes,
+                        &body.digest,
+                        &signer,
+                    )
+                    .await
+                }
                 .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
                 Some(payload)
             }
@@ -1791,7 +1806,10 @@ pub async fn prepare_intent(
 
         let signer = match prep_network {
             NetworkId::StellarTestnet => {
-                if body.phase == Phase::Void {
+                if body.phase == Phase::Mint {
+                    // Anyone may relay an attested mint: whoever pressed the button signs it.
+                    ctx.session.user.wallet.clone()
+                } else if body.phase == Phase::Void {
                     t_row
                         .admins
                         .first()

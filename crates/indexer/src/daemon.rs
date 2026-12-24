@@ -6,7 +6,9 @@ use orbitra_rail_cctp::message::{
     STELLAR_NATIVE_ASSET_ID,
 };
 use orbitra_rail_cctp::message::{
-    SEPOLIA_USDC_ASSET_ID, SEPOLIA_USDC_ERC20, STELLAR_USDC_ASSET_ID,
+    decode_v2, hex_decode_prefixed, stellar_forwarder_b32, C1InboundHook, SEPOLIA_TRANSMITTER,
+    SEPOLIA_USDC_ASSET_ID, SEPOLIA_USDC_ERC20, STELLAR_FORWARDER, STELLAR_TESTNET_DOMAIN,
+    STELLAR_USDC_ASSET_ID, STELLAR_USDC_SAC,
 };
 use orbitra_rail_cctp::rpc::{
     CctpRpcConfig, ExpectedBurn, LiveCircleRail, PreBurn, DEFAULT_IRIS_SANDBOX_URL,
@@ -881,6 +883,12 @@ async fn sync_org(
             redact_error_detail(&e)
         );
     }
+    if let Err(e) = observe_inbound(pool, http, cfg, org_id).await {
+        eprintln!(
+            "orbitra-indexer inbound observation deferred org={org_id} err={}",
+            redact_error_detail(&e)
+        );
+    }
     if let Err(e) = observe_balances(pool, http, cfg, org_id).await {
         eprintln!(
             "orbitra-indexer balance observation deferred org={org_id} err={}",
@@ -1266,6 +1274,352 @@ async fn complete_deposit(
             .map_err(projected)?;
         insert_transition_tx(
             &mut tx, org_id, intent_id, machine, prior, next, "INDEXER", kind, rev, evidence, 0,
+        )
+        .await
+        .map_err(projected)?;
+    }
+    tx.commit().await.map_err(db)
+}
+
+/// `MessageSent(bytes)`, emitted by the CCTP V2 MessageTransmitter.
+const MESSAGE_SENT_TOPIC: &str =
+    "0x8c5261668696ce22758910d05bab8f186d6eb247ceac2af2e82c7dc17669b036";
+
+/// The attested-to-be message of a successful, finalized Sepolia burn, if it funds this intent:
+/// Stellar domain, Circle forwarder, exact gross and a hook naming this treasury.
+fn inbound_burn_message(
+    receipt: &Value,
+    finalized: u64,
+    gross: u128,
+    treasury: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    if receipt["status"].as_str() != Some("0x1")
+        || hex_quantity(&receipt["blockNumber"]).is_none_or(|n| n > finalized)
+    {
+        return Ok(None);
+    }
+    let data = receipt["logs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|l| {
+            l["address"]
+                .as_str()
+                .is_some_and(|a| a.eq_ignore_ascii_case(SEPOLIA_TRANSMITTER))
+                && l["topics"][0]
+                    .as_str()
+                    .is_some_and(|t| t.eq_ignore_ascii_case(MESSAGE_SENT_TOPIC))
+        })
+        .and_then(|l| l["data"].as_str())
+        .ok_or("burn receipt has no MessageSent log")?;
+    // ABI `bytes`: offset word, length word, payload.
+    let raw = hex_decode_prefixed(data).map_err(|e| format!("MessageSent data: {e}"))?;
+    let message = raw
+        .get(32..64)
+        .and_then(|w| u64::from_str_radix(&hex_encode_lower(w), 16).ok())
+        .and_then(|n| raw.get(64..64 + usize::try_from(n).ok()?))
+        .ok_or("MessageSent data is not ABI bytes")?;
+    let msg = decode_v2(message).map_err(|e| format!("burn message: {e}"))?;
+    let forwarder = stellar_forwarder_b32().map_err(|e| format!("forwarder: {e}"))?;
+    let hook = C1InboundHook::decode(&msg.body.hook_data).map_err(|e| format!("hook: {e}"))?;
+    let ours = msg.destination_domain == STELLAR_TESTNET_DOMAIN
+        && msg.body.mint_recipient == forwarder
+        && u128::from(msg.body.amount) == gross
+        && hook.treasury == treasury;
+    if !ours {
+        return Err("burn message does not match the intent".to_owned());
+    }
+    Ok(Some(message.to_vec()))
+}
+
+/// USDC the treasury contract received in this transaction (7 decimals).
+fn usdc_received(meta: &TransactionMeta, treasury: &[u8; 32]) -> Result<u128, String> {
+    use stellar_xdr::curr::{ContractEvent, ContractEventBody, ScAddress, ScVal};
+    let events: Vec<&ContractEvent> = match meta {
+        TransactionMeta::V3(v3) => v3
+            .soroban_meta
+            .iter()
+            .flat_map(|m| m.events.iter())
+            .collect(),
+        TransactionMeta::V4(v4) => v4.operations.iter().flat_map(|o| o.events.iter()).collect(),
+        _ => return Err("unsupported transaction meta version".to_owned()),
+    };
+    let sac = decode_stellar_contract_id(STELLAR_USDC_SAC).ok_or("USDC contract")?;
+    let is_symbol = |v: Option<&ScVal>, want: &str| matches!(v, Some(ScVal::Symbol(s)) if s.0.as_slice() == want.as_bytes());
+    let mut total = 0u128;
+    for ev in events {
+        let ContractEventBody::V0(body) = &ev.body;
+        let to_treasury = matches!(
+            body.topics.get(2),
+            Some(ScVal::Address(ScAddress::Contract(c))) if xdr_fixed_32_bytes(c) == Some(*treasury)
+        );
+        if ev.contract_id.as_ref().and_then(xdr_fixed_32_bytes) != Some(sac)
+            || !is_symbol(body.topics.first(), "transfer")
+            || !to_treasury
+        {
+            continue;
+        }
+        let ScVal::I128(v) = &body.data else {
+            return Err("transfer amount is not i128".to_owned());
+        };
+        total = total.saturating_add(((v.hi as u128) << 64) | u128::from(v.lo));
+    }
+    Ok(total)
+}
+
+/// Sepolia → Stellar: a finalized burn moves the intent to PENDING; the relayed
+/// `mint_and_forward` into the treasury contract completes it.
+// shortcut: a mint relayed outside the app is not seen and leaves the intent PENDING.
+async fn observe_inbound(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+) -> Result<(), String> {
+    let url = cfg.sepolia_rpc_url.trim();
+    if url.is_empty() {
+        return Ok(());
+    }
+    let db = |e: sqlx::Error| format!("inbound observation failed: {e}");
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    // One burn funds one intent: a hash another intent already advanced on is skipped. The mint
+    // counts only when relayed, which proves the signed envelope is the one the API prepared.
+    let rows = sqlx::query(
+        "SELECT i.id::text AS intent_id, i.status AS status, t.contract AS contract,
+                q.gross::text AS gross, q.destination_asset AS asset, b.tx_hash AS burn_tx,
+                (SELECT m.tx_hash FROM orb_preparation m
+                   JOIN orb_broadcast_lease l ON l.org_id = m.org_id AND l.preparation_id = m.id
+                        AND l.tx_hash = m.tx_hash
+                  WHERE m.org_id = i.org_id AND m.subject_id = i.id AND m.phase = 'MINT'
+                  ORDER BY m.updated_at DESC LIMIT 1) AS mint_tx
+         FROM orb_intent i
+         JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id
+         JOIN orb_treasury t ON t.org_id = i.org_id AND t.id = i.treasury_id
+         JOIN LATERAL (
+             SELECT tx_hash FROM orb_preparation
+             WHERE org_id = i.org_id AND subject_id = i.id AND phase = 'DISPATCH'
+               AND tx_hash IS NOT NULL
+             ORDER BY updated_at DESC LIMIT 1
+         ) b ON true
+         WHERE i.org_id = $1::uuid AND q.route = 'cctp-sepolia-stellar-usdc-v1'
+           AND i.status IN ('AUTHORIZED', 'PENDING')
+           AND NOT EXISTS (SELECT 1 FROM orb_preparation o
+                 JOIN orb_intent x ON x.org_id = o.org_id AND x.id = o.subject_id
+                WHERE o.org_id = i.org_id AND o.subject_id <> i.id AND o.phase = 'DISPATCH'
+                  AND lower(o.tx_hash) = lower(b.tx_hash) AND x.status IN ('PENDING', 'COMPLETED'))
+         ORDER BY random() LIMIT 32",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db)?;
+    tx.commit().await.map_err(db)?;
+
+    for row in rows {
+        let intent_id: String = row.get("intent_id");
+        let advanced = advance_inbound(pool, http, cfg, org_id, &row).await;
+        // One unreadable transfer must not hide the others.
+        if let Err(e) = advanced {
+            eprintln!(
+                "orbitra-indexer inbound deferred org={org_id} intent={intent_id} err={}",
+                redact_error_detail(&e)
+            );
+        }
+    }
+    Ok(())
+}
+
+async fn advance_inbound(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &DaemonConfig,
+    org_id: &str,
+    row: &sqlx::postgres::PgRow,
+) -> Result<(), String> {
+    let db = |e: sqlx::Error| format!("inbound observation failed: {e}");
+    let projected = |e: ProjectionError| match e {
+        ProjectionError::Quarantine { reason } => reason,
+        ProjectionError::Database(e) => e,
+    };
+    let url = cfg.sepolia_rpc_url.trim();
+    let intent_id: String = row.get("intent_id");
+    let status: String = row.get("status");
+    let contract: String = row.get("contract");
+    let gross = row
+        .get::<String, _>("gross")
+        .parse::<u128>()
+        .map_err(|_| "quote gross is not a number".to_owned())?;
+    let burn_tx: String = row.get("burn_tx");
+    let mint_tx: Option<String> = row.get("mint_tx");
+    if status == "PENDING" && mint_tx.is_none() {
+        return Ok(());
+    }
+    let head = sepolia_call(
+        http,
+        url,
+        "eth_getBlockByNumber",
+        json!(["finalized", false]),
+    )
+    .await?;
+    let finalized = hex_quantity(&head["number"]).ok_or("finalized block number missing")?;
+    let receipt = sepolia_call(http, url, "eth_getTransactionReceipt", json!([burn_tx])).await?;
+    let Some(message) = inbound_burn_message(&receipt, finalized, gross, &contract)? else {
+        return Ok(());
+    };
+    let burn_block = hex_quantity(&receipt["blockNumber"]).ok_or("burn block missing")?;
+    let burn_block_hash = receipt["blockHash"]
+        .as_str()
+        .and_then(normalize_hex32_strict)
+        .ok_or("burn block hash missing")?;
+    let chain_tx = |network: NetworkId, hash: &str, height: u64, block: &str| ChainTransaction {
+        id: deterministic_uuid("orb_chain_transaction", &format!("{org_id}:{hash}")),
+        org_id: org_id.to_owned(),
+        fee_asset: default_fee_asset(&network).to_owned(),
+        network,
+        tx_hash: hash.to_owned(),
+        height: height.to_string(),
+        block_hash: block.to_owned(),
+        result: Outcome::Confirmed,
+        fee: "0".to_owned(),
+        observed_at: now_utc_rfc3339(),
+    };
+
+    // (ledger, ledger hash, mint hash, credited) once the relayed mint succeeded.
+    let minted = match mint_tx.filter(|_| status == "PENDING") {
+        None => None,
+        Some(hash) => {
+            let hash = hash.trim_start_matches("0x").to_owned();
+            let res = soroban_result(http, cfg, "getTransaction", json!({"hash": hash})).await?;
+            if res["status"].as_str() != Some("SUCCESS") {
+                return Ok(());
+            }
+            let ledger = res["ledger"].as_u64().ok_or("mint ledger missing")?;
+            let meta = b64_decode(res["resultMetaXdr"].as_str().unwrap_or(""))
+                .ok()
+                .and_then(|raw| TransactionMeta::from_xdr(&raw, Limits::none()).ok())
+                .ok_or("mint transaction meta missing or invalid")?;
+            let treasury = decode_stellar_contract_id(&contract)
+                .ok_or("treasury contract is not an address")?;
+            let credited = usdc_received(&meta, &treasury)?;
+            // 6-decimal burn, 7-decimal credit; standard transfers pay no token fee.
+            if credited == 0 || Some(credited) > gross.checked_mul(10) {
+                return Err("mint did not credit the treasury with the burned amount".to_owned());
+            }
+            let ledgers = soroban_result(
+                http,
+                cfg,
+                "getLedgers",
+                json!({"startLedger": ledger, "pagination": {"limit": 1}}),
+            )
+            .await?;
+            let block = ledgers
+                .pointer("/ledgers/0/hash")
+                .and_then(Value::as_str)
+                .and_then(normalize_hex32_strict)
+                .ok_or("mint ledger hash missing")?;
+            Some((ledger, block, format!("0x{hash}"), credited))
+        }
+    };
+    let next = if minted.is_some() {
+        "COMPLETED"
+    } else {
+        "PENDING"
+    };
+    if next == status {
+        return Ok(());
+    }
+
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    // The status guard makes a concurrent or repeated observation a no-op.
+    let moved = sqlx::query(
+        "UPDATE orb_intent SET status = $3, revision = revision + 1 \
+         WHERE org_id = $1::uuid AND id = $2::uuid AND status = $4",
+    )
+    .bind(org_id)
+    .bind(&intent_id)
+    .bind(next)
+    .bind(&status)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+    if moved.rows_affected() != 1 {
+        return Ok(());
+    }
+    let burn = chain_tx(
+        NetworkId::Eip15511155111,
+        &burn_tx,
+        burn_block,
+        &burn_block_hash,
+    );
+    let burn_id = store_chain_tx(&mut tx, &burn).await?;
+    // The message row is what ties the burn to the intent when the API reloads it.
+    let message_hash = hex_encode_prefixed(&sha256_bytes(&message));
+    let message_id: String = sqlx::query_scalar(
+        "INSERT INTO orb_provider_message (id, org_id, intent_id, route, source_tx_id, message_key, payload_hash, outcome) \
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'cctp-sepolia-stellar-usdc-v1', $3::uuid, $4, $4, $5) \
+         ON CONFLICT (intent_id) DO UPDATE SET outcome = EXCLUDED.outcome \
+         RETURNING id::text",
+    )
+    .bind(org_id)
+    .bind(&intent_id)
+    .bind(&burn_id)
+    .bind(&message_hash)
+    .bind(if minted.is_some() { "CONFIRMED" } else { "PENDING" })
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db)?;
+    let (evidence, transitions) = match minted {
+        None => (
+            burn_tx.clone(),
+            vec![("delivery", "NONE", "PENDING", "orbitra.delivery.pending.v1")],
+        ),
+        Some((ledger, block, hash, credited)) => {
+            let mint = chain_tx(NetworkId::StellarTestnet, &hash, ledger, &block);
+            let mint_id = store_chain_tx(&mut tx, &mint).await?;
+            sqlx::query(
+                "INSERT INTO orb_receipt (id, org_id, intent_id, message_id, tx_id, asset, actual, fee, beneficiary, observed_at) \
+                 VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::numeric(38,0), 0, $7, now()) \
+                 ON CONFLICT (intent_id) DO NOTHING",
+            )
+            .bind(org_id)
+            .bind(&intent_id)
+            .bind(&message_id)
+            .bind(&mint_id)
+            .bind(row.get::<String, _>("asset"))
+            .bind(credited.to_string())
+            .bind(&contract)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            sqlx::query(
+                "UPDATE orb_outbox_job SET outcome = 'CONFIRMED' \
+                 WHERE org_id = $1::uuid AND subject_id = $2::uuid AND topic = 'observe.source'",
+            )
+            .bind(org_id)
+            .bind(&intent_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            (
+                hash,
+                vec![
+                    (
+                        "delivery",
+                        "PENDING",
+                        "DELIVERED",
+                        "orbitra.delivery.delivered.v1",
+                    ),
+                    ("receipt", "NONE", "RECEIVED", "orbitra.receipt.received.v1"),
+                ],
+            )
+        }
+    };
+    for (machine, prior, next, kind) in transitions {
+        let rev = next_transition_revision_tx(&mut tx, org_id, &intent_id)
+            .await
+            .map_err(projected)?;
+        insert_transition_tx(
+            &mut tx, org_id, &intent_id, machine, prior, next, "INDEXER", kind, rev, &evidence, 0,
         )
         .await
         .map_err(projected)?;
@@ -1928,6 +2282,8 @@ enum IntentPhaseKind {
     Reserve,
     Dispatch,
     Void,
+    /// Inbound `mint_and_forward`; `observe_inbound` credits it from the chain.
+    Mint,
 }
 
 impl TryFrom<&str> for IntentPhaseKind {
@@ -1939,6 +2295,7 @@ impl TryFrom<&str> for IntentPhaseKind {
             "RESERVE" => Ok(Self::Reserve),
             "DISPATCH" => Ok(Self::Dispatch),
             "VOID" => Ok(Self::Void),
+            "MINT" => Ok(Self::Mint),
             _ => Err("unsupported_intent_phase"),
         }
     }
@@ -2584,6 +2941,10 @@ fn verify_soroban_get_transaction_result(
 }
 
 fn resolve_expected_contract(job: &LeasedPreparationJob) -> Result<Option<String>, String> {
+    // The inbound mint calls Circle's forwarder, not the treasury.
+    if job.phase == "MINT" {
+        return Ok(Some(STELLAR_FORWARDER.to_owned()));
+    }
     let from_db = job
         .expected_contract
         .as_deref()
@@ -3871,6 +4232,24 @@ async fn project_intent_phase(
     let next_rev = prior_revision.saturating_add(1);
 
     match phase {
+        IntentPhaseKind::Mint => {
+            let commitment = sha256_hex32(&[
+                b"intent_phase_mint",
+                payload.intent_id.as_bytes(),
+                payload.digest.as_bytes(),
+            ]);
+            append_audit_event_tx(
+                tx,
+                &prep.org_id,
+                &treasury_id,
+                &prep.id,
+                actor,
+                "intent.mint.confirmed",
+                evidence_id,
+                &commitment,
+            )
+            .await
+        }
         IntentPhaseKind::Approve => {
             let commitment = sha256_hex32(&[
                 b"intent_phase_approve",
@@ -9586,5 +9965,83 @@ mod tests {
         let parsed: Result<CreateDelegationPayload, _> =
             parse_action_payload(Some(&raw), PrepActionKind::CreateDelegation);
         assert!(parsed.is_ok_and(|p| p.delegation.user_id == "u"));
+    }
+
+    #[test]
+    fn inbound_burn_binds_amount_treasury_finality_and_emitter() {
+        let treasury = orbitra_rail_cctp::message::encode_stellar_strkey(
+            StellarAddressKind::Contract,
+            &[7; 32],
+        );
+        let body = orbitra_rail_cctp::message::BurnBody {
+            version: 1,
+            burn_token: [1; 32],
+            mint_recipient: stellar_forwarder_b32().unwrap(),
+            amount: 1_000_000,
+            message_sender: [2; 32],
+            max_fee: 0,
+            fee_executed: 0,
+            expiration_block: 0,
+            hook_data: C1InboundHook::new(&treasury)
+                .unwrap()
+                .encode()
+                .unwrap()
+                .to_vec(),
+        };
+        let message =
+            orbitra_rail_cctp::message::encode_v2(&orbitra_rail_cctp::message::CctpV2Message {
+                version: 1,
+                source_domain: 0,
+                destination_domain: STELLAR_TESTNET_DOMAIN,
+                nonce: [3; 32],
+                sender: [4; 32],
+                recipient: [5; 32],
+                destination_caller: stellar_forwarder_b32().unwrap(),
+                min_finality_threshold: 2000,
+                finality_threshold_executed: 2000,
+                message_body: body.encode().unwrap(),
+                body,
+            })
+            .unwrap();
+        let word = |n: usize| format!("{n:064x}");
+        let data = format!(
+            "0x{}{}{}",
+            word(32),
+            word(message.len()),
+            hex_encode_lower(&message)
+        );
+        let receipt = |status: &str, address: &str| {
+            json!({"status": status, "blockNumber": "0x10", "logs": [
+                {"address": address, "topics": [MESSAGE_SENT_TOPIC], "data": data}]})
+        };
+        let ok = receipt("0x1", SEPOLIA_TRANSMITTER);
+        let check = |r: &Value, fin, gross, t: &str| inbound_burn_message(r, fin, gross, t);
+        assert_eq!(
+            check(&ok, 16, 1_000_000, &treasury),
+            Ok(Some(message.clone()))
+        );
+        assert_eq!(check(&ok, 15, 1_000_000, &treasury), Ok(None));
+        assert_eq!(
+            check(
+                &receipt("0x0", SEPOLIA_TRANSMITTER),
+                16,
+                1_000_000,
+                &treasury
+            ),
+            Ok(None)
+        );
+        assert!(check(&ok, 16, 999_999, &treasury).is_err());
+        let other = orbitra_rail_cctp::message::encode_stellar_strkey(
+            StellarAddressKind::Contract,
+            &[8; 32],
+        );
+        assert!(check(&ok, 16, 1_000_000, &other).is_err());
+        assert!(check(
+            &receipt("0x1", SEPOLIA_USDC_ERC20),
+            16,
+            1_000_000,
+            &treasury
+        )
+        .is_err());
     }
 }

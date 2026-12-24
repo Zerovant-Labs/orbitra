@@ -1971,6 +1971,41 @@ pub async fn prepare_destination_payload(
     ))
 }
 
+/// Unsigned `mint_and_forward(message, attestation)` for an attested Sepolia burn, signed by
+/// whoever relays it. `None` while Circle has not attested the burn.
+pub async fn prepare_inbound_mint_payload(
+    cfg: &BackendConfig,
+    sepolia_tx_hashes: &[String],
+    signer: &str,
+) -> Option<String> {
+    let client = build_cctp_client(cfg).ok()?;
+    let mut found = None;
+    // The ERC-20 approval hash answers with no message; only the burn does.
+    for hash in sepolia_tx_hashes {
+        found = client.fetch_sepolia_burn_message(hash).await;
+        if found.is_some() {
+            break;
+        }
+    }
+    let (message, attestation) = found?;
+    let arg = |b: Vec<u8>| {
+        ScVal::Bytes(stellar_xdr::curr::ScBytes(b.try_into().ok()?))
+            .to_xdr(Limits::none())
+            .ok()
+    };
+    prepare_invoke(
+        &cfg.rails.soroban_rpc_url,
+        signer,
+        STELLAR_FORWARDER,
+        "mint_and_forward",
+        &[arg(message)?, arg(attestation)?],
+        &[],
+        None,
+        &mut String::new(),
+    )
+    .await
+}
+
 pub fn encode_vault_execute(digest: &str, attempt: u32) -> Option<Vec<u8>> {
     let mut calldata =
         orbitra_rail_cctp::prepare::keccak256(b"execute(bytes32,uint32)")[..4].to_vec();

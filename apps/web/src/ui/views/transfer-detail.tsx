@@ -122,8 +122,10 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
   const routeMeta = getRouteMeta(bundle.route);
   const assetDisplay = resolveAssetDisplay(bundle.asset, bundle.route);
   // After an outbound CCTP burn nobody else submits the Sepolia side: the beneficiary mints, then deposits.
+  // Inbound, anyone relays the attested mint into the treasury contract.
+  const inbound = bundle.route === "cctp-sepolia-stellar-usdc-v1";
   const destinationPhase =
-    state.mode !== "TESTNET" || bundle.route !== "cctp-stellar-sepolia-usdc-v1"
+    state.mode !== "TESTNET" || (!inbound && bundle.route !== "cctp-stellar-sepolia-usdc-v1")
       ? null
       : ["FINALIZED", "PENDING", "DELAYED", "DELIVERED"].includes(bundle.intent.status)
       ? "MINT"
@@ -142,7 +144,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
     bundle.timeline.some((t) => t.next === "RELEASED" && t.actor === "HUMAN") &&
     !bundle.timeline.some((t) => t.next === "CANCELLED" && t.actor === "CONTRACT");
   const expectedPrepNetwork: NetworkId =
-    destinationPhase || (nextPhase === "DISPATCH" && bundle.route === "cctp-sepolia-stellar-usdc-v1")
+    (destinationPhase && !inbound) || (nextPhase === "DISPATCH" && inbound)
       ? "eip155:11155111"
       : "stellar:testnet";
 
@@ -188,8 +190,12 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
 
         {destinationPhase ? (
           <AlertBox
-            title={destinationPhase === "MINT" ? "Waiting for the Sepolia mint" : "Waiting for the deposit"}
-            desc="Switch to the beneficiary's Sepolia wallet and sign. The mint needs Circle's attestation, about a minute after dispatch."
+            title={destinationPhase === "DEPOSIT" ? "Waiting for the deposit" : inbound ? "Waiting for the Stellar mint" : "Waiting for the Sepolia mint"}
+            desc={
+              inbound
+                ? "Sign with your Stellar wallet. The mint pays the treasury contract and needs Circle's attestation of the finalized burn."
+                : "Switch to the beneficiary's Sepolia wallet and sign. The mint needs Circle's attestation, about a minute after dispatch."
+            }
           />
         ) : resume.action === "BLOCK" ? (
           <AlertBox title="Signing blocked" desc={resume.reason} tone="warn" />
@@ -352,7 +358,9 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
                   onClick={() => setFeedback(prepareIntentOperation(bundle.intent.id, nextPhase))}
                 >
                   {destinationPhase === "MINT"
-                    ? "Mint on Sepolia"
+                    ? inbound
+                      ? "Mint on Stellar"
+                      : "Mint on Sepolia"
                     : destinationPhase === "DEPOSIT"
                     ? "Apply deposit"
                     : "Prepare transaction"}
