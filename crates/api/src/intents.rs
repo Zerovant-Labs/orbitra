@@ -2460,6 +2460,10 @@ pub async fn retry_intent(
     let vault_cfg = crate::rails::config_for_treasury(&backend.config, &t_row.treasury.contract)
         .await
         .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+    let chain_attempt = crate::rails::vault_last_attempt(&vault_cfg, &body.digest).await;
+    if chain_attempt.is_none() && auth.mode == orbitra_rail_common::Mode::Testnet {
+        return Err(ApiError::dependency_unavailable(trace_id));
+    }
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let prep_id = auth.new_uuid();
@@ -2481,7 +2485,7 @@ pub async fn retry_intent(
                 agg.intent.digest.clone(),
                 agg.intent.status.clone(),
                 claim.beneficiary.clone(),
-                agg.last_action_attempt + 1,
+                chain_attempt.unwrap_or(agg.last_action_attempt) + 1,
             )
         };
         if body.digest != intent_digest || status != Status::ActionFailed {

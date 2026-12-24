@@ -1,7 +1,6 @@
 /**
- * Unsigned testnet transactions that make a web-created treasury able to dispatch CCTP:
- * a rail bound to it, `set_rails`, and USDC on the treasury contract.
- * Same steps as scripts/testnet/wire-cctp-rail.sh. The connected wallet signs each one.
+ * Readiness and funding of a web-created treasury. The CCTP rail and its Sepolia vault pair are
+ * deployed by an operator with scripts/testnet/wire-cctp-rail.sh.
  */
 import {
   Account,
@@ -9,7 +8,7 @@ import {
   BASE_FEE,
   Contract,
   Networks,
-  Operation,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -18,7 +17,8 @@ import {
 } from "@stellar/stellar-sdk";
 
 const RPC_URL = "https://soroban-testnet.stellar.org";
-/** The rail whose code and provider settings a new rail copies. */
+const SEPOLIA_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
+/** The rail whose USDC token the treasury is funded with. */
 export const CCTP_REFERENCE_RAIL =
   process.env.NEXT_PUBLIC_ORBITRA_CCTP_REFERENCE_RAIL ||
   "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T";
@@ -86,9 +86,26 @@ async function read(source: string, contract: string, fn: string, ...args: xdr.S
 const entryKey = (e: xdr.ScMapEntry) => String(scValToNative(e.key));
 
 export interface RailStatus {
-  /** The CCTP slot holds a rail bound to this treasury and its epoch. */
+  /** The CCTP rail is bound to this treasury and epoch, and its Sepolia vault mints this treasury's burns. */
   ready: boolean;
   balance: bigint;
+}
+
+/** Whether the vault named in rail config bytes 28..48 answers `sourceTreasury()` with this treasury. */
+export async function vaultServes(
+  config: Uint8Array,
+  treasury: string,
+  url = SEPOLIA_RPC_URL,
+  send: typeof fetch = fetch
+): Promise<boolean> {
+  const vault = `0x${Buffer.from(config.subarray(28, 48)).toString("hex")}`;
+  const res = await send(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: vault, data: "0x0544a73a" }, "latest"] }),
+  });
+  const { result } = (await res.json()) as { result?: string };
+  return result?.toLowerCase() === `0x${Buffer.from(StrKey.decodeContract(treasury)).toString("hex")}`;
 }
 
 export async function readTreasurySetup(source: string, treasury: string, epochHex: string): Promise<RailStatus> {
@@ -100,61 +117,14 @@ export async function readTreasurySetup(source: string, treasury: string, epochH
   let ready = false;
   if (cctp && scValToNative(await read(source, cctp, "treasury")) === treasury) {
     const config = scValToNative(await read(source, cctp, "config")) as Uint8Array;
-    ready = railConfigForEpoch(config, epochHex).every((byte, i) => byte === config[i]);
+    ready =
+      railConfigForEpoch(config, epochHex).every((byte, i) => byte === config[i]) &&
+      (await vaultServes(config, treasury));
   }
   const balance = scValToNative(
     await read(source, scValToNative(token) as string, "balance", new Address(treasury).toScVal())
   ) as bigint;
   return { ready, balance };
-}
-
-/** Constructor arguments for a rail bound to this treasury and its epoch. */
-async function railArgs(source: string, treasury: string, epochHex: string): Promise<xdr.ScVal[]> {
-  const [provider, token, config] = await Promise.all(
-    ["provider", "token", "config"].map((fn) => read(source, CCTP_REFERENCE_RAIL, fn))
-  );
-  return [
-    new Address(treasury).toScVal(),
-    provider!,
-    token!,
-    xdr.ScVal.scvBytes(Buffer.from(railConfigForEpoch(scValToNative(config!) as Uint8Array, epochHex))),
-  ];
-}
-
-export async function deployRailOperation(source: string, treasury: string, epochHex: string): Promise<xdr.Operation> {
-  const instance = await server().getLedgerEntries(new Contract(CCTP_REFERENCE_RAIL).getFootprint());
-  const entry = instance.entries[0]?.val;
-  const code = entry?.type === "contractData" ? entry.contractData.val : undefined;
-  const executable = code?.type === "scvContractInstance" ? code.instance.executable : undefined;
-  const wasmHash = executable?.type === "contractExecutableWasm" ? executable.wasmHash : undefined;
-  if (!wasmHash) throw new Error("The reference CCTP rail was not found on testnet.");
-  return Operation.createCustomContract({
-    address: new Address(source),
-    wasmHash: Buffer.from(wasmHash.toBytes()),
-    constructorArgs: await railArgs(source, treasury, epochHex),
-  });
-}
-
-/** Deploys the rail, then points the treasury at it. The OFT and ITS slots are sent back unchanged. */
-export async function setUpCctpRail(
-  admin: string,
-  treasury: string,
-  epochHex: string,
-  sign: SignXdr,
-  onStep: (text: string) => void
-): Promise<string> {
-  const rails = await read(admin, treasury, "rails");
-  onStep("Sign 1 of 2: deploy this treasury's CCTP rail.");
-  const hash = await run(admin, await deployRailOperation(admin, treasury, epochHex), sign);
-  const tx = await server().getTransaction(hash);
-  if (tx.status !== "SUCCESS" || !tx.returnValue) throw new Error(`Rail deployed in ${hash}, but its address is unreadable.`);
-  const rail = tx.returnValue;
-  if (rails.type !== "scvMap" || !rails.map) throw new Error("The treasury's rail slots are unreadable.");
-  const next = xdr.ScVal.scvMap(
-    rails.map.map((e) => (entryKey(e) === "cctp" ? new xdr.ScMapEntry({ key: e.key, val: rail }) : e))
-  );
-  onStep("Sign 2 of 2: point the treasury at the new rail.");
-  return run(admin, new Contract(treasury).call("set_rails", new Address(admin).toScVal(), next), sign);
 }
 
 export async function fundTreasury(from: string, treasury: string, amount: bigint, sign: SignXdr): Promise<string> {

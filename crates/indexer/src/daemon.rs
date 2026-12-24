@@ -958,7 +958,10 @@ async fn observe_vault_deposits(
         "SELECT i.id::text AS intent_id, i.treasury_id::text AS treasury_id, i.digest AS digest,
                 q.beneficiary AS beneficiary, r.id::text AS receipt_id, r.asset AS asset,
                 r.actual::text AS actual, t.height::text AS height, t.tx_hash AS dst_tx,
-                i.status AS status, tr.contract AS contract
+                i.status AS status, tr.contract AS contract,
+                (SELECT max(x.attempt) FROM orb_transition x
+                  WHERE x.org_id = i.org_id AND x.subject_id = i.id
+                    AND x.next = 'RETRY_PENDING') AS retry_attempt
          FROM orb_intent i
          JOIN orb_treasury tr ON tr.org_id = i.org_id AND tr.id = i.treasury_id
          JOIN orb_quote q ON q.org_id = i.org_id AND q.id = i.quote_id
@@ -1060,6 +1063,31 @@ async fn observe_vault_deposits(
         let reclaimed = has(VAULT_RECLAIMED_TOPIC);
         let applied = has(VAULT_APPLIED_TOPIC);
         let received = row.get::<String, _>("status") == "RECEIVED";
+        // A retry the vault rejected again must put the claim back within the beneficiary's reach.
+        let retry_rejected = (row.get::<String, _>("status") == "RETRY_PENDING"
+            && reclaimed.is_none()
+            && applied.is_none())
+        .then(|| {
+            let attempt = u128::try_from(row.get::<Option<i32>, _>("retry_attempt")?).ok()?;
+            events.iter().find(|l| {
+                l["topics"][0]
+                    .as_str()
+                    .is_some_and(|t| t.eq_ignore_ascii_case(VAULT_REJECTED_TOPIC))
+                    && l["data"]
+                        .as_str()
+                        .and_then(|d| d.get(2..66))
+                        .and_then(abi_u128)
+                        == Some(attempt)
+            })
+        })
+        .flatten();
+        if let Some(tx_hash) = retry_rejected
+            .and_then(|l| l["transactionHash"].as_str())
+            .and_then(normalize_hex32_strict)
+        {
+            reopen_rejected_retry(pool, org_id, &intent_id, &tx_hash).await?;
+            continue;
+        }
         // With a claim already open only a later `Applied` or `Reclaimed` changes anything.
         if reclaimed.is_none() && applied.is_none() && !received {
             continue;
@@ -1115,6 +1143,51 @@ async fn observe_vault_deposits(
         }
     }
     Ok(())
+}
+
+/// Back to `ACTION_FAILED` after a finalized `Rejected` for the pending retry attempt; the claim is unchanged.
+async fn reopen_rejected_retry(
+    pool: &PgPool,
+    org_id: &str,
+    intent_id: &str,
+    evidence: &str,
+) -> Result<(), String> {
+    let db = |e: sqlx::Error| format!("reopen rejected retry failed: {e}");
+    let projected = |e: ProjectionError| match e {
+        ProjectionError::Quarantine { reason } => reason,
+        ProjectionError::Database(e) => e,
+    };
+    let mut tx = begin_runtime_tx(pool, org_id).await?;
+    let moved = sqlx::query(
+        "UPDATE orb_intent SET status = 'ACTION_FAILED', revision = revision + 1 \
+         WHERE org_id = $1::uuid AND id = $2::uuid AND status = 'RETRY_PENDING'",
+    )
+    .bind(org_id)
+    .bind(intent_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+    if moved.rows_affected() == 1 {
+        let rev = next_transition_revision_tx(&mut tx, org_id, intent_id)
+            .await
+            .map_err(projected)?;
+        insert_transition_tx(
+            &mut tx,
+            org_id,
+            intent_id,
+            "action",
+            "RETRY_PENDING",
+            "ACTION_FAILED",
+            "INDEXER",
+            "orbitra.action.failed.v1",
+            rev,
+            evidence,
+            0,
+        )
+        .await
+        .map_err(projected)?;
+    }
+    tx.commit().await.map_err(db)
 }
 
 /// RECLAIMED on the vault's finalized `Reclaimed` event; the beneficiary signs on Sepolia, so
@@ -8910,6 +8983,7 @@ mod tests {
         minted: bool,
         /// Topic of the vault event after the mint, if any.
         vault_event: Option<&'static str>,
+        event_tx: &'static str,
         /// Block of that event.
         event_block: u64,
         /// State word `claims(bytes32)` returns.
@@ -8928,6 +9002,7 @@ mod tests {
                 source_status: "SUCCESS",
                 minted: true,
                 vault_event: None,
+                event_tx: "c7",
                 event_block: 0x7270e0,
                 claim_state: 1,
             }
@@ -9047,7 +9122,7 @@ mod tests {
                         "address": hex_encode_prefixed(&OBS_VAULT), "topics": [topic0, self.digest],
                         "data": format!("0x{}{}", word(1), word(2_497_500)),
                         "blockNumber": format!("0x{:x}", self.event_block), "blockHash": format!("0x{}", "66".repeat(32)),
-                        "transactionHash": format!("0x{}", "c7".repeat(32)),
+                        "transactionHash": format!("0x{}", self.event_tx.repeat(32)),
                     })).into_iter().collect::<Vec<_>>()))
                 } else if req.contains("eth_call") {
                     ok(json!(if req.contains("0x70a08231") { format!("0x{}", word(7_000_000)) } else { claims.clone() }))
@@ -9167,6 +9242,38 @@ mod tests {
         assert_eq!(
             obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
             "beneficiary claim 2497500|claim opening 2497500"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_rejected_retry_reopens_the_claim() {
+        let (pool, c, status) =
+            obs_deposit(0x7a, |w| w.vault_event = Some(VAULT_REJECTED_TOPIC)).await;
+        assert_eq!(status, "ACTION_FAILED");
+        // The API's applied retry preparation; the mock vault event carries attempt 1.
+        obs_exec(
+            &pool,
+            &c,
+            "UPDATE orb_intent SET status = 'RETRY_PENDING' WHERE org_id = $1::uuid",
+        )
+        .await;
+        obs_exec(
+            &pool,
+            &c,
+            "INSERT INTO orb_transition (id, org_id, subject_id, machine, prior, next, actor, type, revision, evidence_id, attempt, effective_at, observed_at) \
+             SELECT gen_random_uuid(), org_id, id, 'action', 'ACTION_FAILED', 'RETRY_PENDING', 'BENEFICIARY', 'orbitra.action.retry_pending.v1', 90, '0x' || repeat('ab', 32), 1, now(), now() \
+             FROM orb_intent WHERE org_id = $1::uuid",
+        )
+        .await;
+        let mut world = ObsWorld::of(&c);
+        world.vault_event = Some(VAULT_REJECTED_TOPIC);
+        world.event_tx = "c8"; // a retry is a new transaction
+        obs_cycle(&pool, &c, world).await;
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "ACTION_FAILED");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_CLAIMS).await,
+            "RECOVERABLE 2497500 2497500"
         );
     }
 

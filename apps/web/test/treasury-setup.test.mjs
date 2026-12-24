@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { railConfigForEpoch, usdcToAtomic } from "../src/treasury-setup.ts";
+import { StrKey } from "@stellar/stellar-sdk";
+import { railConfigForEpoch, usdcToAtomic, vaultServes } from "../src/treasury-setup.ts";
 
 test("a new rail carries this treasury's epoch at bytes 68..100 and nothing else changes", () => {
   const ref = Uint8Array.from({ length: 196 }, (_, i) => i % 251);
@@ -15,4 +16,13 @@ test("USDC input becomes 7-decimal atomic units", () => {
   assert.equal(usdcToAtomic("5"), 50_000_000n);
   assert.equal(usdcToAtomic("0.0000001"), 1n);
   for (const bad of ["0", "-1", "1.00000001", "1e3", ""]) assert.throws(() => usdcToAtomic(bad), bad);
+});
+
+test("a vault that serves another treasury is not ready", async () => {
+  const treasury = "CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT";
+  const config = new Uint8Array(196);
+  const answer = (result) => async () => ({ json: async () => ({ result }) });
+  const mine = `0x${Buffer.from(StrKey.decodeContract(treasury)).toString("hex")}`;
+  assert.equal(await vaultServes(config, treasury, "http://rpc", answer(mine)), true);
+  assert.equal(await vaultServes(config, treasury, "http://rpc", answer(`0x${"11".repeat(32)}`)), false);
 });
