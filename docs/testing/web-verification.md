@@ -230,15 +230,16 @@ The setup card no longer deploys a rail that copies another treasury's vault. Fu
 | Sepolia mint | `0x75a77f1dfab7e58e3fff6f927b6690d6a8cf7092c11c7c46311a79b357697b95` |
 | Apply deposit, `Rejected(15)` | `0x7f8cae3246b5562038d6789443c438148198efac31d58c30e248e4dce040d227` |
 | Retry, attempt 2, `Rejected(15)` | `0x596e6d954cb7d69ed088572070f72cc11498a7534e2bd51945189493ea30db52` |
+| Reclaim after the retry | `0x449d3aea298e47d91962b01b94da51a15f2a1c5d70b1e10cbc878f577164e9fb` |
 
 While the retry was unconfirmed, the recovery view refused another one (`mayRetry: false`, unknown submission).
 
-RETRY_RESULT
+After the retry receipt finalized, the merged indexer marked it applied, both actions reopened, and the claim was reclaimed.
 
 Fixed on the way:
 
 - A retry signed the wrong vault attempt and always reverted. The API now reads `claims().lastAttempt`.
-- Nothing observed a Sepolia retry, so it stayed unconfirmed and blocked every further retry and reclaim. The indexer now closes it on the final `Rejected`. A retry that reverts emits no event and still blocks the web actions.
+- Nothing observed a Sepolia retry, so it stayed unconfirmed and blocked every further retry and reclaim. The indexer now closes it from its finalized receipt, reverted or mined. A dropped or replaced transaction still has no receipt and stays unknown.
 - A claim beneficiary linked on another treasury of the same organization could not act (`NOT_CLAIM_BENEFICIARY`). The link now counts organization-wide.
 - The selected treasury reverted to the first one on every page change.
 
