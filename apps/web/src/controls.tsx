@@ -103,6 +103,10 @@ export function WorkspaceConfirmationHost() {
     ? resolveAssetDisplay(intentBundle.asset, intentBundle.route)
     : null;
 
+  const intentQuote = intentBundle ? state.quotes.find((q) => q.id === intentBundle.intent.quoteId) : undefined;
+  const intentPolicy = intentBundle ? state.policies.find((p) => p.id === intentBundle.intent.policyId) : undefined;
+  const treasury = state.treasuries.find((t) => t.id === (intentBundle?.intent.treasuryId ?? state.activeTreasuryId));
+
   return (
     <WalletConfirmationDialog
       prepared={prepared}
@@ -118,6 +122,14 @@ export function WorkspaceConfirmationHost() {
           : undefined
       }
       beneficiaryDisplay={intentBundle?.beneficiary || undefined}
+      maxFeeDisplay={
+        intentQuote && intentDisplayMeta
+          ? `${formatAtomicAmount(intentQuote.feeCap, intentDisplayMeta.decimals)} ${intentDisplayMeta.symbol} (${intentQuote.feeCap})`
+          : undefined
+      }
+      organizationDisplay={intentBundle?.intent.orgId}
+      treasuryDisplay={treasury?.name}
+      policyDisplay={intentPolicy ? `Version ${intentPolicy.version} (${intentPolicy.id})` : intentBundle?.intent.policyId}
       eip1193Provider={evmProvider}
       existingUnknownTxHash={state.unknownTxHashes[prepared.id] ?? null}
       signAndBroadcast={signAndBroadcastPrepared}

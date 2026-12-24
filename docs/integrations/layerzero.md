@@ -23,4 +23,4 @@ Amounts with 7th-digit dust (not divisible by `10`), out-of-range amounts (`< 10
 
 ## Related evidence
 
-Live testnet proof `L06` verifies the `0.1000000 ORBLZ` (`1000000` atomic) -> `100000` Sepolia mint through shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`. See `docs/reference/release-evidence.md`, `docs/reference/contract-addresses.md`, and `config/testnet.manifest.json`.
+Live testnet proof `L06` verifies the `0.1000000 ORBLZ` (`1000000` atomic) -> `100000` Sepolia mint through shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`. See `docs/reference/release-evidence.md`, `docs/reference/contract-addresses.md`, and `config/testnet.r2.1.manifest.json`.

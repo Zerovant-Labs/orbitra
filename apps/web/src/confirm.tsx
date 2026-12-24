@@ -1,5 +1,6 @@
 "use client";
 
+import { DISCLAIMER } from "./disclaimer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SCREEN_STATES } from "./client";
 import { StatusChip } from "./timeline";
@@ -24,6 +25,9 @@ export interface WalletConfirmationDialogProps {
   readonly amountDisplay?: string;
   readonly beneficiaryDisplay?: string;
   readonly maxFeeDisplay?: string;
+  readonly organizationDisplay?: string;
+  readonly treasuryDisplay?: string;
+  readonly policyDisplay?: string;
   readonly signAndBroadcast: (
     prepared: Prepared,
     helpers?: { onProgress?: (statusText: string) => void }
@@ -51,6 +55,9 @@ export function WalletConfirmationDialog({
   amountDisplay,
   beneficiaryDisplay,
   maxFeeDisplay,
+  organizationDisplay,
+  treasuryDisplay,
+  policyDisplay,
   signAndBroadcast,
   recordSubmittedReference,
   onConfirmed,
@@ -60,7 +67,6 @@ export function WalletConfirmationDialog({
 }: WalletConfirmationDialogProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -95,14 +101,14 @@ export function WalletConfirmationDialog({
     setStatusNotice(null);
     setBusy(false);
 
-    if (prepared) {
-      previousFocusRef.current = document.activeElement as HTMLElement | null;
-      headingRef.current?.focus();
-    } else if (previousFocusRef.current) {
-      previousFocusRef.current.focus();
-      previousFocusRef.current = null;
+    if (!prepared) {
+      return;
     }
-  }, [prepared]);
+    const opener = document.activeElement as HTMLElement | null;
+    headingRef.current?.focus();
+    // Cleanup, not a null check: the host unmounts this dialog when the request is cleared.
+    return () => opener?.focus();
+  }, [prepared?.id]);
 
   useEffect(() => {
     if (!prepared) {
@@ -259,6 +265,7 @@ export function WalletConfirmationDialog({
         </div>
 
         <p id="orbitra-confirm-desc">{promptText}</p>
+        <p className="small"><strong>{DISCLAIMER}</strong></p>
 
         {existingUnknownTxHash ? (
           <div className="orb-alert orb-alert-error" role="alert">
@@ -281,6 +288,18 @@ export function WalletConfirmationDialog({
         ) : null}
 
         <dl className="orb-stack-8">
+          {[
+            ["Organization", organizationDisplay],
+            ["Treasury", treasuryDisplay],
+            ["Policy", policyDisplay],
+          ].map(([label, value]) =>
+            value ? (
+              <div key={label}>
+                <dt className="orb-label">{label}</dt>
+                <dd className="orb-code-id" style={{ margin: 0 }}>{value}</dd>
+              </div>
+            ) : null,
+          )}
           <div>
             <dt className="orb-label">Network</dt>
             <dd className="orb-code-id" style={{ margin: 0 }}>{prepared.network}</dd>

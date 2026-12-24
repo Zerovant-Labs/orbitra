@@ -81,7 +81,7 @@ export default function ProductPage() {
           <Feature
             icon="recovery"
             title="Claims"
-            desc="A failed or stalled outbound CCTP reference deposit keeps a segregated OrbitraVault claim the named beneficiary can retry or reclaim after 24 hours."
+            desc="A failed or stalled outbound CCTP reference deposit keeps a segregated OrbitraVault claim that only the named beneficiary can retry or reclaim: at once after a capacity rejection, otherwise 24 hours after funding."
             href="/app/recovery"
             label="View recovery"
           />

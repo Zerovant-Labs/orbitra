@@ -19,7 +19,13 @@ One treasury. Multiple chains. Verify every outcome.
 
 </div>
 
-> **Status: public testnet (Stellar Testnet + Ethereum Sepolia). Unaudited. Test assets only. No mainnet.** Read [Limitations](docs/LIMITATIONS.md) before relying on any claim below.
+> **public testnet; unaudited; test assets only** (Stellar Testnet and Ethereum Sepolia, no mainnet). Read [Limitations](docs/LIMITATIONS.md) before relying on any claim below.
+
+**The transfer arrived, but the deposit failed. Who controls the funds now?** The beneficiary of the claim in `OrbitraVault` on Sepolia: they can retry the deposit or reclaim the exact net amount.
+
+- **No wallet:** open [the simulated walkthrough](https://orbitra.zerovant-labs.tech/judge).
+- **A recorded reclaim:** [`0x2dc8dca3…5785`](https://sepolia.etherscan.io/tx/0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785), from a low-capacity test vault, signed by a scripted wallet ([record](evidence/e01/testnet/cctp-web.md)).
+- **Stellar tools used:** Soroban contracts, Stellar CLI, `@stellar/stellar-sdk`, SEP-10 sign-in, Stellar Asset Contracts and Circle CCTP V2 on Stellar.
 
 ---
 
@@ -278,7 +284,7 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 
 ## R4 additions (not released)
 
-R4 code is merged into `main`. It is **not released and not independently reviewed**. A CCTP round trip by CLI ran on 2026-12-23 ([record](evidence/e01/testnet/cctp-live.md)). On 2026-12-24 the web app, API and indexer ran transfers in both directions, a rejected deposit with reclaim, approvals and governance on testnet, signed by a scripted test wallet, not a browser extension ([web verification record](docs/testing/web-verification.md)). LayerZero and Axelar have no R4 proof, Intent V2 is not used by the API or web, and `config/testnet.manifest.json` still names the R2.1 contracts. See the [version matrix](docs/VERSIONS.md).
+R4 code is merged into `main`. It is **not released and not independently reviewed**. A CCTP round trip by CLI ran on 2026-12-23 ([record](evidence/e01/testnet/cctp-live.md)). On 2026-12-24 the web app, API and indexer ran transfers in both directions, a rejected deposit with reclaim, approvals and governance on testnet, signed by a scripted test wallet, not a browser extension ([web verification record](docs/testing/web-verification.md)). LayerZero and Axelar have no R4 proof, Intent V2 is not used by the API or web, and `config/testnet.r2.1.manifest.json` still names the R2.1 contracts. See the [version matrix](docs/VERSIONS.md).
 
 - **Treasury controls:** governance, weekly and monthly limits and holds, risk sources, exposure, valuation and stress, evidence and access.
 - **Payments:** suppliers and payees, invoices, ERP and batch import, mandates and orders, mandated funding.
@@ -313,7 +319,7 @@ Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Demo](
 
 ## On-chain verification evidence
 
-Runtime config binds to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17. Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/demo/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
+Runtime config binds to [`config/testnet.manifest.json`](config/testnet.manifest.json), which names the contracts used by the web app on 2026-12-23 and 2026-12-24 (spec digest `ccbe3abfe99b...`). See [current addresses](docs/reference/contract-addresses.md#current-manifest-2026-12-24). The table below is the dated R2.1 set in [`config/testnet.r2.1.manifest.json`](config/testnet.r2.1.manifest.json). Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/demo/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
 
 <details>
 <summary><strong>Deployed contracts</strong> (6 R2.1 Soroban, 4 EVM + partial R3 isolated contract)</summary>
@@ -358,37 +364,43 @@ Runtime config binds to `config/testnet.manifest.json` (`revision = R2.1`, `spec
 
 ## Developer quickstart
 
-<details open>
-<summary><strong>Prerequisites</strong></summary>
+Local web app, no API, database, wallet or testnet funds. Needs Node `22.22.0` and `pnpm` `10.32.1`.
+
+```bash
+git clone https://github.com/Zerovant-Labs/orbitra.git && cd orbitra
+pnpm install --frozen-lockfile
+pnpm --filter @orbitra/web build
+pnpm --filter @orbitra/web start      # http://localhost:3000, ORBITRA_MODE defaults to LOCAL
+```
+
+Expected: `/`, `/judge`, `/demo` and `/verify` load. `/healthz` answers `503` because no API is running. Stop with `Ctrl+C`.
+
+The API, indexer and PostgreSQL need the variables in [`.env.example`](.env.example): see [Local development](docs/operators/local-development.md) or `docker compose --profile foundation up --build`.
+
+<details>
+<summary><strong>Full verification (advanced)</strong></summary>
 
 <br>
 
-Rust `1.100.1` with target `wasm32v1-none`; Node `v22.22.0` and `pnpm` `10.32.1`; Python `3.14`; Foundry `1.5.1` and `solc` `0.8.30`; PostgreSQL `17.10+` or Docker; `jq` and `gitleaks`.
-
-</details>
+The browser suite needs `ORBITRA_PLAYWRIGHT_CORE` set to an installed `playwright-core` directory. Also needs Rust `1.100.1` with `wasm32v1-none`, Python `3.14`, Foundry `1.5.1`, `solc` `0.8.30`, PostgreSQL `17.10+` or Docker, `jq` and `gitleaks`.
 
 ```bash
-# Clean-clone verification, from the repository root
 bash scripts/bootstrap.sh
-# On hosts with Node 22.22.0 / Python 3.14 already installed: pnpm install --frozen-lockfile && cargo fetch --locked
 bash scripts/doctor.sh
 bash scripts/check-schema.sh
 ORBITRA_RUN_PLAYWRIGHT=1 bash scripts/verify-worker.sh ALL
+pnpm --filter @orbitra/web test:e2e
 bash scripts/test-db.sh
-ORBITRA_MODE=TESTNET bash scripts/release-check.sh
 bash scripts/audit-coverage.sh
-bash scripts/audit-coverage.sh --self-test
-node --test tests/e08/verify-evidence-r3.test.mjs
+pnpm test:evidence
+env -u ORBITRA_MANIFEST node scripts/verify-evidence.mjs
 bash scripts/scan-secrets.sh
+ORBITRA_MODE=TESTNET bash scripts/release-check.sh   # fails today, see below
 ```
 
-Run the web app locally (`ORBITRA_MODE=LOCAL` uses frozen fixtures and loopback mocks):
+`release-check.sh` fails on a coverage audit violation, and `proof-matrix.mjs verify` reports `RELEASE_STOP` and `QUARANTINE_SIGNING`. Current results of every check are in [Final pass status](docs/testing/final-pass-status.md).
 
-```bash
-pnpm --filter @orbitra/web build
-pnpm --filter @orbitra/web start
-# or: docker compose --profile foundation up --build
-```
+</details>
 
 Use the API from code with the in-repo SDKs (`@orbitra/sdk` and `@orbitra/sdk/r3` are private workspace packages, or `orbitra_sdk::r3`) or the example clients in [examples/](examples/README.md) (`health`, `routes`, `quickstart`, `inspect`). Build Soroban WASM with:
 

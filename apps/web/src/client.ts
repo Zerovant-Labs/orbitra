@@ -873,6 +873,8 @@ export function computeVaultReclaimTimelock(
 }
 
 export const LAST_ORG_STORAGE_KEY = "orbitra.r3.lastOrgId.v1";
+// Each app page mounts its own provider, so the chosen treasury must outlive it.
+const LAST_TREASURY_STORAGE_KEY = "orbitra.r3.lastTreasuryId.v1";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -989,7 +991,13 @@ const SIGNED_OUT = {
   lastCreatedIntentId: null,
   activePreparation: null,
   pendingGovernanceContext: null,
+  lastObservedAt: "",
 };
+
+/** True when the wallet that had to sign a pending preparation has been swapped for another one. */
+export function signerReplaced(prepared: Pick<Prepared, "signer"> | null, previousAddress: string, nextAddress: string): boolean {
+  return prepared !== null && previousAddress === prepared.signer && nextAddress !== previousAddress;
+}
 
 function makeTransition(
   subjectId: string,
@@ -1818,6 +1826,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             walletConnected: scope.networkMatched,
             activeNetwork: scope.networkId,
             activeAddress: scope.address,
+            ...(signerReplaced(prev.activePreparation, prev.activeAddress, scope.address)
+              ? { activePreparation: null, pendingGovernanceContext: null }
+              : {}),
             toast: lastErrMsg ?? prev.toast,
           };
         });
@@ -1929,8 +1940,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           return;
         }
         let selectedTreasuryId = "";
-        if (treasuryHint && liveTreasuries.some((t) => t.id === treasuryHint)) {
-          selectedTreasuryId = treasuryHint;
+        const hint = treasuryHint || window.sessionStorage.getItem(LAST_TREASURY_STORAGE_KEY);
+        if (hint && liveTreasuries.some((t) => t.id === hint)) {
+          selectedTreasuryId = hint;
         } else if (liveTreasuries.length > 0) {
           selectedTreasuryId = liveTreasuries[0].id;
         }
@@ -2380,6 +2392,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const switchTreasury = useCallback((treasuryId: string) => {
+    window.sessionStorage.setItem(LAST_TREASURY_STORAGE_KEY, treasuryId);
     setState((prev) => ({
       ...prev,
       activeTreasuryId: treasuryId,

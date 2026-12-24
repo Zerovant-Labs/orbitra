@@ -31,8 +31,8 @@ test("unlock time comes from the vault claim; anything unexpected is unknown", a
     json: async () => ({ result: `0x${word(BigInt(who))}${word(1)}${word(5)}${word(fundedAt)}${word(0)}${word(state)}` }),
   });
   const digest = `0x${"11".repeat(32)}`;
-  assert.deepEqual(await fetchVaultClaim(digest, ben, claim(100, 1)), { fundedAtMs: 100_000, recoverable: false });
-  assert.deepEqual(await fetchVaultClaim(digest, ben, claim(100, 2)), { fundedAtMs: 100_000, recoverable: true });
+  assert.deepEqual(await fetchVaultClaim(digest, ben, claim(100, 1)), { fundedAtMs: 100_000, recoverable: false, capacityRejected: false });
+  assert.deepEqual(await fetchVaultClaim(digest, ben, claim(100, 2)), { fundedAtMs: 100_000, recoverable: true, capacityRejected: false });
   assert.equal(await fetchVaultClaim(digest, ben, claim(0, 0)), null);
   assert.equal(await fetchVaultClaim(digest, ben, claim(100, 4)), null);
   assert.equal(await fetchVaultClaim(digest, ben, claim(100, 1, `0x${"cd".repeat(20)}`)), null);
@@ -45,4 +45,17 @@ test("a recoverable claim has no 24h hold; a funded one does", () => {
   assert.equal(timelockElapsed({ recoverable: true }, null, false), true);
   assert.equal(timelockElapsed({ recoverable: false }, 1, false), false);
   assert.equal(timelockElapsed(null, 1, false), null);
+});
+
+test("a capacity-rejected claim offers reclaim only; a timed-out one can still retry", async () => {
+  const ben = `0x${"ab".repeat(20)}`;
+  const word = (v) => v.toString(16).padStart(64, "0");
+  const claim = (lastAttempt) => async () => ({
+    ok: true,
+    json: async () => ({ result: `0x${word(BigInt(ben))}${word(1)}${word(5)}${word(100)}${word(lastAttempt)}${word(2)}` }),
+  });
+  const rejected = await fetchVaultClaim(`0x${"11".repeat(32)}`, ben, claim(1));
+  assert.equal(rejected.capacityRejected, true);
+  assert.deepEqual(recoveryActions({ ...open, capacityRejected: true }), { retry: false, reclaim: true });
+  assert.equal((await fetchVaultClaim(`0x${"11".repeat(32)}`, ben, claim(0))).capacityRejected, false);
 });

@@ -67,7 +67,7 @@ export function EnterpriseView() {
           run={(c, t, v) => api.erpObject(c, t, v.connectionId, v.externalId)}
           after={(o) => <AlertBox title={o.holdsPayment ? "Payment held by ERP state" : "No ERP hold"} tone={o.holdsPayment ? "warn" : ""} />} />
 
-        <AlertBox title="Webhook delivery" desc="Signed events are sent to verified endpoints, and retried for 30 days. The service needs its webhook key configured." />
+        <AlertBox title="Webhook delivery" desc="Signed events are sent to verified endpoints, and retried for 30 days. The service needs its webhook key configured. Delivery to an external HTTPS endpoint has not been confirmed for this release." />
         <ActionForm id="wh-new" title="Register webhook endpoint" desc="Admin only. Public HTTPS hosts only." op="createSupplier" submitLabel="Register" fields={[ID("url", "URL")]}
           run={(c, t, v) => api.registerWebhook(c, t, v.url)}
           after={(r) => (r.secret ? <AlertBox title="Copy the signing secret now" desc="It is shown only in this first reply." tone="warn" /> : null)} />

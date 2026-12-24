@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EVIDENCE_BADGE_MAP, LIVE_TESTNET_PROOFS, getCanonicalRoutes, getCanonicalUrl, getOrbitraMode } from "../src/docs";
-import { CCTP_CLI_PROOFS } from "../src/cctp-proof";
+import { CCTP_CLI_PROOFS, RECLAIM_EXAMPLE } from "../src/cctp-proof";
 import { HeroStarfieldCanvas } from "../src/components/ui/animated-shader-hero";
 import { FlowSteps } from "../src/ui/home/flow-steps";
 import { HeroGraph } from "../src/ui/home/hero-graph";
@@ -71,15 +71,20 @@ export default function HomePage() {
             <p className="hero-lead">
               Know where every payment went, even when a deposit fails.
             </p>
+            <p className="hero-answer">
+              <strong>The transfer arrived but the deposit failed. Who has the money?</strong> On the CCTP route to Sepolia it stays in a
+              vault, and only the named recipient can retry the deposit or take it. A treasury operator sets the limits, and a Soroban
+              contract on Stellar must approve each payment before it leaves.
+            </p>
             <div className="hero-buttons">
-              <Link href="/app" className="btn primary">
-                Launch testnet app <Icon name="arrow" size={19} />
+              <Link href="/judge" className="btn primary">
+                Try the demo {"\u00b7"} No wallet <Icon name="arrow" size={19} />
               </Link>
-              <Link href="/judge" className="btn">
-                Quick preview
+              <Link href="/app" className="btn">
+                Open testnet app
               </Link>
-              <Link href="/docs" className="btn">
-                <Icon name="book" size={17} /> Explore the docs
+              <Link href={`/verify?hash=${RECLAIM_EXAMPLE}`} className="btn">
+                <Icon name="checkcircle" size={17} /> Verify a real transfer
               </Link>
             </div>
             <div className="hero-note">
@@ -103,7 +108,7 @@ export default function HomePage() {
         <div className="wrap prooftape">
           <div>
             <div className="metric" data-count="3">3</div>
-            <p>Independent settlement rails</p>
+            <p>Cross-chain protocols</p>
           </div>
           <div>
             <div className="metric" data-count="4">4</div>
@@ -178,8 +183,8 @@ export default function HomePage() {
           <div className="between wraprow section-title">
             <div>
               <div className="eyebrow">Routes</div>
-              <h2>Three routes, different assets.</h2>
-              <p>Four one-way routes. Each states which asset moves and whom you are trusting.</p>
+              <h2>Three protocols, four directed routes.</h2>
+              <p>Three one-way routes go from Stellar to Sepolia and one returns. Each states which asset moves and whom you are trusting.</p>
             </div>
             <Link href="/integrations" className="btn">
               Explore integrations <Icon name="arrow" />
@@ -202,7 +207,7 @@ export default function HomePage() {
               <p>
                 {isTestnet
                   ? "Recorded testnet transactions with explorer links."
-                  : "CCTP verified on testnet by CLI, both directions. The walkthroughs on this site use sample data."}
+                  : "CCTP verified on testnet by CLI and through the web app. The walkthroughs on this site use sample data."}
               </p>
             </div>
             <Link href="/demo" className="btn">

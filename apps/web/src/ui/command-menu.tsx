@@ -25,8 +25,13 @@ export function CommandMenu({ sections }: { sections: readonly CommandSection[] 
   const [index, setIndex] = useState(0);
 
   const needle = query.trim().toLowerCase();
+  // A page listed in two sections shows once: option ids are built from the href.
+  const seen = new Set<string>();
   const found = sections
-    .map((s) => ({ ...s, links: s.links.filter((l) => `${l.label} ${l.href}`.toLowerCase().includes(needle)) }))
+    .map((s) => ({
+      ...s,
+      links: s.links.filter((l) => !seen.has(l.href) && `${l.label} ${l.href}`.toLowerCase().includes(needle) && seen.add(l.href)),
+    }))
     .filter((s) => s.links.length);
   const flat = found.flatMap((s) => s.links);
   const active = flat[Math.min(index, flat.length - 1)];

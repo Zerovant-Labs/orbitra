@@ -19,7 +19,7 @@ import {
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Asset, Button, Card, Empty, Icon, Kv, Pill, StatusBadge, Table } from "../primitives";
-import { fetchChainTimeMs, fetchVaultClaim, recoveryActions, timelockElapsed, recoveryReason } from "./recovery-model";
+import { CAPACITY_REJECTED_REASON, fetchChainTimeMs, fetchVaultClaim, recoveryActions, timelockElapsed, recoveryReason } from "./recovery-model";
 
 export function RecoveryView() {
   const { state, guard, prepareIntentOperation, clearToast } = useTreasury();
@@ -185,6 +185,7 @@ export function RecoveryView() {
                 reclaimAllowed: guardFor("reclaim", beneficiary).allowed,
                 busy,
                 timelockElapsed: elapsed,
+                capacityRejected: vault?.capacityRejected,
               });
 
               return (
@@ -201,7 +202,7 @@ export function RecoveryView() {
                       </Pill>
                     </div>
                   </div>
-                  <p style={{ marginTop: 12 }}>{recoveryReason(item.recovery.reason)}</p>
+                  <p style={{ marginTop: 12 }}>{vault?.capacityRejected ? CAPACITY_REJECTED_REASON : recoveryReason(item.recovery.reason)}</p>
                   <div className="grid g2" style={{ marginTop: 12, columnGap: 28 }}>
                     <div>
                       {claims.map((claim) => (

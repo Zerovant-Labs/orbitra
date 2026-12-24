@@ -178,6 +178,21 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
     c.dispose();
   });
 
+  it("names a locked wallet that returns no account", async () => {
+    const win = makeFakeWindow(makeFakeEvmProvider({ address: "", chainIdHex: "0xaa36a7" }));
+    const stellar = makeFakeStellar({ address: "", networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
+    const c = new ctrl.OrbitraWalletController({ window: win, stellar });
+    await c.init();
+    win.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+      detail: { info: { uuid: "1", name: "Rabby", icon: "", rdns: "io.rabby" }, provider: makeFakeEvmProvider({ address: "", chainIdHex: "0xaa36a7" }) },
+    }));
+    for (const [eco, id] of [["evm", "io.rabby"], ["stellar", "varial"]] as const) {
+      await assert.rejects(c.connect(eco, id), { code: "PROVIDER_UNAVAILABLE", message: /Unlock/ });
+      assert.equal(c.getSnapshot().activeScope, null);
+    }
+    c.dispose();
+  });
+
   it("sanitizes untrusted EIP-6963 name and strips SVG/remote icons", async () => {
     const win = makeFakeWindow();
     const stellar = makeFakeStellar({ address: VALID_G, networkPassphrase: ctrl.STELLAR_TESTNET_PASSPHRASE });
