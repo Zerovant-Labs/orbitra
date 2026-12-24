@@ -29,7 +29,7 @@ export function QuickPreview({ scenarios }: { scenarios: readonly FixtureScenari
         <Card className="tight">
           <div className="between wraprow" role="note">
             <span>
-              <Pill tone="warn">SIMULATED</Pill> Synthetic data. No account, wallet, signing or network writes.
+              <Pill tone="warn">SIMULATED</Pill> Guided flow and lab use synthetic data. No account, wallet, signing or network writes.
             </span>
             <span className="flex">
               <Button size="s" onClick={() => setRun(run + 1)}>
