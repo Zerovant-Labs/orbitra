@@ -2,6 +2,19 @@
 
 Upstream provider addresses are pinned from official registries, and Orbitra treasury, rail, token, and vault deployments are live on Stellar Testnet and Ethereum Sepolia.
 
+## Current manifest (2026-12-24)
+
+[`config/testnet.manifest.json`](../../config/testnet.manifest.json) now names the set that the web app used for CCTP on 2026-12-23 and 2026-12-24. Its spec digest is `ccbe3abfe99b...`. Its `revision` field still reads `R2.1`; the label does not identify the deployment. The older list below is the dated R2.1 set in [`config/testnet.r2.1.manifest.json`](../../config/testnet.r2.1.manifest.json).
+
+| Component | Address |
+|---|---|
+| `TreasuryPolicy` | [`CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT`](https://stellar.expert/explorer/testnet/contract/CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT) |
+| `RailCctp` | [`CCPPW5NPAPEZWR6QHL53K5YYUYANU4INLQA2EQXULPLWYN2T7R7ZHXIS`](https://stellar.expert/explorer/testnet/contract/CCPPW5NPAPEZWR6QHL53K5YYUYANU4INLQA2EQXULPLWYN2T7R7ZHXIS) |
+| `OrbitraVault` | [`0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe`](https://sepolia.etherscan.io/address/0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe) |
+| `ReferenceDeposit` | [`0xA15a818c7DB36609D94090B682654e8878F786F5`](https://sepolia.etherscan.io/address/0xA15a818c7DB36609D94090B682654e8878F786F5) |
+
+The LayerZero and Axelar entries are unchanged, and their rails are bound to the R2.1 treasury. Transactions: [signed record](../../evidence/e01/testnet/web-release.json) and [web verification](../testing/web-verification.md).
+
 ## Prerequisites
 
 - Verify contract IDs and code hashes against `config/testnet.manifest.json` prior to enabling any route.
@@ -37,4 +50,4 @@ A testnet reset invalidates prior contract IDs and disables affected routes unti
 
 ## Related evidence
 
-See `docs/reference/release-evidence.md` and `config/testnet.manifest.json` for `TreasuryPolicy` governance hashes and live verification records `L01`-`L08`.
+See `docs/reference/release-evidence.md` and `config/testnet.r2.1.manifest.json` for `TreasuryPolicy` governance hashes and live verification records `L01`-`L08`.
