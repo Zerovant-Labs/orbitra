@@ -15,11 +15,11 @@ One treasury. Multiple chains. Verify every outcome.
 [**Demo video**](docs/assets/demo/Orbitra-Product-Demo.mp4) &nbsp;|&nbsp;
 [**On-chain evidence**](#on-chain-verification-evidence)
 
-<sub>Testnet prototype &nbsp;|&nbsp; Unaudited &nbsp;|&nbsp; Stellar Testnet + Ethereum Sepolia &nbsp;|&nbsp; Test assets only &nbsp;|&nbsp; [License](LICENSE)</sub>
+<sub>Testnet &nbsp;|&nbsp; Not audited &nbsp;|&nbsp; Stellar Testnet + Ethereum Sepolia &nbsp;|&nbsp; Test assets only &nbsp;|&nbsp; [License](LICENSE)</sub>
 
 </div>
 
-> **Status: public testnet prototype (Stellar Testnet + Ethereum Sepolia). Unaudited. Test assets only. No mainnet.** Read [Limitations](docs/LIMITATIONS.md) before relying on any claim below.
+> **Status: public testnet (Stellar Testnet + Ethereum Sepolia). Unaudited. Test assets only. No mainnet.** Read [Limitations](docs/LIMITATIONS.md) before relying on any claim below.
 
 ---
 
@@ -206,7 +206,7 @@ Recovery applies **only** to funds that reached `OrbitraVault` on the outbound C
 
 ### Demo video preview
 
-Judge walkthrough (`1:47`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), then recorded testnet transfers, a reclaim, and the explorers.
+Walkthrough (`1:47`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), then recorded testnet transfers, a reclaim, and the explorers.
 
 <p align="center">
 <a href="docs/assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
@@ -232,7 +232,7 @@ Captures from local fixture runs (`docs/assets/screenshots/MANIFEST.md`), separa
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/judge-desktop-light.png" alt="Orbitra quick preview for judges." width="100%"><br>
+<img src="docs/assets/screenshots/preview-desktop-light.png" alt="Orbitra quick preview." width="100%"><br>
 <sub><strong>Quick preview.</strong> Guided, simulated walkthrough (<code>/judge</code>).</sub>
 </td>
 <td width="50%" valign="top">
@@ -307,13 +307,13 @@ Several parts are inert: nothing delivers webhooks, nothing observes inbound pay
 - **Trust assumptions:** Circle attesters, LayerZero and Axelar infrastructure, Stellar and Sepolia RPC providers.
 - **Known limits:** unaudited; recovery applies only to outbound CCTP `ReferenceDeposit`; LayerZero and Axelar use test tokens; Stellar-to-Sepolia `USDC`/`ORBLZ` must satisfy 7-to-6 decimal precision (`gross % 10 == 0`); under narrowed `SE-R3-01`, EVM uses desktop EIP-6963 wallets while Stellar inside `/app` supports Varial, xBull, Hana, Albedo, LOBSTR, and WalletConnect QR; full `L-R3-01..L-R3-13` multi-wallet matrix remains `PENDING` until partner verification finishes.
 
-Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Submission card](docs/hackathon/R3_SUBMISSION_CARD.md), and [Limitations](docs/LIMITATIONS.md).
+Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Demo](docs/demo/README.md), and [Limitations](docs/LIMITATIONS.md).
 
 ---
 
 ## On-chain verification evidence
 
-Runtime config binds to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17. Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/hackathon/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
+Runtime config binds to `config/testnet.manifest.json` (`revision = R2.1`, `specDigest = e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`) with `orbitra-api`, `orbitra-web`, `orbitra-indexer` and PostgreSQL 17. Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/demo/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
 
 <details>
 <summary><strong>Deployed contracts</strong> (6 R2.1 Soroban, 4 EVM + partial R3 isolated contract)</summary>
@@ -423,4 +423,4 @@ Licensed under [LICENSE](LICENSE). See [NOTICE](NOTICE) for third-party and depe
 
 Start at the [documentation hub](docs/README.md), or jump to:
 
-[Product](docs/PRODUCT.md) | [Use cases](docs/USE_CASES.md) | [User guide](docs/USER_GUIDE.md) | [Treasury policies](docs/TREASURY_POLICIES.md) | [Agent delegation](docs/AGENT_DELEGATION.md) | [Supported routes](docs/SUPPORTED_ROUTES.md) | [Settlement](docs/SETTLEMENT.md) | [Recovery](docs/RECOVERY.md) | [Architecture](docs/ARCHITECTURE.md) | [R3 submission card](docs/hackathon/R3_SUBMISSION_CARD.md) | [Integration](docs/INTEGRATION.md) | [Demo](docs/DEMO.md) | [Security](docs/SECURITY.md) | [Limitations](docs/LIMITATIONS.md) | [Testing](docs/TESTING.md) | [Glossary](docs/GLOSSARY.md)
+[Product](docs/PRODUCT.md) | [Use cases](docs/USE_CASES.md) | [User guide](docs/USER_GUIDE.md) | [Treasury policies](docs/TREASURY_POLICIES.md) | [Agent delegation](docs/AGENT_DELEGATION.md) | [Supported routes](docs/SUPPORTED_ROUTES.md) | [Settlement](docs/SETTLEMENT.md) | [Recovery](docs/RECOVERY.md) | [Architecture](docs/ARCHITECTURE.md) | [Integration](docs/INTEGRATION.md) | [Demo](docs/DEMO.md) | [Security](docs/SECURITY.md) | [Limitations](docs/LIMITATIONS.md) | [Testing](docs/TESTING.md) | [Glossary](docs/GLOSSARY.md)

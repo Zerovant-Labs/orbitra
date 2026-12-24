@@ -219,7 +219,7 @@ test("A84: status has no static timestamp, incidents page is honest, fonts carry
   }
   assert.match(notice, /SIL Open Font License, Version 1\.1/);
 
-  const proof = read("docs/hackathon/proof-index.md");
+  const proof = read("docs/demo/proof-index.md");
   const matrix = proof.slice(proof.indexOf("## Revision-Specific Proof Matrix"), proof.indexOf("## Fresh R3"));
   for (const r of ["cctp-stellar-sepolia-usdc-v1", "cctp-sepolia-stellar-usdc-v1", "oft-stellar-sepolia-orblz-v1", "its-stellar-sepolia-orbax-v1"]) {
     assert.ok(matrix.includes(`\`${r}\``), `proof matrix must cover ${r}`);

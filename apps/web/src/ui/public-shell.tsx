@@ -209,8 +209,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
             <div>
               <Logo />
               <p>
-                Policy-controlled, recoverable cross-chain treasury infrastructure. Built by Zerovant Labs for
-                Stellar Hacks Full Orbit.
+                Policy-controlled, recoverable cross-chain treasury infrastructure. Built by Zerovant Labs.
               </p>
             </div>
             {footerGroups.map((g) => (

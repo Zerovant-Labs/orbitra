@@ -1,6 +1,6 @@
 # Limitations
 
-Orbitra is an unaudited hackathon prototype targeting public testnets with valueless test assets only.
+Orbitra is not audited and targets public testnets with valueless test assets only.
 
 ## Prerequisites
 
@@ -20,7 +20,7 @@ Evaluators and users verify every transaction parameter in their wallet before s
 
 ## Failure path
 
-Sending real funds or trusting unverified explorer URLs violates prototype terms.
+Sending real funds or trusting unverified explorer URLs violates the testnet terms.
 
 ## Related evidence
 

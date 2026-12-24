@@ -55,7 +55,7 @@ Deploying `T1` and `T2` against shared `r3_default_rails` or a single `orbitraVa
 
 ---
 
-## 3. Cleanest Honest Hackathon Topologies (`T1`, `T2`)
+## 3. Cleanest Honest Topologies (`T1`, `T2`)
 
 Without altering existing Soroban or Solidity contract ABIs:
 

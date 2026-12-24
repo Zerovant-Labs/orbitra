@@ -108,7 +108,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
     description: "Wallet owners sign. Contracts check treasury permissions. Recovery depends on the route.",
     h1: "Who can move funds?",
     lead: "Wallet owners sign. Contracts check treasury permissions. Recovery depends on the route.",
-    orderedRegions: ["Authority", "Vault risks", "Provider risk", "No audit", "Report privately"],
+    orderedRegions: ["Authority", "Vault risks", "Provider risk", "Not audited", "Report privately"],
     requiredControls: [{ label: "Read the trust model", href: "/docs/security/trust-model" }],
     expectedStatus: 200,
   },
@@ -160,9 +160,9 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
     id: "UI-10",
     route: "/about",
     title: "About Orbitra | Orbitra",
-    description: "Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. The project is independent.",
+    description: "Orbitra is built by Zerovant Labs, an independent project.",
     h1: "About Orbitra",
-    lead: "Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. The project is independent.",
+    lead: "Orbitra is built by Zerovant Labs, an independent project.",
     orderedRegions: ["Purpose", "Contributors", "Attribution"],
     requiredControls: [{ label: "Explore the product", href: "/product" }],
     expectedStatus: 200,
@@ -170,9 +170,9 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-11",
     route: "/privacy",
-    title: "Prototype privacy | Orbitra",
+    title: "Privacy | Orbitra",
     description: "We process wallet addresses and transaction references to reconcile testnet activity.",
-    h1: "Prototype privacy",
+    h1: "Privacy",
     lead: "We process wallet addresses and transaction references to reconcile testnet activity.",
     orderedRegions: ["Data", "Retention", "Public chains", "Contact"],
     requiredControls: [{ label: "Review security", href: "/security" }],
@@ -182,9 +182,9 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
     id: "UI-12",
     route: "/terms",
     title: "Testnet terms | Orbitra",
-    description: "Use test tokens only. Transfers may be irreversible. This prototype has no independent audit.",
+    description: "Use test tokens only. Transfers may be irreversible. Orbitra has not been audited.",
     h1: "Testnet terms",
-    lead: "Use test tokens only. Transfers may be irreversible. This prototype has no independent audit.",
+    lead: "Use test tokens only. Transfers may be irreversible. Orbitra has not been audited.",
     orderedRegions: ["Eligibility", "Risks", "Third parties", "Contact"],
     requiredControls: [{ label: "Read limitations", href: "/docs/security/limitations" }],
     expectedStatus: 200,
@@ -348,7 +348,7 @@ describe("E08-A design tokens, safety, and shell", () => {
 });
 
 describe("E08-A documentation registry, disk fallback, search, and XSS sanitization", () => {
-  test("maps all 44 canonical documentation slugs in order and matches docs/ on disk", () => {
+  test("maps all 39 canonical documentation slugs in order and matches docs/ on disk", () => {
     const corePaths = [
       "docs/index.md",
       "docs/getting-started/overview.md",
@@ -388,19 +388,14 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
       "docs/architecture/settlement-sequences.md",
       "docs/architecture/trust-boundaries.md",
       "docs/architecture/decisions.md",
-      "docs/hackathon/README.md",
-      "docs/hackathon/demo-script.md",
-      "docs/hackathon/judging-map.md",
-      "docs/hackathon/presentation-outline.md",
-      "docs/hackathon/proof-index.md",
-      "docs/hackathon/release-checklist.md",
-      "docs/hackathon/submission.md",
-      "docs/hackathon/team-and-contributions.md",
+      "docs/demo/README.md",
+      "docs/demo/demo-script.md",
+      "docs/demo/proof-index.md",
     ];
     const expectedPaths = [...corePaths, ...r3DocPaths];
     assert.equal(corePaths.length, 29);
-    assert.equal(expectedPaths.length, 44);
-    assert.equal(DOC_ENTRIES.length, 44);
+    assert.equal(expectedPaths.length, 39);
+    assert.equal(DOC_ENTRIES.length, 39);
     assert.deepEqual(
       DOC_ENTRIES.map((d) => d.sourceFile),
       expectedPaths
@@ -449,7 +444,7 @@ describe("E08-A documentation registry, disk fallback, search, and XSS sanitizat
     assert.ok(bodyHits.some((r) => r.href === "/docs/integrations/cctp"));
 
     const searchIndex = getDocsSearchIndex();
-    assert.equal(searchIndex.length, 44);
+    assert.equal(searchIndex.length, 39);
     assert.ok(
       searchIndex.some((item) => item.searchText?.includes("OrbitraVault")),
       "Search index must include body text for client search"
@@ -716,7 +711,7 @@ describe("T-029 and BROWSER-UI-01..BROWSER-UI-13 rendered Next.js verification",
     assert.ok(policyPlain.includes("Next: Agents and authorization"), "Doc subpage missing Next link");
   });
 
-  test("all 44 canonical /docs routes render HTTP 200 with sidebar and pagination, and unknown docs return 404", async () => {
+  test("all 39 canonical /docs routes render HTTP 200 with sidebar and pagination, and unknown docs return 404", async () => {
     for (const entry of DOC_ENTRIES) {
       const res = await fetch(`${baseUrl}${entry.href}`, { signal: AbortSignal.timeout(5000) });
       assert.equal(res.status, 200, `Doc route ${entry.href} failed with status ${res.status}`);

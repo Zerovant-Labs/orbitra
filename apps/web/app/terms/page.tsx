@@ -5,7 +5,7 @@ import { LiveBadge, Pill } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
   title: "Testnet terms | Orbitra",
-  description: "Use test tokens only. Transfers may be irreversible. This prototype has no independent audit.",
+  description: "Use test tokens only. Transfers may be irreversible. Orbitra has not been audited.",
   alternates: {
     canonical: getCanonicalUrl("/terms"),
   },
@@ -16,7 +16,7 @@ export default function TermsPage() {
     <LegalPage
       kicker="Terms"
       title="Testnet terms"
-      desc="Use test tokens only. Transfers may be irreversible. This prototype has no independent audit."
+      desc="Use test tokens only. Transfers may be irreversible. Orbitra has not been audited."
       badges={
         <>
           <Pill tone="warn">Test assets only</Pill>
@@ -26,7 +26,7 @@ export default function TermsPage() {
       }
       links={[
         ["/docs/security/limitations", "Read limitations"],
-        ["/privacy", "Prototype privacy"],
+        ["/privacy", "Privacy"],
       ]}
       sections={[
         [

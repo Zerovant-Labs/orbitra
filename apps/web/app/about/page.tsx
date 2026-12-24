@@ -5,7 +5,7 @@ import { LiveBadge, Pill } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
   title: "About Orbitra | Orbitra",
-  description: "Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. The project is independent.",
+  description: "Orbitra is built by Zerovant Labs, an independent project.",
   alternates: {
     canonical: getCanonicalUrl("/about"),
   },
@@ -17,7 +17,7 @@ export default function AboutPage() {
     <LegalPage
       kicker="About"
       title="About Orbitra"
-      desc="Zerovant Labs built Orbitra for Stellar Hacks Full Orbit. The project is independent."
+      desc="Orbitra is built by Zerovant Labs, an independent project."
       badges={
         <>
           <Pill tone="brand">Zerovant Labs · {mode}</Pill>
@@ -35,7 +35,7 @@ export default function AboutPage() {
         ],
         [
           "Contributors",
-          "Developed by Zerovant Labs for Stellar Hacks Full Orbit. Individual contributor profiles and external team links are omitted until publication approval.",
+          "Developed by Zerovant Labs. Individual contributor profiles and external team links are omitted until publication approval.",
         ],
         [
           "Attribution",

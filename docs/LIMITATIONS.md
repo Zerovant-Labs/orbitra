@@ -1,6 +1,6 @@
 # Known Limitations and Verification Boundaries
 
-Orbitra is an unaudited prototype built for cross-chain treasury workflows between Stellar Testnet and Ethereum Sepolia. Test assets only.
+Orbitra is built for cross-chain treasury workflows between Stellar Testnet and Ethereum Sepolia. Test assets only, not audited.
 
 ## 1. Live Testnet Deployment and Verification Boundary (`TESTNET` vs `LOCAL`)
 

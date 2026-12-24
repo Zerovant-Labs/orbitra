@@ -1,4 +1,4 @@
-# Judge demo: 3 minutes
+# Walkthrough: 3 minutes
 
 No wallet needed. Testnet only, unaudited. The recorded version is
 [Orbitra-Product-Demo.mp4](../assets/demo/Orbitra-Product-Demo.mp4) (1:47, machine voice).
