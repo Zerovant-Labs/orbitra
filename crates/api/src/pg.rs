@@ -322,6 +322,17 @@ pub struct IndexerCheckpointHealth {
     pub unresolved_dead_letters: usize,
 }
 
+/// The checkpoint time readiness reports, from (oldest checkpoint, has pending work) per org:
+/// the oldest one with work waiting; with none waiting, the freshest, so an org nobody indexes
+/// does not degrade readiness while a stopped indexer still does.
+fn checkpoint_epoch(orgs: &[(u64, bool)]) -> Option<u64> {
+    orgs.iter()
+        .filter(|(_, active)| *active)
+        .map(|(ts, _)| *ts)
+        .min()
+        .or_else(|| orgs.iter().map(|(ts, _)| *ts).max())
+}
+
 impl PgStore {
     pub async fn connect(database_url: &str) -> Result<Self, String> {
         let pool = PgPoolOptions::new()
@@ -349,7 +360,7 @@ impl PgStore {
         org_ids: &[String],
         now_secs: u64,
     ) -> Result<IndexerCheckpointHealth, String> {
-        let mut oldest_updated_secs: Option<u64> = None;
+        let mut epochs: Vec<(u64, bool)> = Vec::new();
         let mut any_cursor_gap = false;
         let mut max_consecutive_failures: i32 = 0;
         let mut unresolved_dead_letters: usize = 0;
@@ -363,7 +374,9 @@ impl PgStore {
             let row = sqlx::query(
                 "SELECT MIN(EXTRACT(EPOCH FROM updated_at))::bigint AS min_epoch, \
                         COALESCE(BOOL_OR(cursor_gap_detected), false) AS any_gap, \
-                        COALESCE(MAX(consecutive_failures), 0)::integer AS max_fail \
+                        COALESCE(MAX(consecutive_failures), 0)::integer AS max_fail, \
+                        EXISTS(SELECT 1 FROM orb_outbox_job \
+                               WHERE org_id = $1::uuid AND outcome = 'PENDING') AS active \
                  FROM orb_indexer_checkpoint WHERE org_id = $1::uuid",
             )
             .bind(org_id)
@@ -385,18 +398,14 @@ impl PgStore {
                 .await
                 .map_err(|e| format!("checkpoint health commit: {e}"))?;
             if let Some(ts) = min_epoch {
-                let ts_u64 = u64::try_from(ts.max(0)).unwrap_or(0);
-                oldest_updated_secs = Some(match oldest_updated_secs {
-                    Some(prev) => prev.min(ts_u64),
-                    None => ts_u64,
-                });
+                epochs.push((u64::try_from(ts.max(0)).unwrap_or(0), row.get("active")));
             }
             any_cursor_gap |= gap;
             max_consecutive_failures = max_consecutive_failures.max(max_fail);
             unresolved_dead_letters = unresolved_dead_letters
                 .saturating_add(usize::try_from(dlq_count.max(0)).unwrap_or(0));
         }
-        let lag_secs = oldest_updated_secs.map(|ts| now_secs.saturating_sub(ts));
+        let lag_secs = checkpoint_epoch(&epochs).map(|ts| now_secs.saturating_sub(ts));
         Ok(IndexerCheckpointHealth {
             lag_secs,
             cursor_gap_detected: any_cursor_gap || max_consecutive_failures >= 3,
@@ -4970,6 +4979,15 @@ pub fn distinct_table_count_in_migrations() -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn idle_orgs_do_not_age_the_checkpoint_but_waiting_work_does() {
+        let epoch = super::checkpoint_epoch;
+        assert_eq!(epoch(&[(10, false), (900, false)]), Some(900));
+        assert_eq!(epoch(&[(10, false), (900, true)]), Some(900));
+        assert_eq!(epoch(&[(10, true), (900, true)]), Some(10));
+        assert_eq!(epoch(&[]), None);
+    }
+
     use super::*;
 
     #[test]
