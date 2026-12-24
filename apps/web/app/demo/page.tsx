@@ -10,6 +10,7 @@ import { FIXTURE_SCENARIOS,
 import { CCTP_CLI_PROOFS, CCTP_VERIFIED_NOTE, CCTP_WEB_NOTE, CCTP_WEB_PROOFS } from "../../src/cctp-proof";
 import { DocsCodePanel } from "../../src/ui/docs/code-panel";
 import { fmt, truncHash } from "../../src/ui/demo/format";
+import { HISTORICAL_PROOFS } from "../../src/ui/demo/proof";
 import { AlertBox, Asset, Card, Icon, Pill, Table } from "../../src/ui/primitives";
 import { RecoveryGraphic } from "../../src/ui/home/sections";
 
@@ -29,16 +30,26 @@ function ExplorerLink({ href, value }: { href: string; value: string }) {
   );
 }
 
-/** Published testnet transactions for one step of the walkthrough; TESTNET shows these instead of fixtures. */
-function Recorded({ ids }: { ids: readonly string[] }) {
+/** One recorded run, dispatch to terminal outcome, from a single intent and vault. */
+function Chain({ id }: { id: "L03" | "L04" }) {
+  const run = HISTORICAL_PROOFS.find((p) => p.id === id)!;
   return (
-    <ol>
-      {LIVE_TESTNET_PROOFS.filter((p) => ids.includes(p.id)).map((p) => (
-        <li key={p.id}>
-          {p.label} ({p.chain}): <ExplorerLink href={p.explorerUrl} value={p.txHash} />
-        </li>
-      ))}
-    </ol>
+    <Card>
+      <Pill tone="brand">HISTORICAL TESTNET</Pill>
+      <h3 style={{ margin: "10px 0 6px" }}>{run.id}: {run.title}</h3>
+      <p className="small">Recorded {run.observedAt}. Real transactions, separate from any sample data.</p>
+      <ol>
+        {run.txs.map((t) => (
+          <li key={t.hash}>
+            {t.step}:{" "}
+            <ExplorerLink
+              href={t.hash.startsWith("0x") ? `https://sepolia.etherscan.io/tx/${t.hash}` : `https://stellar.expert/explorer/testnet/tx/${t.hash}`}
+              value={t.hash}
+            />
+          </li>
+        ))}
+      </ol>
+    </Card>
   );
 }
 
@@ -78,7 +89,7 @@ export default function DemoPage() {
         <section id="demo-env" aria-labelledby="demo-env-h" className="stack">
           <h2 id="demo-env-h">Environment</h2>
           {isTestnet ? (
-            <AlertBox title="Live testnet mode" tone="success">
+            <AlertBox title="Testnet mode" tone="success">
               Orbitra is running with ORBITRA_MODE={mode} against Stellar Testnet (stellar:testnet) and Ethereum Sepolia
               (eip155:11155111). Historical testnet proof L01-L08 covers CCTP V2, OFT V2 and Axelar ITS. See Service status for current health.
             </AlertBox>
@@ -153,7 +164,7 @@ export default function DemoPage() {
         <section id="demo-action" aria-labelledby="demo-action-h" className="stack">
           <h2 id="demo-action-h">Action</h2>
           {isTestnet ? (
-            <Recorded ids={["L03-DISPATCH", "L03-EXECUTE"]} />
+            <Chain id="L03" />
           ) : (
             <>
               <p>{success.summary}</p>
@@ -163,6 +174,11 @@ export default function DemoPage() {
               <p>
                 <Link href="/judge#replay" className="textlink">
                   Step through the synthetic replay in Quick Preview <Icon name="arrow" />
+                </Link>
+              </p>
+              <p>
+                <Link href="/judge#recorded" className="textlink">
+                  Recorded testnet runs L03 and L04, each complete <Icon name="arrow" />
                 </Link>
               </p>
             </>
@@ -182,7 +198,7 @@ export default function DemoPage() {
         <section id="demo-reclaim" aria-labelledby="demo-reclaim-h" className="stack">
           <h2 id="demo-reclaim-h">Reclaim</h2>
           {isTestnet ? (
-            <Recorded ids={["L04-REJECT", "L04-RECLAIM"]} />
+            <Chain id="L04" />
           ) : (
             <>
               <p>{reclaim.summary}</p>

@@ -255,6 +255,8 @@ export function SettlementReplay({ scenarios, preview = false }: { scenarios: re
             <AlertBox title="Exact evidence boundary" tone="warn">
               {active === "RECOVERABLE"
                 ? "The eligible claim is held on Sepolia. After a capacity rejection the beneficiary can reclaim at once. The bridge transfer is final."
+                : active === "RECLAIMED"
+                  ? `The beneficiary received ${fmt(s.actualCredit, 6)} USDC on Sepolia (synthetic). The claim is closed.`
                 : active === "DENIED"
                   ? "No hold or debit is made when the policy denies an intent."
                   : `Replay moves through recorded local fixture stages. Intent ${s.intentId} is a synthetic fixture ID.`}

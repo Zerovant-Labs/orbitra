@@ -46,7 +46,7 @@ export function HistoricalProofPanel() {
       </Card>
       <Card>
         <h3>Paid through the web app</h3>
-        <p className="small">{CCTP_WEB_NOTE}</p>
+        <p className="small">{CCTP_WEB_NOTE} Each line names its own payment; they are not one story.</p>
         <ol>
           {CCTP_WEB_PROOFS.map((t) => (
             <li key={t.url}>

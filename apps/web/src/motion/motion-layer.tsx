@@ -334,7 +334,9 @@ export function MotionLayer() {
         const ey = q(".hero-copy .eyebrow"); if (ey) tl.from(ey, { y: 16, opacity: 0, duration: 0.68 }, 0.05);
         if (sp) tl.from(sp.words, { yPercent: 115, duration: 0.94, stagger: 0.06 }, 0.12);
         else if (h1) tl.from(h1, { y: 30, opacity: 0, duration: 0.75 }, 0.12);
-        tl.from(hero.querySelectorAll(".hero-lead,.hero-buttons,.hero-note"), { y: 22, opacity: 0, duration: 0.75, stagger: 0.09 }, 0.55);
+        // Lead and links move but never hide, so they are readable and clickable at once.
+        tl.from(hero.querySelectorAll(".hero-lead,.hero-buttons"), { y: 22, duration: 0.75, stagger: 0.09 }, 0.55);
+        tl.from(hero.querySelectorAll(".hero-note"), { y: 22, opacity: 0, duration: 0.75 }, 0.73);
         const hg = q("#hero-graph"); if (hg) tl.from(hg, { y: 24, opacity: 0, duration: 0.83 }, 0.3);
         tl.from(hero.querySelectorAll(".orbits .ring"), { scale: 0.6, opacity: 0, transformOrigin: "50% 50%", duration: 1.5, stagger: 0.12, ease: EASE }, 0.25);
         const core = q(".orbits .core"); if (core) tl.from(core, { scale: 0, opacity: 0, transformOrigin: "50% 50%", duration: 1.5 }, 0.2);
@@ -349,7 +351,7 @@ export function MotionLayer() {
         const h1 = sub.querySelector("h1"); const sp = h1 && splitLines(h1);
         tl.from(sub.querySelectorAll(".breadcrumb,.eyebrow"), { y: 14, opacity: 0, duration: 0.6, stagger: 0.06 }, 0);
         if (sp) tl.from(sp.words, { yPercent: 110, duration: 0.83, stagger: 0.04 }, 0.08); else if (h1) tl.from(h1, { y: 24, opacity: 0, duration: 0.68 }, 0.08);
-        tl.from(sub.querySelectorAll(":scope .wrap > p,:scope .hero-buttons"), { y: 18, opacity: 0, duration: 0.68, stagger: 0.08 }, 0.35);
+        tl.from(sub.querySelectorAll(":scope .wrap > p,:scope .hero-buttons"), { y: 18, duration: 0.68, stagger: 0.08 }, 0.35);
       }
 
       const docs = main.querySelector(".docs-layout");

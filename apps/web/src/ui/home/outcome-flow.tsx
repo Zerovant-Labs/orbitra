@@ -7,7 +7,7 @@ const COMMITS: readonly Commit[] = [
   { tone: "deny", lane: 1, branch: "failed", title: "Deposit fails", text: "The bridge can succeed and this can still fail." },
   { tone: "wait", lane: 1, branch: "held", title: "Claim held", text: "Set aside for the rightful recipient." },
   { tone: "recover", lane: 1, branch: "retry", title: "Retried", text: "The deposit runs again." },
-  { tone: "reclaim", lane: 2, branch: "reclaim", title: "Reclaimed", text: "Or the funds are taken back." },
+  { tone: "reclaim", lane: 2, branch: "reclaim", title: "Reclaimed", text: "Or the recipient takes them on Sepolia." },
   { tone: "main", lane: 0, branch: "main", title: "Completed", text: "Only with final proof." },
 ];
 
