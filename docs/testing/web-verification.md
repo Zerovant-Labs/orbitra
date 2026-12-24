@@ -24,8 +24,29 @@ What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, 
 | `/verify` | Worked | |
 | Suppliers, invoices, schedules, departments, settlements, sponsor, ERP, evidence, auditor, ledger, reports screens | Worked after fixes | |
 | Recovery and reclaim after a rejected deposit | **Pending** (running) | |
-| Sepolia → Stellar | **Pending** (running) | Burn works from web; the mint was relayed by CLI, app left the intent `AUTHORIZED` |
-| Webhooks, payee verification retest, orders, allocation, payroll, mandates, governance cancel and veto, remaining buttons | **Pending** (running) | Webhooks need `ORBITRA_WEBHOOK_SECRET_KEY` |
+| Sepolia → Stellar, `COMPLETED` | Worked, with one manual step (fix `f476678`) | Intent `4399e07c` below. The mint was sent outside the app and the intent was reset in a database copy before it completed |
+| Invitations, invitation revoke, supplier, payee proposal and verification | Worked | The payee reviewer must be an operator who did not create it |
+| Invoice create, CSV check and import, attachment download | Worked | |
+| Invoice allocation hold, cancel | Fixed (hold); cancel worked | Hold was missing `0x` |
+| Order create, revise, link, read, supplier decision | Worked | |
+| Order invoice and delivery documents, three-way match | Worked | The order creator cannot sign the delivery (403). A mismatch blocks payment |
+| Milestones, evidence sources, signed verdicts | Worked | Two verdicts move a threshold-2 milestone to `SATISFIED` |
+| Disputes open and resolve | Worked | The opener cannot resolve |
+| Evidence submit, attest, review, rule, grant, disclose, revoke | Worked; a duplicate field id on Review action fixed | The submitter cannot clear a review. An auditor is refused without a live grant |
+| Recurring schedules, payroll, ERP connect | Worked | |
+| Webhook register, verify refusal, delivery log, disable | Worked | Needs `ORBITRA_WEBHOOK_SECRET_KEY` |
+| Webhook delivery | Not tested | Needs a public HTTPS endpoint |
+| Mandates, departments, funding mandates, forecast, replenishment, valuation | Worked | Forecast needs a USDC trustline on every linked account |
+| Funding pool plan and evaluate | Worked | Evaluate returns `PENDING` before the threshold |
+| Liquidity stress report | Worked | An earlier `STATE_CONFLICT` is what a stale balance observation returns: run the indexer |
+| Set limits, department pool, rolling window, risk limits | Worked (limit changes stay unsigned proposals) | Pool id is 32-byte hex; help text added |
+| Limit exception | Refusal only | A random digest returns `NOT_FOUND`; no over-limit intent was prepared |
+| Governance queue, veto, cancel pending | **Worked on chain** | Veto is signed by an admin. No guardian is needed |
+| Sponsor allowance, settlement plan, ledger and audit downloads | Worked | |
+| Inbound receiver approval | Worked | Stored with random test hashes; no burn was matched to it |
+| Agent grant and tools | Worked | A live agent proposal needs a linked Sepolia account |
+| Routing, qualifications, incidents | Load | Read only |
+| Escrow | No separate control | Holds are covered by allocation and dispute rows |
 | LayerZero ORBLZ and Axelar ORBAX transfers | **Blocked** | No key on the test machine holds the test tokens (issuer `GB7W2GO5…TYWQ4`) |
 | Intent V2 (`approve_v2`, `reserve_v2`, `dispatch_v2`) | **Not built** | Contract exports them; API and web call only v1. Do not claim V2 |
 | Upgrade and rail governance actions from web | Not tested | |
@@ -56,6 +77,37 @@ Later commits (`65cea56`, `a20a725`) were not covered by this run. Known test fl
 Treasury contract `CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT`, rail `CCPPW5NPAPEZWR6QHL53K5YYUYANU4INLQA2EQXULPLWYN2T7R7ZHXIS`, OrbitraVault `0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe` (deploy `0x7fbfc179cb5f3efb6ad5598a6654eacc523406f6bdddbb0248824e7edc5b66cd`), ReferenceDeposit `0xA15a818c7DB36609D94090B682654e8878F786F5` (deploy `0x7fbd03e86e9dcf2c76d1824fc6e3b93ebe8d7b6e71c86997b41d441bcb56345b`, capacity 1 USDC).
 
 Left over: intent `e938a5af` is `RECONCILIATION_REQUIRED` (indexer had a stale vault address). Its burn `7adaee898d6fda71e65cc070c600f5d1866d4e5d8460d1f4b4e8e0ffd3ca99e6` is unminted and the web offers no way out of that state.
+
+### Stellar → Sepolia, completed: intent `af31e06c-6f37-4693-a9fa-9a22a573d4e0`
+
+| Step | Transaction |
+|---|---|
+| Mint (Sepolia) | `0x3d2fe203a47121727ad5f83c53b43618e2fa1bb91665e8e8277be9003523f005` |
+| Deposit (Sepolia) | `0xf2ee0c9521e70d2096bab1fd05bc8b1655725b83c26724d899bdfa58af969ba2` |
+
+`/verify` shows these and the two `7f4d62b8` hashes as succeeded on chain.
+
+### Sepolia → Stellar, completed: intent `4399e07c-bb86-419f-bd39-ac3eab47a2e2`
+
+1 USDC to treasury `CBXO66XXBMKHJVGAI7SEUWIYXIL5QHTAEWLNJUMGVXRGKOQ4URIYFDS4`.
+
+| Step | Transaction |
+|---|---|
+| Approvals (Sepolia) | `0x3171635d38ea9dfebcd1dd11f094186dedf05e6b02584b7a4f3fcd9965894307`, `0x08163eb16e1d277df6a943c68b407f33d2888cc439fa0713a1e3f8515b2a1059` |
+| Burn (Sepolia) | `0x7cb90a4cf90ea7bc2d858db19fc7f383c5977ecc328a67189122fbe0cf07accf` |
+| `mint_and_forward` (Stellar, CLI) | `096402b39742faab580e89cfe8dcb93096ffbfd805b2ae2cbe67c111081e4670` |
+
+All four confirmed successful on the public RPC and Horizon. A 120 s quote leaves little time to sign.
+
+### Governance veto
+
+Treasury `CAIJQGOYKSGASSCCJC5ZMLCI5UCEQTBF4ZOJGCBGBMTB2J326TW4PSEY`, test organization `009eddc0`.
+
+| Step | Transaction |
+|---|---|
+| Queue policy | `6b2a1ac53e3a75739b38bdd49e83c5734440772b7b7aa0a6dc14770144484d9b` |
+| Veto pending | `aa4ac231dd6a0895b48494741935db4244751215d3d058581024786598984ad3` |
+| Cancel pending | `3590b71aca918da92ced8c098af00b7d85caddde751ef6a29b395214fa2c2239` |
 
 ### Multi-party approval: intent `ff56181f-5ca7-478c-b23e-038a0620aaff`
 
@@ -106,6 +158,8 @@ Variables in `env.sh`: `ORBITRA_MODE`, `ORBITRA_ORIGIN`, `ORBITRA_SLOT`, `ORBITR
 - Never copy a new binary over a running one (macOS kills it, exit 137). `rm` the file, then `cp`.
 - A shared `CARGO_TARGET_DIR` can leave stale binaries: `find crates -name '*.rs' -exec touch {} +` before building.
 - The indexer follows one organization.
+- A new test organization needs: register, deploy a treasury, link the admin account, invite operator, auditor and agent (each accepts under Onboarding, Invite), activate a policy, add a USDC trustline to every linked Stellar account, run an indexer for it.
+- Rebuilding `apps/web` while `next start` is running breaks the running site (chunks return 500). Restart it after every build.
 
 ### A transfer
 
