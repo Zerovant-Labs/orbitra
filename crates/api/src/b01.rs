@@ -24,7 +24,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
-use orbitra_rail_common::{Mode, RouteId, Rules};
+use orbitra_rail_common::{ErrorCode, Mode, RouteId, Rules};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use sqlx::{postgres::PgRow, Postgres, Row, Transaction};
@@ -776,12 +776,22 @@ pub async fn finish(b: Begun, call: Call) -> Result<Response, ApiError> {
                 let hash = envelope_tx_hash(&xdr);
                 (xdr, hash)
             }
-            // A quorum call cannot simulate before its approvals exist, and `cfg_approve` names a
-            // recorded proposal. So record it unsignable; proposing again later builds the call.
-            None if call.quorum.is_some() && crate::auth::simulation_refused_auth() => {
-                (AWAITING_QUORUM.to_owned(), None)
-            }
-            None => return Err(ApiError::dependency_unavailable(t)),
+            None => match crate::auth::take_contract_error() {
+                // A quorum call cannot simulate before its approvals exist, and `cfg_approve`
+                // names a recorded proposal. So record it unsignable; proposing again builds it.
+                Some(1) if call.quorum.is_some() => (AWAITING_QUORUM.to_owned(), None),
+                // A contract refusal is not an outage: retrying the same values cannot succeed.
+                Some(code) => {
+                    return Err(crate::treasury::api_error(
+                        StatusCode::CONFLICT,
+                        ErrorCode::StateConflict,
+                        &format!("The treasury contract refused this change (error #{code})."),
+                        "Check the values against the active policy and limits.",
+                        t.to_owned(),
+                    ))
+                }
+                None => return Err(ApiError::dependency_unavailable(t)),
+            },
         }
     } else {
         let text = format!("LOCAL_SIM:{}:{contract}:{digest}", call.function);
