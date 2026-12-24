@@ -2,7 +2,7 @@
   "mode": "TESTNET",
   "revision": "R2.1",
   "epoch": "0x1111111111111111111111111111111111111111111111111111111111111111",
-  "specDigest": "e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691",
+  "specDigest": "ccbe3abfe99bfafb3a241f98e67549436b61c38be0da26f2e47b3c58f1d0c0ba",
   "routesEnabled": [
     "cctp-stellar-sepolia-usdc-v1",
     "cctp-sepolia-stellar-usdc-v1",

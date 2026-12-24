@@ -152,7 +152,9 @@ export function verifyEvidenceBundle({ rootDir, manifestPath }) {
     }
   }
 
-  const specSumsPath = path.join(rootDir, "spec", "SHA256SUMS");
+  // A historical manifest keeps the spec sums it ran against beside it (<name>.SHA256SUMS).
+  const archivedSums = path.resolve(rootDir, manifestPath.replace(/\.json$/, ".SHA256SUMS"));
+  const specSumsPath = fs.existsSync(archivedSums) ? archivedSums : path.join(rootDir, "spec", "SHA256SUMS");
   if (!fs.existsSync(specSumsPath)) {
     errors.push("Missing spec/SHA256SUMS");
   } else {
