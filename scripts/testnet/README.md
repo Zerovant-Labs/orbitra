@@ -62,13 +62,14 @@ A live CCTP run in both directions, with contracts deployed by these scripts and
 
 ## CCTP rail for a web-created treasury
 
-A rail contract serves only the treasury named at its deployment. A treasury created in the web app cannot dispatch over CCTP until it has its own rail and holds USDC:
+A rail contract serves only the treasury named at its deployment, and so does an `OrbitraVault` (with its `ReferenceDeposit`). A treasury created in the web app cannot dispatch over CCTP until it has its own Sepolia pair, its own rail naming that pair, and holds USDC. The web rail setup copies the default pair, which dispatch refuses; use the script (Sepolia env as in step 3):
 
 ```bash
-scripts/testnet/wire-cctp-rail.sh <TREASURY_C_ADDR> <ADMIN_IDENTITY> <TREASURY_EPOCH_HEX>
+source .orbitra/activate.sh
+CONFIRM_LIVE_TESTNET=1 scripts/testnet/wire-cctp-rail.sh <TREASURY_C_ADDR> <ADMIN_IDENTITY> <TREASURY_EPOCH_HEX>
 ```
 
-The script also prints the funding command. It clears the OFT and ITS rail slots.
+The API and indexer read the pair from the treasury's rail config; `ORBITRA_VAULT_EVM` and `ORBITRA_REFERENCE_DEPOSIT_EVM` apply only where the chain names none. The script also prints the funding command. It clears the OFT and ITS rail slots.
 
 ## Recorded Upstream Pinned Testnet Contracts
 
