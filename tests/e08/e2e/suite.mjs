@@ -504,6 +504,16 @@ export async function runSuite({ browser, stack, data, shots }) {
       await pick("E2E Treasury Alpha");
       await visibleIntent(admin.page, data.intents.unknown).waitFor();
     });
+    await check("STATE", "a signed-out overview reports nothing as zero and offers sign-in and a demo", async () => {
+      const page = anon.page;
+      await go(page, "");
+      const body = main(page);
+      await body.getByRole("link", { name: "Demo without a wallet" }).first().waitFor();
+      assert((await body.getByRole("link", { name: "Sign in" }).count()) > 0, "no sign-in link");
+      const text = await body.innerText();
+      assert(/not read yet/i.test(text) && !/no eligible claims/i.test(text), `signed-out overview states a result it never read: ${text.replace(/\s+/g, " ").slice(0, 400)}`);
+    });
+
     await check("STATE", "stale balances are labelled stale", async () => {
       await go(admin.page, "/accounts");
       await main(admin.page).getByText(/Data may be stale/).first().waitFor();
@@ -612,23 +622,21 @@ export async function runSuite({ browser, stack, data, shots }) {
       }
       assert(bad.length === 0, bad.join(" | "));
     });
-    if (axePath()) {
-      await check("A11Y", "axe-core reports no serious or critical violation", async () => {
-        const source = fs.readFileSync(axePath(), "utf8");
-        const bad = [];
-        for (const [page, urls] of [[anon.page, PUBLIC], [admin.page, ["/onboarding", ...APP, `/transfers/${data.intents.completed}`].map((r) => `/app${r}`)]]) {
-          await page.emulateMedia({ reducedMotion: "reduce" });
-          for (const url of urls) {
-            await page.goto(url);
-            await page.waitForLoadState("networkidle");
-            await page.evaluate(source);
-            const { violations } = await page.evaluate(() => window.axe.run(document, { resultTypes: ["violations"] }));
-            for (const v of violations) if (["serious", "critical"].includes(v.impact)) bad.push(`${url} ${v.id} x${v.nodes.length} ${v.nodes[0].target.join(" ")}`);
-          }
+    await check("A11Y", "axe-core reports no serious or critical violation", async () => {
+      const source = fs.readFileSync(axePath(), "utf8");
+      const bad = [];
+      for (const [page, urls] of [[anon.page, PUBLIC], [admin.page, ["/onboarding", ...APP, `/transfers/${data.intents.completed}`].map((r) => `/app${r}`)]]) {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        for (const url of urls) {
+          await page.goto(url);
+          await page.waitForLoadState("networkidle");
+          await page.evaluate(source);
+          const { violations } = await page.evaluate(() => window.axe.run(document, { resultTypes: ["violations"] }));
+          for (const v of violations) if (["serious", "critical"].includes(v.impact)) bad.push(`${url} ${v.id} x${v.nodes.length} ${v.nodes[0].target.join(" ")} ${v.nodes[0].any[0]?.message ?? ""}`);
         }
-        assert(bad.length === 0, `${bad.length}: ${bad.join(" | ")}`);
-      });
-    }
+      }
+      assert(bad.length === 0, `${bad.length}: ${bad.join(" | ")}`);
+    });
 
     /* ---------------------------------------------------------------- API outage (last: it stops the API) */
     await check("STATE", "API outage during a session keeps records but says they could not be refreshed", async () => {

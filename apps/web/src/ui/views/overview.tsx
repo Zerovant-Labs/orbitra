@@ -70,6 +70,9 @@ export function AppOverviewView() {
   const recoverable = intents.filter((i) => i.intent.status === "RECOVERABLE");
   const completed = intents.filter((i) => shownStatus(i) === "COMPLETED");
   const isEmpty = state.simulatedState === "empty";
+  // No successful read yet: show unknown, never zero.
+  const observed = Boolean(state.lastObservedAt) && (state.mode === "LOCAL" || state.sessionAuthenticated);
+  const count = (n: number) => (observed ? String(isEmpty ? 0 : n) : "\u2014");
   const staleBalances = balances.some((b) => b.stale);
   const name = activeTreasury?.name ?? "No treasury selected";
   const accountCount = state.accounts.filter((a) => a.treasuryId === state.activeTreasuryId).length;
@@ -90,10 +93,10 @@ export function AppOverviewView() {
       }
     >
       <div className="grid g4">
-        <Stat label="Assets tracked" value={String(isEmpty ? 0 : balances.length)} foot="Observed balances" icon="layers" />
+        <Stat label="Assets tracked" value={count(balances.length)} foot={observed ? "Observed balances" : "Not read yet"} icon="layers" />
         <Stat
           label="Pending approvals"
-          value={String(isEmpty ? 0 : awaiting.length)}
+          value={count(awaiting.length)}
           foot={
             <Link className="textlink" href="/app/approvals">
               Review queue <Icon name="arrow" size={13} />
@@ -103,24 +106,36 @@ export function AppOverviewView() {
         />
         <Stat
           label="Exceptions"
-          value={String(isEmpty ? 0 : exceptions.length)}
+          value={count(exceptions.length)}
           foot={
             recoverable.length && !isEmpty ? (
               <span className="warning">{recoverable.length} recoverable</span>
             ) : (
-              "No eligible claims"
+              observed ? "No eligible claims" : "Not read yet"
             )
           }
           icon="recovery"
         />
         <Stat
           label="Completed transfers"
-          value={String(isEmpty ? 0 : completed.length)}
+          value={count(completed.length)}
           foot="This treasury"
           icon="transfer"
         />
       </div>
 
+      {observed ? null : (
+        <Card>
+          <CardHead title="Not connected to a treasury" />
+          <p className="small">Nothing has been read yet. Sign in with a member wallet, or try the demo without one.</p>
+          <div className="flex wraprow" style={{ gap: 8, marginTop: 12 }}>
+            <ButtonLink variant="primary" href="/app/onboarding">Sign in</ButtonLink>
+            <ButtonLink href="/judge">Demo without a wallet</ButtonLink>
+          </div>
+        </Card>
+      )}
+
+      {observed ? (
       <div className="app-split" style={{ marginTop: 16 }}>
         <div className="stack">
         <Card>
@@ -275,7 +290,7 @@ export function AppOverviewView() {
             <Kv label="Snapshot freshness">
               {staleBalances ? <Pill tone="warn">Stale</Pill> : <Pill tone="info">{state.mode === "LOCAL" ? "Fixture snapshot current" : "No stale observations"}</Pill>}
             </Kv>
-            <p className="small num">Last observed: {state.lastObservedAt}</p>
+            <p className="small num">Last observed: {state.lastObservedAt || "not yet"}</p>
             {staleBalances ? (
               <FeedbackBanner stateKey="stale" nextStep="Refresh observations before signing." />
             ) : null}
@@ -284,6 +299,7 @@ export function AppOverviewView() {
         </Card>
         </div>
       </div>
+      ) : null}
       <FeatureGroups />
     </AppFrame>
   );

@@ -31,7 +31,7 @@ Each command ran by itself on this base (node 22.22.0, `ORBITRA_MODE=LOCAL`, sha
 | 17 | `bash scripts/ci-foundry.sh` | 0 | Passed. |
 | 18 | `bash scripts/check-schema.sh` | 0 | Passed. |
 | 19 | `bash scripts/test-classifier.sh` | 0 | Passed. |
-| 20 | `bash scripts/audit-coverage.sh` | 1 | Real failure: `apps/web/src/ui/home/flow-steps.tsx:4` refers to a `planning/` document, which the audit bans (W5). |
+| 20 | `bash scripts/audit-coverage.sh` | 1 | Real failure: `apps/web/src/ui/home/flow-steps.tsx:4` refers to a planning document, which the audit bans (W5). Fixed afterwards. |
 | 21 | `bash scripts/scan-secrets.sh` | 0 | Passed. |
 | 22 | `bash scripts/release-check.sh` | 1 | Stops on the same coverage audit violation as row 20. |
 | 23 | `git diff --check` | 2 | Ran while this pass had uncommitted doc edits: it flags CRLF lines in three architecture files that were already CRLF. The base tree itself was clean (row 2). |
