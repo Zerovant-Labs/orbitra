@@ -473,6 +473,16 @@ pub async fn create_quote(
         return Ok(cached);
     }
 
+    if body.route == RouteId::CctpStellarSepoliaUsdcV1
+        && body.action == Action::ReferenceDeposit
+        && crate::rails::is_route_live_enabled(&backend.config, &body.route)
+    {
+        if let Some(beneficiary) = parse_evm_bytes(&body.beneficiary) {
+            let s = backend.store.read().expect("backend read lock");
+            require_linked_beneficiary(&s, &ctx.session.user.org_id, beneficiary, trace_id)?;
+        }
+    }
+
     let live_fees =
         match crate::rails::fetch_live_quote_fees(&backend.config, &body, &ctx.session.user.org_id)
             .await
@@ -655,6 +665,12 @@ pub async fn create_intent(
             |v: &str| parse_canonical_amount(v).map_err(|_| ApiError::invalid_amount(trace_id));
         let handler = parse_evm_bytes(&vault_cfg.reference_deposit_evm)
             .ok_or_else(|| crate::rails::capacity_unknown(trace_id))?;
+        require_linked_beneficiary(
+            &backend.store.read().expect("backend read lock"),
+            &ctx.session.user.org_id,
+            bound_beneficiary(&q.beneficiary),
+            trace_id,
+        )?;
         crate::rails::require_deposit_capacity(
             &vault_cfg,
             handler,
@@ -1111,6 +1127,7 @@ pub async fn approve_intent(
         return Ok(cached);
     }
     if body.approve {
+        require_payable_policy(backend, &ctx.session.user.org_id, intent_id, trace_id)?;
         require_intent_capacity(backend, &ctx.session.user.org_id, intent_id, trace_id).await?;
     }
 
@@ -1481,8 +1498,58 @@ async fn require_claim_capacity(
     crate::rails::require_claim_capacity(&cfg, bound.handler, &digest, trace_id).await
 }
 
-/// Re-reads the destination cap and the beneficiary's code for a bound intent before an approval,
-/// reservation or dispatch signature. Holds are released by the existing cancel and void paths.
+/// A live reference deposit pays only a wallet this organization proved by SIWE: only that key can
+/// retry or reclaim, and an address with a private key cannot have contract code deployed to it.
+fn require_linked_beneficiary(
+    s: &BackendStore,
+    org_id: &str,
+    beneficiary: [u8; 20],
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let linked = s.accounts.values().any(|a| {
+        a.binding.org_id == org_id
+            && a.binding.enabled
+            && a.binding.network == NetworkId::Eip15511155111
+            && a.linked_by.is_some()
+            && parse_evm_bytes(&a.binding.address) == Some(beneficiary)
+    });
+    if linked {
+        return Ok(());
+    }
+    Err(crate::treasury::api_error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        orbitra_rail_common::ErrorCode::UnsupportedRoute,
+        "The beneficiary must be a linked wallet of your organization.",
+        "Link that Sepolia wallet by signing in with it, then request a new quote.",
+        trace_id.into(),
+    ))
+}
+
+/// `approve` on chain checks neither the per-payment cap nor the policy version, `reserve` does:
+/// refuse here so no admin signs an approval that can never be reserved.
+fn require_payable_policy(
+    backend: &BackendState,
+    org_id: &str,
+    intent_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let s = backend.store.read().expect("backend read lock");
+    let agg = check_intent_access(&s, org_id, intent_id, trace_id)?;
+    let payable = s.policies.get(&agg.intent.policy_id).is_some_and(|p| {
+        p.policy.state == PolicyState::Active
+            && parse_canonical_amount(&p.policy.rules.per_intent)
+                .is_ok_and(|cap| u128::try_from(agg.bound.gross).is_ok_and(|gross| gross <= cap))
+    });
+    if payable {
+        Ok(())
+    } else {
+        Err(ApiError::policy_denied(trace_id))
+    }
+}
+
+/// Re-reads the beneficiary link, destination cap and beneficiary code for a bound intent before an
+/// approval, reservation or dispatch signature. Holds are released by the existing cancel and void
+/// paths.
 pub(crate) async fn require_intent_capacity(
     backend: &BackendState,
     org_id: &str,
@@ -1495,6 +1562,12 @@ pub(crate) async fn require_intent_capacity(
     if !crate::rails::is_route_live_enabled(&backend.config, &RouteId::CctpStellarSepoliaUsdcV1) {
         return Ok(());
     }
+    require_linked_beneficiary(
+        &backend.store.read().expect("backend read lock"),
+        org_id,
+        bound.beneficiary,
+        trace_id,
+    )?;
     let cfg = crate::rails::config_for_treasury(&backend.config, &bound.treasury)
         .await
         .ok_or_else(|| crate::rails::capacity_unknown(trace_id))?;
@@ -4915,6 +4988,7 @@ mod tests {
         backend.config.rails.mode = "TESTNET".to_owned();
         backend.config.rails.routes_enabled = [String::from("cctp-stellar-sepolia-usdc-v1")].into();
         backend.config.rails.soroban_rpc_url = String::new();
+        backend.config.rails.iris_base_url = "http://127.0.0.1:9".to_owned();
         backend.config.rails.sepolia_rpc_url = sepolia;
         backend.config.rails.vault_evm = [0x77; 20];
         backend.config.reference_deposit_evm = format!("0x{}", "34".repeat(20));
@@ -5021,6 +5095,47 @@ mod tests {
             post(format!("treasuries/{tr_id}/intents"), n, body).await
         };
 
+        // Only a wallet this organization proved by SIWE can retry or reclaim, so only it is paid.
+        let quote_body = format!(
+            r#"{{"treasuryId":"{tr_id}","accountId":"{acc_id}","route":"cctp-stellar-sepolia-usdc-v1","asset":"{STELLAR_USDC_ASSET_ID}","gross":"1000000","beneficiary":"{beneficiary}","action":"REFERENCE_DEPOSIT"}}"#
+        );
+        let set_link = |enabled: bool| {
+            let mut s = backend.store.write().unwrap();
+            s.accounts.get_mut(&id(606)).unwrap().binding.enabled = enabled;
+        };
+        for (n, known) in [(730, false), (731, true)] {
+            if known {
+                // Bound, but no proof is recorded for it.
+                backend.seed_account(orbitra_rail_common::AccountBinding {
+                    id: id(606),
+                    org_id: org_id.clone(),
+                    treasury_id: tr_id.clone(),
+                    network: NetworkId::Eip15511155111,
+                    address: beneficiary.to_owned(),
+                    verified_at: format_utc_rfc3339(now),
+                    enabled: true,
+                });
+            }
+            let (status, txt) = post("quotes".to_owned(), n, quote_body.clone()).await;
+            assert_eq!(status, 422, "quote unlinked: {txt}");
+            assert!(txt.contains("linked wallet"), "{txt}");
+            seed_quote(n, "1000000", "0");
+            let (status, txt) = propose(n).await;
+            assert_eq!(status, 422, "intent unlinked: {txt}");
+            assert!(txt.contains("linked wallet"), "{txt}");
+        }
+        assert!(backend.store.read().unwrap().intents.is_empty());
+        backend
+            .store
+            .write()
+            .unwrap()
+            .accounts
+            .get_mut(&id(606))
+            .unwrap()
+            .linked_by = Some(user_id.clone());
+        let (_, txt) = post("quotes".to_owned(), 732, quote_body.clone()).await;
+        assert!(!txt.contains("linked wallet"), "quote linked: {txt}");
+
         // cap-1 and cap pass; cap+1, the recorded 1.50 and a straddle do not.
         for (n, gross, fee, want) in [
             (701, "9999990", "0", 201),
@@ -5088,6 +5203,36 @@ mod tests {
             }
         }
         *code.lock().unwrap() = Some("0x".to_owned());
+
+        // An approval is not signed above the per-payment cap, or under a replaced policy.
+        for (n, per_intent, state) in [
+            (733, "9999999", PolicyState::Active),
+            (734, "20000000", PolicyState::Revoked),
+            (735, "20000000", PolicyState::Active),
+        ] {
+            {
+                let mut s = backend.store.write().unwrap();
+                let policy = &mut s.policies.get_mut(&pol_id).unwrap().policy;
+                policy.rules.per_intent = per_intent.to_owned();
+                policy.state = state.clone();
+            }
+            if n == 735 {
+                break;
+            }
+            let digest = backend
+                .store
+                .read()
+                .unwrap()
+                .intents
+                .values()
+                .find(|a| a.intent.quote_id == id(702))
+                .map(|a| (a.intent.id.clone(), a.intent.digest.clone()))
+                .unwrap();
+            let body = format!(r#"{{"digest":"{}","approve":true}}"#, digest.1);
+            let (status, txt) = post(format!("intents/{}/approvals", digest.0), n, body).await;
+            assert_eq!(status, 422, "approve {per_intent} {state:?}: {txt}");
+            assert!(txt.contains("POLICY_DENIED"), "{txt}");
+        }
 
         // An intent that already exists is re-checked before approval and reservation.
         let (int_id, digest) = {
@@ -5162,6 +5307,21 @@ mod tests {
         }
         assert!(backend.store.read().unwrap().preparations.is_empty());
 
+        // A wallet unlinked after the intent was saved stops every new signature too.
+        *code.lock().unwrap() = Some("0x".to_owned());
+        set_link(false);
+        let approve = format!(r#"{{"digest":"{digest}","approve":true}}"#);
+        let (status, txt) = post(format!("intents/{int_id}/approvals"), 736, approve).await;
+        assert_eq!(status, 422, "approve unlinked: {txt}");
+        assert!(txt.contains("linked wallet"), "{txt}");
+        for (phase, key) in [("RESERVE", 737), ("DISPATCH", 738)] {
+            let body = format!(r#"{{"digest":"{digest}","phase":"{phase}"}}"#);
+            let (status, txt) = post(format!("intents/{int_id}/prepare"), key, body).await;
+            assert_eq!(status, 422, "{phase} unlinked: {txt}");
+            assert!(txt.contains("linked wallet"), "{phase}: {txt}");
+        }
+        set_link(true);
+
         // The treasury's deposit contract changing under a bound intent is a conflict.
         backend
             .store
@@ -5178,18 +5338,9 @@ mod tests {
 
         // A funded claim above the cap: no retry, no deposit, reclaim stays open.
         // The beneficiary still has code here: a funded claim is never gated on it.
-        backend.seed_account(orbitra_rail_common::AccountBinding {
-            id: id(606),
-            org_id: org_id.clone(),
-            treasury_id: tr_id.clone(),
-            network: NetworkId::Eip15511155111,
-            address: beneficiary.to_owned(),
-            verified_at: format_utc_rfc3339(now),
-            enabled: true,
-        });
+        *code.lock().unwrap() = Some("0x6080604052".to_owned());
         {
             let mut s = backend.store.write().unwrap();
-            s.accounts.get_mut(&id(606)).unwrap().linked_by = Some(user_id.clone());
             let agg = s.intents.get_mut(&int_id).unwrap();
             agg.bound.handler = [0x34; 20];
             agg.intent.status = Status::ActionFailed;
@@ -5233,6 +5384,8 @@ mod tests {
             .unwrap()
             .intent
             .status = Status::Received;
+        // Nor does the deposit of a funded claim ask for the link: it is still the cap that answers.
+        set_link(false);
         let body = format!(r#"{{"digest":"{digest}","phase":"DEPOSIT"}}"#);
         let (status, txt) = post(format!("intents/{int_id}/prepare"), 715, body).await;
         assert_eq!(status, 422, "deposit: {txt}");

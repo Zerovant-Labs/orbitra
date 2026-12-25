@@ -203,7 +203,7 @@ export function TransferForm() {
                 help={
                   routeMeta.destNetwork === "stellar:testnet"
                     ? "Enter a Stellar G/C address matching policy allowlist."
-                    : "Enter a Sepolia 0x EOA/contract address matching policy allowlist."
+                    : "Enter a Sepolia 0x address on the policy allowlist. A reference deposit needs a wallet linked to your organization."
                 }
                 full
               >
