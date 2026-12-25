@@ -69,16 +69,30 @@ export async function fetchChainTimeMs(
   }
 }
 
-// shortcut: R2.1 manifest vault; if the API runs another vault the beneficiary check yields unknown. Expose the address from the API when that happens.
+/** R2.1 manifest vault: where claims of a treasury without its own CCTP rail vault live. */
 export const ORBITRA_VAULT_ADDRESS = process.env.NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS || "0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe";
 
-/** Read-only `claims(bytes32)` on the vault. null = unknown: failed read, no claim, spent, or another beneficiary. */
+type VaultClaim = { fundedAtMs: number; recoverable: boolean; capacityRejected: boolean };
+
+/**
+ * Read-only `claims(bytes32)`. Pass the treasury's own vault first: a claim exists in one vault only.
+ * null = unknown: failed read, no claim, spent, or another beneficiary.
+ */
 export async function fetchVaultClaim(
   digest: string,
   beneficiary: string,
   fetcher: typeof fetch = fetch,
-  url: string = RECOVERY_RPC_URL
-): Promise<{ fundedAtMs: number; recoverable: boolean; capacityRejected: boolean } | null> {
+  url: string = RECOVERY_RPC_URL,
+  vaults: readonly string[] = [ORBITRA_VAULT_ADDRESS]
+): Promise<VaultClaim | null> {
+  for (const vault of vaults) {
+    const claim = await claimIn(vault, digest, beneficiary, fetcher, url);
+    if (claim) return claim;
+  }
+  return null;
+}
+
+async function claimIn(vault: string, digest: string, beneficiary: string, fetcher: typeof fetch, url: string): Promise<VaultClaim | null> {
   const hex = digest.replace(/^0x/, "");
   if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
   try {
@@ -89,7 +103,7 @@ export async function fetchVaultClaim(
         jsonrpc: "2.0",
         id: 1,
         method: "eth_call",
-        params: [{ to: ORBITRA_VAULT_ADDRESS, data: `0xeff0f592${hex}` }, "latest"],
+        params: [{ to: vault, data: `0xeff0f592${hex}` }, "latest"],
       }),
       signal: AbortSignal.timeout(10_000),
     });
