@@ -141,7 +141,8 @@ function storyboard({ pub, app, tests, sdk, intents }) {
       await app.page.getByRole("heading", { name: heading }).first().waitFor();
       await app.page.locator('[aria-busy="true"]').first().waitFor({ state: "detached" });
     },
-    lines: [[say, target ? () => spot(app.page, target()) : null]],
+    // Live records differ from the seed: a missing card there loses the ring, never the run. Review those frames.
+    lines: [[say, target ? async () => (LIVE && !(await target().count()) ? console.log(`no spotlight on ${route}`) : spot(app.page, target())) : null]],
   });
   const main = () => app.page.locator("#main-content");
   const panel = (scope, title) => scope.getByRole("heading", { name: title }).first().locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' card ')][1]");
