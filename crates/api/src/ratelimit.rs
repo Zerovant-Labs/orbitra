@@ -53,6 +53,46 @@ pub fn check_rate_limit(
     check_at(bucket, client_key, limit, window, now, trace_id)
 }
 
+pub fn check_rate_limit_with_total(
+    bucket: &str,
+    client_key: &str,
+    limit: u32,
+    total: u32,
+    window: Duration,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let now = Instant::now();
+    check_with_total(bucket, client_key, limit, total, window, now, trace_id)
+}
+
+/// A per-client limit under a process-wide one for the same `bucket`. A used-up total refuses
+/// before a client key is stored, so spoofed addresses cannot fill the table every limit shares.
+fn check_with_total(
+    bucket: &str,
+    client_key: &str,
+    limit: u32,
+    total: u32,
+    window: Duration,
+    now: Instant,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let all = format!("{bucket}-all");
+    if let Some(b) = state()
+        .lock()
+        .expect("rate limiter lock")
+        .buckets
+        .get(&format!("{all}:all"))
+    {
+        let elapsed = now.saturating_duration_since(b.window_start);
+        if elapsed < window && b.count >= total {
+            let retry_after = window.saturating_sub(elapsed).as_secs().max(1);
+            return Err(ApiError::rate_limited(trace_id, retry_after));
+        }
+    }
+    check_at(bucket, client_key, limit, window, now, trace_id)?;
+    check_at(&all, "all", total, window, now, trace_id)
+}
+
 fn check_at(
     bucket: &str,
     client_key: &str,
@@ -106,5 +146,18 @@ mod tests {
         assert!(err.retry_after.unwrap_or(0) >= 1);
         assert!(check_at(bucket, "198.51.100.2", 2, w, start, "t4").is_ok());
         assert!(check_at(bucket, "198.51.100.1", 2, w, start + w, "t5").is_ok());
+    }
+
+    #[test]
+    fn an_exhausted_total_stores_no_new_client_key() {
+        let (now, w) = (Instant::now(), Duration::from_secs(60));
+        let hit = |b: &str, c: &str| check_with_total(b, c, 1, 2, w, now, "t").is_ok();
+        // A refused client does not use up the total.
+        assert!(hit("test-total", "a"));
+        assert!(!hit("test-total", "a"));
+        assert!(hit("test-total", "b"));
+        // Spoofed addresses past the total must not fill the table every other limit shares.
+        assert!(!hit("test-total", "c"));
+        assert!(!state().lock().unwrap().buckets.contains_key("test-total:c"));
     }
 }
