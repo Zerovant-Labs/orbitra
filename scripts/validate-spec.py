@@ -8,6 +8,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 from jsonschema import Draft202012Validator as Validator, FormatChecker
@@ -333,7 +334,14 @@ def main() -> int:
         doc = load_yaml(SPEC / aux)
         assert doc, f"Empty {aux}"
 
+    # Receipt fixtures must match the schema and be backed by the raw captures.
+    public = SPEC / "fixtures" / "public-settlement"
+    for receipt in public.glob("*.json"):
+        verify_oas("PublicSettlement", load_json(receipt))
+    subprocess.run([sys.executable, "-I", str(public / "check.py")], check=True)
+
     validated = {
+        *public.rglob("*.json"),
         SPEC / "openapi.yaml",
         SPEC / "domain-types.yaml",
         SPEC / "transitions.yaml",
@@ -353,8 +361,8 @@ def main() -> int:
     assert not orphans, f"Orphan spec files: {orphans}"
 
     tier_counts = dict(Counter(op["x-tier"] for op in ops.values()))
-    # Lockstep with the R4 inventory: 62 baseline H + 134 additions, 3 P, 56 transitions.
-    assert tier_counts == {"H": 197, "P": 3}, tier_counts
+    # Lockstep with the R4 inventory: 62 baseline H + 134 additions, D-079(c), public settlement; 3 P, 56 transitions.
+    assert tier_counts == {"H": 198, "P": 3}, tier_counts
     assert len(fsm) == 56, len(fsm)
     print(
         f"Spec validation passed: ops={tier_counts} transitions={len(fsm)} "
