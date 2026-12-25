@@ -25,6 +25,8 @@ Rules: any completeness other than `COMPLETE` never yields a retry or resend sug
 Quote responses for `REFERENCE_DEPOSIT` carry
 `capacity: { cap, netMin, netMax, status, observedAt }` (6-decimal base-unit strings;
 `status` is `FITS`, `EXCEEDS` or `UNCERTAIN`).
-Reservation and dispatch refuse with `DEPOSIT_OVER_CAPACITY` (422, not retryable) or
+`cap` is absent (not `null`) when unread. `capacity` is absent in LOCAL mode and on other routes
+and actions. A changed deposit contract under a bound intent returns 409 `STATE_CONFLICT`.
+Intent creation, approval, reservation and dispatch refuse with `DEPOSIT_OVER_CAPACITY` (422, not retryable) or
 `DEPOSIT_CAPACITY_UNKNOWN` (503, retryable). `netMax > cap >= netMin` is `UNCERTAIN` and refused
 as `DEPOSIT_CAPACITY_UNKNOWN`. `netMin > cap` is `EXCEEDS`.

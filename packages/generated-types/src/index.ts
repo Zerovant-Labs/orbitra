@@ -3418,6 +3418,7 @@ export interface components {
             minimum: components["schemas"]["Amount"];
             expiresAt: components["schemas"]["Time"];
             snapshot: components["schemas"]["Hash"];
+            capacity?: components["schemas"]["DepositCapacity"];
         };
         Intent: {
             id: components["schemas"]["Id"];
@@ -3837,7 +3838,16 @@ export interface components {
             url: components["schemas"]["Text"];
         };
         /** @enum {string} */
-        ErrorCode: "INVALID_REQUEST" | "SESSION_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "STATE_CONFLICT" | "IDEMPOTENCY_MISMATCH" | "STALE_QUOTE" | "SUBMISSION_UNKNOWN" | "TOO_LARGE" | "POLICY_DENIED" | "UNSUPPORTED_ROUTE" | "INVALID_AMOUNT" | "INVALID_PROOF" | "RATE_LIMITED" | "INTERNAL" | "DEPENDENCY_UNAVAILABLE" | "PAYEE_STALE" | "ACCEPTANCE_PENDING" | "DUTY_CONFLICT" | "EVIDENCE_INCOMPLETE" | "LEDGER_IDEMPOTENCY_CONFLICT" | "ROUTE_OPERATION_UNSUPPORTED" | "BENEFICIARY_FORMAT_INVALID" | "AMOUNT_UNREPRESENTABLE" | "IDEMPOTENCY_CONFLICT" | "SIMULATION_UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "SESSION_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "STATE_CONFLICT" | "IDEMPOTENCY_MISMATCH" | "STALE_QUOTE" | "SUBMISSION_UNKNOWN" | "TOO_LARGE" | "POLICY_DENIED" | "UNSUPPORTED_ROUTE" | "INVALID_AMOUNT" | "INVALID_PROOF" | "RATE_LIMITED" | "INTERNAL" | "DEPENDENCY_UNAVAILABLE" | "PAYEE_STALE" | "ACCEPTANCE_PENDING" | "DUTY_CONFLICT" | "EVIDENCE_INCOMPLETE" | "LEDGER_IDEMPOTENCY_CONFLICT" | "ROUTE_OPERATION_UNSUPPORTED" | "BENEFICIARY_FORMAT_INVALID" | "AMOUNT_UNREPRESENTABLE" | "IDEMPOTENCY_CONFLICT" | "SIMULATION_UNAVAILABLE" | "DEPOSIT_OVER_CAPACITY" | "DEPOSIT_CAPACITY_UNKNOWN";
+        /** @enum {string} */
+        CapacityStatus: "FITS" | "EXCEEDS" | "UNCERTAIN";
+        DepositCapacity: {
+            cap?: components["schemas"]["Amount"];
+            netMin: components["schemas"]["Amount"];
+            netMax: components["schemas"]["Amount"];
+            status: components["schemas"]["CapacityStatus"];
+            observedAt: components["schemas"]["Time"];
+        };
         Error: {
             code: components["schemas"]["ErrorCode"];
             message: components["schemas"]["Text"];
