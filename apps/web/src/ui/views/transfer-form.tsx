@@ -20,6 +20,7 @@ import {
   type Quote,
   type RouteId,
 } from "../../client";
+import { depositBlock, money, type Capacity } from "../../settlement";
 import { AppFrame } from "../app-shell";
 import { AlertBox, Card, CardHead, Empty, Field, GuardNotice, Kv, Pill } from "./transfer-bits";
 import { UNCONFIRMED_ASSET_TEXT, useAssetIds, useLocalDefault, type AssetKey } from "./environment-values";
@@ -80,6 +81,9 @@ export function TransferForm() {
     quoteExpiresAt: current ? quote?.expiresAt : undefined,
   });
   const evalGuard = guard("evaluate");
+  // shortcut: capacity is read off the quote until the generated Quote type carries it.
+  const capacity = current ? (quote as (Quote & { capacity?: Capacity }) | null)?.capacity : undefined;
+  const capacityBlock = quote && current ? depositBlock(quote.action, capacity, state.mode !== "LOCAL" && state.backendReachable && state.sessionAuthenticated) : null;
   // A beneficiary that is a known supplier payee must be its latest verified version.
   const directory = useSupplierDirectory();
   const knownPayee = findPayeeForBeneficiary(directory.payees, beneficiary);
@@ -285,7 +289,7 @@ export function TransferForm() {
               <button
                 type="button"
                 className="btn primary"
-                disabled={!createGuard.allowed || !quote || !current || !activePolicy || payeeBlocked}
+                disabled={!createGuard.allowed || !quote || !current || !activePolicy || payeeBlocked || capacityBlock !== null}
                 onClick={() => {
                   if (!quote || !activePolicy) return;
                   const res = createTransferIntent(quote.id, activePolicy.id);
@@ -298,7 +302,7 @@ export function TransferForm() {
               <button
                 type="button"
                 className="btn"
-                disabled={!evalGuard.allowed || !createdIntentId || !current}
+                disabled={!evalGuard.allowed || !createdIntentId || !current || capacityBlock !== null}
                 onClick={() => {
                   if (!createdIntentId) return;
                   const res = evaluateTransferIntent(createdIntentId);
@@ -320,6 +324,21 @@ export function TransferForm() {
               <Card>
                 <CardHead title="Quote preview" action={<Pill label="Quote" tone="brand" />} />
                 <Kv label="Route"><code>{quote.route}</code></Kv>
+                <Kv label="Gross"><span className="num">{formatAtomicAmount(quote.gross, routeMeta.sourceDecimals)} {routeMeta.symbol}</span></Kv>
+                {capacity ? (
+                  <>
+                    <Kv label="Net arriving">
+                      <span className="num">
+                        {money(capacity.netMin, 6)}{capacity.netMin === capacity.netMax ? "" : ` to ${money(capacity.netMax, 6)}`} {routeMeta.symbol}
+                      </span>
+                    </Kv>
+                    <Kv label="Deposit cap"><span className="num">{money(capacity.cap, 6)} {routeMeta.symbol}</span></Kv>
+                    <Kv label="Capacity check">{capacity.status === "FITS" ? "Fits the cap" : capacity.status === "EXCEEDS" ? "Over the cap" : "Not confirmed"}</Kv>
+                  </>
+                ) : quote.action === "REFERENCE_DEPOSIT" ? (
+                  <Kv label="Capacity check">Not read</Kv>
+                ) : null}
+                {capacityBlock ? <AlertBox title="Signing blocked" desc={capacityBlock} tone="error" role="alert" /> : null}
                 <Kv label="Fee estimate"><span className="num">{formatAtomicAmount(quote.fee, routeMeta.sourceDecimals)} {routeMeta.symbol} ({quote.fee})</span></Kv>
                 <Kv label="Fee ceiling"><span className="num">{quote.feeCap}</span></Kv>
                 <Kv label="Minimum receipt"><span className="num">{formatAtomicAmount(quote.minimum, routeMeta.destDecimals)} ({quote.minimum})</span></Kv>

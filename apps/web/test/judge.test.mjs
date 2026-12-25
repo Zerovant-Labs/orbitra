@@ -6,7 +6,7 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 test("quick preview is simulated, offline and linked from home", async () => {
   const sources = await Promise.all(
-    ["../app/judge/page.tsx", "../src/ui/demo/preview.tsx", "../src/ui/demo/replay.tsx", "../src/ui/demo/journey.ts", "../src/ui/demo/guided.tsx", "../src/ui/demo/proof.tsx"].map(read),
+    ["../app/judge/page.tsx", "../src/ui/demo/preview.tsx", "../src/ui/demo/replay.tsx", "../src/ui/demo/journey.ts", "../src/ui/demo/guided.tsx", "../src/ui/demo/proof.tsx", "../src/ui/demo/case.tsx", "../src/ui/verify/settlement.tsx", "../src/settlement.ts", "../src/settlement-cases.ts"].map(read),
   );
   assert.match(sources[1], /SIMULATED/);
   for (const source of sources) {
