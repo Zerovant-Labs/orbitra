@@ -184,13 +184,49 @@ async fn run(fx: Value) -> Value {
     receipt(&mock(fx).await, HASH).await
 }
 
-/// Any incomplete receipt must withhold retry and resend advice.
+/// Any incomplete receipt carries no destination claim, amount or retry advice.
 fn assert_stopped(r: &Value, completeness: &str) {
     assert_eq!(r["evidence"]["completeness"], completeness, "{r:#}");
     let next = r["nextAction"].as_str().unwrap();
     assert!(matches!(next, "WAIT" | "REVIEW_EVIDENCE"), "{next}");
-    assert!(r["amounts"]["reclaimed"].is_null(), "{r:#}");
-    assert!(r["amounts"]["deposited"].is_null(), "{r:#}");
+    assert_eq!(
+        r["application"],
+        json!({"result": "UNKNOWN", "attempts": []}),
+        "{r:#}"
+    );
+    assert_eq!(r["disposition"]["holder"], "UNKNOWN", "{r:#}");
+    for (section, keys) in [
+        (
+            "disposition",
+            &["claimState", "address", "amount", "txHash"][..],
+        ),
+        (
+            "amounts",
+            &["gross", "fee", "net", "deposited", "reclaimed"][..],
+        ),
+        (
+            "binding",
+            &[
+                "digest",
+                "vault",
+                "target",
+                "token",
+                "beneficiary",
+                "depositCap",
+            ][..],
+        ),
+        ("eligibility", &["reclaimAt"][..]),
+        ("delivery", &["txHash"][..]),
+    ] {
+        for key in keys {
+            assert!(r[section][key].is_null(), "{section}.{key}: {r:#}");
+        }
+    }
+    // Only a pending receipt says how far delivery got.
+    if completeness != "PENDING" {
+        assert_eq!(r["delivery"]["state"], "UNKNOWN", "{r:#}");
+        assert!(r["delivery"]["nonce"].is_null(), "{r:#}");
+    }
 }
 
 fn word(n: u128) -> String {
@@ -250,7 +286,6 @@ async fn t06_pruned_primary_uses_the_archive_host() {
     fx["down"] = json!("receipts");
     let got = run(fx.clone()).await;
     assert_stopped(&got, "UNAVAILABLE");
-    assert_eq!(got["delivery"]["state"], "FUNDED");
     fx["views"]["claims"] = json!(format!("0x{}", word(0).repeat(6)));
     assert_stopped(&run(fx).await, "UNAVAILABLE");
 }
@@ -378,12 +413,12 @@ async fn t06_partial_evidence() {
         fx["down"] = json!(provider);
         assert_stopped(&run(fx).await, "UNAVAILABLE");
     }
-    // Pruned event history still reports the finalized claim state.
+    // Facts proven before the failure stay.
     let mut fx = drill();
     fx["down"] = json!("logs");
     let got = run(fx).await;
-    assert_eq!(got["disposition"]["holder"], "BENEFICIARY");
-    assert_eq!(got["amounts"]["net"], "1500000");
+    assert_eq!(got["source"]["status"], "BURNED");
+    assert_eq!(got["source"]["amount"], "15000000");
 
     let mut fx = drill();
     fx["logs"].as_array_mut().unwrap().remove(1);
@@ -407,7 +442,6 @@ async fn t06_unfinalized_mint() {
     let got = run(fx).await;
     assert_stopped(&got, "PENDING");
     assert_eq!(got["delivery"]["state"], "ATTESTED");
-    assert_eq!(got["disposition"]["holder"], "IN_TRANSIT");
 }
 
 /// Funded, rejected, deposited and withdrawn claims from the same evidence.
@@ -451,6 +485,44 @@ async fn states_before_and_after_the_drill() {
     assert_eq!(withdrawn["disposition"]["holder"], "BENEFICIARY");
 }
 
+/// An oversized or unreadable upstream answer is an outage, not an empty result.
+#[tokio::test]
+async fn oversized_upstream_body_is_unavailable() {
+    let pad = "x".repeat(3 << 20);
+    let mut fx = drill();
+    fx["transaction"]["memo"] = json!(pad);
+    assert_stopped(&run(fx).await, "UNAVAILABLE");
+    let mut fx = drill();
+    fx["iris"]["decodedMessage"] = json!(pad);
+    assert_stopped(&run(fx).await, "UNAVAILABLE");
+}
+
+/// Hex case in a node's answer is not evidence of a mismatch.
+#[tokio::test]
+async fn topic_case_is_ignored() {
+    let shout = |log: &mut Value| {
+        for topic in log["topics"].as_array_mut().unwrap() {
+            *topic = json!(format!("0x{}", topic.as_str().unwrap()[2..].to_uppercase()));
+        }
+    };
+    let mut fx = drill();
+    fx["logs"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .for_each(shout);
+    for receipt in fx["receipts"].as_object_mut().unwrap().values_mut() {
+        receipt["logs"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .for_each(shout);
+    }
+    let got = run(fx).await;
+    assert_eq!(got["evidence"]["completeness"], "COMPLETE", "{got:#}");
+    assert_eq!(got["amounts"]["reclaimed"], "1500000");
+}
+
 #[tokio::test]
 async fn failed_burn_and_non_burn() {
     let mut fx = drill();
@@ -464,6 +536,34 @@ async fn failed_burn_and_non_burn() {
     let got = run(fx).await;
     assert_stopped(&got, "UNSUPPORTED");
     assert!(got["route"].is_null());
+}
+
+#[tokio::test]
+async fn concurrent_lookups_are_capped() {
+    let sources = mock(drill()).await;
+    let slots = sources.slots.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "http://{}/api/v1/public/settlements/{HASH}",
+        listener.local_addr().unwrap()
+    );
+    let app = routes_with(sources).with_state(AppState {
+        auth: crate::auth::AuthState::local_default(),
+        backend: None,
+    });
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let get = || {
+        reqwest::Client::new()
+            .get(&url)
+            .header("x-real-ip", "203.0.113.78")
+            .send()
+    };
+    let busy = slots
+        .try_acquire_many(MAX_LOOKUPS_IN_FLIGHT as u32)
+        .unwrap();
+    assert_eq!(get().await.unwrap().status().as_u16(), 429);
+    drop(busy);
+    assert_eq!(get().await.unwrap().status().as_u16(), 200);
 }
 
 #[tokio::test]
