@@ -15,7 +15,7 @@ export type Attempt = {
 
 export type SettlementReceipt = {
   version: 1;
-  evidence: { mode: "LIVE" | "RECORDED"; completeness: Completeness; observedAt: string | null; finalizedBlock: number | string | null; missing?: string[] };
+  evidence: { mode: "LIVE" | "RECORDED"; completeness: Completeness; observedAt: string | null; finalizedBlock: number | null; missing?: string[] };
   source: { txHash: string; status: "BURNED" | "FAILED" | "UNKNOWN"; ledger: number | null; decimals: number; amount: string | null };
   delivery: { state: "PENDING" | "ATTESTED" | "FUNDED" | "UNKNOWN"; nonce: string | null; txHash: string | null };
   application: { result: "NOT_ATTEMPTED" | "DEPOSITED" | "REJECTED" | "UNKNOWN"; attempts: Attempt[] };
