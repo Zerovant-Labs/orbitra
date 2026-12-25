@@ -243,7 +243,7 @@ load_forbidden_ids() {
       .contracts.sepolia.referenceDeposit,
       .contracts.sepolia.orbitraTestOft,
       .contracts.sepolia.orbaxInterchainAsset
-    ] | .[]? // empty' "$FROZEN_R2_1_MANIFEST" 2>/dev/null || true)
+    ] | .[]? // empty' "$FROZEN_R2_1_MANIFEST" "${REPO_ROOT}/config/testnet.r2.1.manifest.json" 2>/dev/null || true)
   fi
   if [[ -f "$MANIFEST_OUT" ]]; then
     while IFS= read -r line; do
