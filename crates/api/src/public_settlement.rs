@@ -235,17 +235,39 @@ fn verdict(r: &Value) -> (&'static str, String) {
             if r["disposition"]["holder"] == "BENEFICIARY" {
                 format!("{net} USDC was deposited. The beneficiary later withdrew it.")
             } else {
-                format!("{net} USDC arrived and was deposited.")
+                format!("{net} USDC arrived and was deposited. The application credits the beneficiary. Nothing to recover.")
             },
         ),
         Some(4) => (
             "DO_NOT_PAY_AGAIN_REVIEW",
-            format!("{net} USDC arrived and was not deposited. The beneficiary reclaimed it on Sepolia. A return to Stellar is a separate transfer."),
+            reclaimed(r, &net),
         ),
         _ => (
             "NONE",
             "The Stellar transaction failed. It burned nothing.".to_owned(),
         ),
+    }
+}
+
+/// Names the cap only when every attempt was rejected for capacity and the net really exceeds it.
+fn reclaimed(r: &Value, net: &str) -> String {
+    let units = |v: &Value| v.as_str().and_then(|s| s.parse::<u128>().ok());
+    let attempts = r["application"]["attempts"].as_array();
+    let rejections = attempts
+        .filter(|a| a.iter().all(|a| a["reasonCode"] == 15))
+        .map_or(0, Vec::len);
+    let cap = units(&r["binding"]["depositCap"])
+        .filter(|&cap| units(&r["amounts"]["net"]).is_some_and(|n| n > cap));
+    match (rejections, cap) {
+        (1.., Some(cap)) => {
+            let what = match rejections {
+                1 => "The deposit was".to_owned(),
+                2 => "Both deposits were".to_owned(),
+                n => format!("All {n} deposits were"),
+            };
+            format!("{net} USDC arrived. {what} rejected by the {} cap. The beneficiary reclaimed {net} on Sepolia. A return to Stellar is a separate transfer.", usdc(cap))
+        }
+        _ => format!("{net} USDC arrived and was not deposited. The beneficiary reclaimed it on Sepolia. A return to Stellar is a separate transfer."),
     }
 }
 
