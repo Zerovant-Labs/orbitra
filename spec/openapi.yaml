@@ -31450,6 +31450,8 @@ components:
           $ref: '#/components/schemas/Time'
         snapshot:
           $ref: '#/components/schemas/Hash'
+        capacity:
+          $ref: '#/components/schemas/DepositCapacity'
       required:
       - id
       - orgId
@@ -32735,6 +32737,33 @@ components:
       - AMOUNT_UNREPRESENTABLE
       - IDEMPOTENCY_CONFLICT
       - SIMULATION_UNAVAILABLE
+      - DEPOSIT_OVER_CAPACITY
+      - DEPOSIT_CAPACITY_UNKNOWN
+    CapacityStatus:
+      type: string
+      enum:
+      - FITS
+      - EXCEEDS
+      - UNCERTAIN
+    DepositCapacity:
+      type: object
+      additionalProperties: false
+      required:
+      - netMin
+      - netMax
+      - status
+      - observedAt
+      properties:
+        cap:
+          $ref: '#/components/schemas/Amount'
+        netMin:
+          $ref: '#/components/schemas/Amount'
+        netMax:
+          $ref: '#/components/schemas/Amount'
+        status:
+          $ref: '#/components/schemas/CapacityStatus'
+        observedAt:
+          $ref: '#/components/schemas/Time'
     Error:
       type: object
       properties:
