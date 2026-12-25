@@ -1,6 +1,8 @@
 /** Pure rules for /app/recovery. The API flags are the authority; these only narrow them. */
 
-export const RECOVERY_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
+import { SEPOLIA_RPC_URL } from "../../submit-xdr.ts";
+
+export const RECOVERY_RPC_URL = SEPOLIA_RPC_URL;
 
 const REASONS: Record<string, string> = {
   ELIGIBLE_FOR_RETRY: "Deposit failed. The funded claim can be retried. Reclaim is not open yet.",
