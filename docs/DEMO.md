@@ -12,7 +12,8 @@ Merged into `main` (PR 42); not verified on the public app. A newer CLI-driven C
 
 
 - `/judge`: Quick Preview. No wallet and no network writes. A guided invoice journey (cap denial, two approvals, capacity rejection, retry or reclaim, replay refusal), all labeled SIMULATED, plus a historical panel with the real L03 and L04 hashes.
-- `/verify`: offline integrity check of an uploaded receipt bundle. It does not prove issuer, transfer or finality.
+- `/verify`: a single testnet transaction lookup and an offline integrity check of an uploaded receipt bundle. Neither proves issuer, intent or final credit.
+- Not deployed yet: `/judge` also replays a recorded rejection and reclaim, and `/verify?hash=` adds a [settlement receipt](SETTLEMENT_RECEIPT.md) for a Stellar burn.
 
 Verify the archived evidence structure from a checkout (Node.js, no wallet or RPC needed):
 

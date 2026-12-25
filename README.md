@@ -25,7 +25,7 @@ One treasury. Multiple chains. Verify every outcome.
 
 - **No wallet:** open [the simulated walkthrough](https://orbitra.zerovant-labs.tech/judge).
 - **A recorded reclaim:** [`0x2dc8dca3…5785`](https://sepolia.etherscan.io/tx/0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785), from a low-capacity test vault, signed by a scripted wallet ([record](evidence/e01/testnet/cctp-web.md)).
-- **In progress, not yet verified:** a [public settlement receipt and deposit preflight](docs/SETTLEMENT_RECEIPT.md). Prior work is listed in the [disclosure](docs/FULL_ORBIT_DISCLOSURE.md).
+- **Not deployed yet:** a [public settlement receipt and deposit preflight](docs/SETTLEMENT_RECEIPT.md), which states what was checked. Prior work is listed in the [disclosure](docs/FULL_ORBIT_DISCLOSURE.md).
 - **Stellar tools used:** Soroban contracts, Stellar CLI, `@stellar/stellar-sdk`, SEP-10 sign-in, Stellar Asset Contracts and Circle CCTP V2 on Stellar.
 
 ---
@@ -38,7 +38,7 @@ A bridge tells you a transfer was *delivered*. Orbitra tells you whether the mon
 
 1. A treasury publishes a **spending policy** on-chain: asset, routes, recipients, caps, approvers.
 2. Every transfer must match that policy and be **approved by named humans** over the exact intent before it can leave.
-3. Funds land in a **segregated destination claim**. The business action runs separately, and if it fails the beneficiary can retry or reclaim the exact funded amount.
+3. Funds land in a **segregated destination claim**. The business action runs separately. If it fails, the funds stay in the claim for the beneficiary alone: retry, or reclaim once the claim is open (at once after a capacity rejection, otherwise after 24 hours).
 4. An indexer and ledger record what happened. The database never grants authority.
 
 <table>
@@ -61,7 +61,7 @@ A bridge tells you a transfer was *delivered*. Orbitra tells you whether the mon
 - Delivery and business outcome are separate, evidence-backed states
 - Limits enforced inside a Soroban contract, bound to the exact intent digest
 - Agents propose within a grant; humans authorize dispatch
-- Eligible failures sit in a beneficiary-only claim with retry and reclaim
+- A failed deposit leaves funds in a beneficiary-only claim: retry, or reclaim when eligible
 - Append-only ledger, audit events and reconciliation
 
 </td>
@@ -103,7 +103,7 @@ Circle CCTP V2 (USDC, both directions), LayerZero OFT V2 (`ORBLZ`) and Axelar IT
 <td valign="top">
 
 **Recover eligible failures**<br>
-On the outbound CCTP route a rejected destination action leaves funds in `OrbitraVault`. Only the beneficiary can retry or reclaim.
+On the outbound CCTP route a rejected destination action leaves funds in `OrbitraVault`. Only the beneficiary can act: reclaim, or retry where a retry can succeed (not after a capacity rejection).
 
 </td>
 <td valign="top">
@@ -136,7 +136,7 @@ Who it is for: treasury teams, fintech liquidity desks, DAOs, DeFi protocol trea
 5. The required number of distinct approvers approve the exact intent digest in their wallets.
 6. The operator reserves budget and dispatches; the source transaction is prepared, signed and submitted.
 7. The indexer tracks source finality, provider delivery and destination receipt.
-8. On outbound CCTP the vault funds a claim and the action executes (`COMPLETED`); if it fails the intent becomes `RECOVERABLE` and the beneficiary can retry or `RECLAIM`.
+8. On outbound CCTP the vault funds a claim and the action executes (`COMPLETED`); a capacity rejection, or a claim still funded after 24 hours, becomes `RECOVERABLE` and the beneficiary can `RECLAIM`. Retrying a capacity rejection cannot succeed.
 9. The ledger and audit history record amounts, fees and evidence.
 
 Statuses come from [`spec/domain-types.yaml`](spec/domain-types.yaml). Missing evidence is unknown, never success. Details: [User guide](docs/USER_GUIDE.md), [Settlement](docs/SETTLEMENT.md).
@@ -190,7 +190,7 @@ All four routes are enabled in the testnet manifest and `LIVE_VERIFIED` (`R2.1`)
 
 | Route ID | Direction | Provider | Asset | Operation | Policy-controlled | Recovery |
 | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
-| `cctp-stellar-sepolia-usdc-v1` | Stellar to Sepolia (domain `27` to `0`) | Circle CCTP V2 | USDC | `TRANSFER_AND_ACTION` (`REFERENCE_DEPOSIT`) | Yes | Retry, then beneficiary reclaim |
+| `cctp-stellar-sepolia-usdc-v1` | Stellar to Sepolia (domain `27` to `0`) | Circle CCTP V2 | USDC | `TRANSFER_AND_ACTION` (`REFERENCE_DEPOSIT`) | Yes | Retry or beneficiary reclaim (a capacity retry cannot succeed) |
 | `cctp-sepolia-stellar-usdc-v1` | Sepolia to Stellar (domain `0` to `27`) | Circle CCTP V2 | USDC | `TRANSFER` (assisted funding) | No (separate funding approval) | None |
 | `oft-stellar-sepolia-orblz-v1` | Stellar to Sepolia (EID `40600` to `40161`) | LayerZero OFT V2 | `ORBLZ` test token | `TRANSFER` | Yes | None |
 | `its-stellar-sepolia-orbax-v1` | Stellar to Sepolia | Axelar ITS | `ORBAX` test token | `TRANSFER` | Yes | None |

@@ -1,4 +1,58 @@
-# Walkthrough: about 3 minutes
+# Recording script: 90 seconds
+
+**public testnet; unaudited; test assets only.** Say it at the start and at the end. Keep the site banner in frame.
+
+Primary path is the recorded replay on `/judge`. It reads no settlement API and needs no wallet. A live lookup depends on two
+free public hosts (Horizon and a Sepolia RPC) that keep limited history, so use it only as a labeled insert.
+
+**Deployment state: no shot below has been shown on a deployed candidate.** NEW marks screens that exist only on
+`integration/full-orbit`. MAIN marks screens already on `main`, still to be confirmed on the recorded deployment.
+
+## Shots
+
+Every page named is public. Do not open `/app`: it can show private workspace data.
+
+| Time | State | Screen and click | Say |
+|---|---|---|---|
+| 0-6 s | MAIN, live read | `/verify?hash=0x7f8cae3246b5562038d6789443c438148198efac31d58c30e248e4dce040d227`. Show **Succeeded on chain.** | Public testnet, unaudited, test assets only. This deposit transaction succeeded. |
+| 6-12 s | NEW, cut | `/judge`. **Replay recorded case**, **Recorded failure**. Show **Delivered 1.50 - Deposited 0 - Reclaimed 1.50 on Sepolia** and **RECORDED SNAPSHOT**. | Yet nothing was deposited. Should finance pay again? |
+| 12-32 s | NEW | Under **Public transactions**, press **Next step** three times: Stellar burn, vault funded, attempt 1, attempt 2. | A recorded run from 24 December. USDC burned on Stellar reached the Sepolia vault. Both deposits were rejected, code 15. The cap is 1.00, so a retry cannot succeed. |
+| 32-45 s | NEW | **Next step** once: **Reclaimed by the beneficiary**. Show the four answers with the beneficiary address. | The beneficiary took back 1.50 on Sepolia. It is not back on Stellar. Do not pay again. Review the invoice. No invoice is reduced automatically. |
+| 45-62 s | NEW, calculation | **Same input, prevented**. Show **PREFLIGHT CALCULATION - no transaction** and **CAPACITY EXCEEDS**. | Same 1.50, same 1.00 cap. The new preflight stops this before the burn. This screen is the calculation, not a transaction. |
+| 62-72 s | MAIN, SIMULATED | Scroll to **Simulated walkthrough**, **Guided flow**. Type `25001`, **Check policy**. Type `10000`, **Check policy**, **Approve as Approver A**, **Approve as Approver B**. Speed up or cut. | Simulation: policy refuses an amount over the cap, then two approvers approve a smaller one. |
+| 72-80 s | NEW, cut | Back to the top. **Verified success**. **Next step** to **Deposit attempt 1: deposited**. | A different, recorded payment: 1.00 test USDC burned on Stellar and credited to the deposit contract. A scripted wallet signed. |
+| 80-90 s | NEW, terminal | Run the offline consumer below. | The same evidence as JSON. One route: CCTP from Stellar testnet to Sepolia. Public testnet, unaudited, test assets only. |
+
+```bash
+node --experimental-strip-types examples/typescript/settlement.ts 4b79d7f91dd1eb18b3b10a351fb918367eed4052d22665c457f3984704920981 --offline
+```
+
+## Labels to burn into the video
+
+- `RECORDED` on every replay shot. The capture date on screen is 25 December; the run was 24 December.
+- `SIMULATED` from 62 s to 72 s. Its amounts are synthetic and are not the recorded payment.
+- `CUT` at every jump and `SPEEDED UP` on any accelerated clicking.
+- `ASSISTED: scripted test wallet signed` on the success shot. No browser wallet extension has been tested.
+
+## Optional inserts, only if they work on the recording build
+
+- Live receipt: `/judge`, **Check live hash**, **Check on the verify page**. Label `LIVE`. If it shows unavailable or
+  incomplete, say so or cut. Never present the recorded case as the live result.
+- Real preflight in the signed-in transfer form (**Signing blocked**, **Create intent** disabled). Needs a deployed API with the
+  preflight and a signed-in testnet workspace bound to the 1.00 cap deposit contract. Not shown yet.
+
+## Preflight checklist
+
+- [ ] Write down the commit of the web (and API, if used) being recorded. Update the MAIN and NEW labels against it.
+- [ ] Run the web in `TESTNET` mode. Open `/judge` and `/verify`; the banner reads `public testnet; unaudited; test assets only`.
+- [ ] Load the 0 s `/verify` link just before recording. If it does not read **Succeeded on chain.**, open the same hash on
+  [Sepolia Etherscan](https://sepolia.etherscan.io/tx/0x7f8cae3246b5562038d6789443c438148198efac31d58c30e248e4dce040d227) instead.
+- [ ] Reload `/judge` before each take. This resets the case, the step and the simulation.
+- [ ] Run the consumer command once from the repository root with Node 22.22.0. It must print `DO_NOT_PAY_AGAIN_REVIEW`.
+- [ ] No signing, dispatch or wallet prompt during the recording. No private tab, notification or environment file on screen.
+- [ ] Check the final length against the organizer rules. They have not been read directly.
+
+## Longer walkthrough (about 3 minutes)
 
 Public pages need no wallet; the app section needs a signed-in testnet workspace. Testnet only, not audited. The recorded version is
 [Orbitra-Product-Demo.mp4](../assets/demo/Orbitra-Product-Demo.mp4) (machine voice, light theme).
@@ -6,13 +60,13 @@ Public pages need no wallet; the app section needs a signed-in testnet workspace
 Site: `http://localhost:3000` or your deployment of `main`. The public site must be redeployed before
 `/judge` and `/verify` work there.
 
-## Before you start
+### Before you start
 
 - Run the web in `TESTNET` mode, or `/demo` hides the web app transactions.
 - Open two tabs: the Stellar dispatch and the Sepolia deposit below. Etherscan may ask for a human check.
 - Do not start a live transfer on stage: Sepolia finality takes 13 to 20 minutes.
 
-## Walkthrough
+### Walkthrough
 
 | Time | Click | Say |
 |---|---|---|
