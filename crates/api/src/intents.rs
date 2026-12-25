@@ -662,7 +662,14 @@ pub async fn create_intent(
             units(&q.fee_cap)?,
             trace_id,
         )
-        .await?;
+        .await
+        // No intent exists yet, so there is no hold to void.
+        .map_err(|mut e| {
+            if e.body.code == orbitra_rail_common::ErrorCode::DepositOverCapacity {
+                e.body.next_step = "Quote a smaller amount.".to_owned();
+            }
+            e
+        })?;
     }
 
     let saved_intent = {
@@ -5024,7 +5031,10 @@ mod tests {
             let added = backend.store.read().unwrap().intents.len() - before;
             assert_eq!(added, usize::from(want == 201), "gross {gross}");
             match want {
-                422 => assert!(txt.contains("DEPOSIT_OVER_CAPACITY"), "{txt}"),
+                422 => {
+                    assert!(txt.contains("DEPOSIT_OVER_CAPACITY"), "{txt}");
+                    assert!(!txt.contains("this intent"), "no intent exists yet: {txt}");
+                }
                 503 => assert!(txt.contains("DEPOSIT_CAPACITY_UNKNOWN"), "{txt}"),
                 _ => {}
             }
