@@ -20,6 +20,12 @@ export function recoveryReason(code: string): string {
 export const CAPACITY_REJECTED_REASON =
   "A deposit attempt left this claim unspent. That points to the deposit contract's fixed capacity (inferred from vault state; no reason code was read), so a retry is not offered. Reclaim the funds to the beneficiary.";
 
+/** The capacity note never replaces the reason a caller cannot act, or a disabled Reclaim looks unexplained. */
+export function claimReasons(capacityRejected: boolean | undefined, code: string): string[] {
+  if (!capacityRejected) return [recoveryReason(code)];
+  return code === "CLAIM_RECOVERABLE" ? [CAPACITY_REJECTED_REASON] : [CAPACITY_REJECTED_REASON, recoveryReason(code)];
+}
+
 export function recoveryActions(input: {
   mayRetry: boolean;
   mayReclaim: boolean;

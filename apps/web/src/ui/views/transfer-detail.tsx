@@ -89,6 +89,15 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
     const poll = window.setInterval(() => void refreshIfIntentChanged(intentId, watchedStatus, watchedRevision), 8_000);
     return () => window.clearInterval(poll);
   }, [intentId, watchedStatus, watchedRevision, refreshIfIntentChanged]);
+  // QuoteClock ticks by itself; re-render the page at expiry too, so the dispatch button closes with it.
+  const quoteExpiresAt = bundle?.quoteExpiresAt;
+  const [, setExpiredQuote] = useState<string>();
+  useEffect(() => {
+    const left = quoteSecondsLeft(quoteExpiresAt, Date.now());
+    if (!left) return;
+    const timer = window.setTimeout(() => setExpiredQuote(quoteExpiresAt), left * 1000);
+    return () => window.clearTimeout(timer);
+  }, [quoteExpiresAt]);
   const title = "Transfer details";
   const description = "Follow source finality, receipt and destination action separately.";
   const back = (

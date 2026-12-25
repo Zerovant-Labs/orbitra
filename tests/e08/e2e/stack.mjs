@@ -16,7 +16,12 @@ export const webDir = path.join(repoRoot, "apps", "web");
 export const HOST = "orbitra-e2e.test";
 export const ORIGIN = `https://${HOST}`;
 
-const BUILD_ENV = { ORBITRA_MODE: "TESTNET", NEXT_PUBLIC_ORBITRA_MODE: "TESTNET" };
+// The browser Soroban RPC points at a closed loopback port, which the page policy blocks before any request.
+const BUILD_ENV = {
+  ORBITRA_MODE: "TESTNET",
+  NEXT_PUBLIC_ORBITRA_MODE: "TESTNET",
+  NEXT_PUBLIC_ORBITRA_SOROBAN_RPC_URL: "http://127.0.0.1:9",
+};
 
 export function freePort() {
   return new Promise((resolve, reject) => {

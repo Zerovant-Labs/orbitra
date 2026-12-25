@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { claimVaults, fetchChainTimeMs, fetchVaultClaim, hasRemaining, ORBITRA_VAULT_ADDRESS, recoveryActions, timelockElapsed } from "../src/ui/views/recovery-model.ts";
+import { CAPACITY_REJECTED_REASON, claimReasons, claimVaults, fetchChainTimeMs, fetchVaultClaim, hasRemaining, ORBITRA_VAULT_ADDRESS, recoveryActions, timelockElapsed } from "../src/ui/views/recovery-model.ts";
 
 const open = { mayRetry: true, mayReclaim: true, retryAllowed: true, reclaimAllowed: true, busy: false, timelockElapsed: true };
 
@@ -89,4 +89,11 @@ test("the shared vault is read only when the treasury is known to have no vault 
 test("a malformed claim amount is not remaining, and does not throw", () => {
   assert.equal(hasRemaining("1500000"), true);
   for (const bad of ["0", "000", "", "abc", "1.5", "-1", undefined]) assert.equal(hasRemaining(bad), false);
+});
+
+test("a capacity rejection keeps the reason the caller cannot act", () => {
+  assert.deepEqual(claimReasons(true, "CLAIM_RECOVERABLE"), [CAPACITY_REJECTED_REASON]);
+  assert.equal(claimReasons(true, "NOT_CLAIM_BENEFICIARY").length, 2);
+  assert.match(claimReasons(true, "NOT_CLAIM_BENEFICIARY")[1], /Only the claim beneficiary/);
+  assert.equal(claimReasons(false, "NOT_CLAIM_BENEFICIARY").length, 1);
 });
