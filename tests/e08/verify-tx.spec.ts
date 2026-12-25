@@ -29,3 +29,24 @@ test("verify-tx matches published evidence", async () => {
   const r = await checkTx({ hash: published, sepolia: false }, evidence, answer(404, {}));
   assert.ok(r.evidence?.includes("evidence/e01/testnet/cctp-live.json"));
 });
+
+test("verify-tx: a pruned Sepolia node does not turn a mined transaction into pending or missing", async () => {
+  const q = { hash: `0x${published}`, sepolia: true };
+  // [first endpoint (pruned), second endpoint] answers, keyed by method.
+  const nodes = (pruned: object, second: object | null) =>
+    (async (url, init) => {
+      const method = JSON.parse(String(init?.body)).method as string;
+      if (String(url).includes("publicnode")) return new Response(JSON.stringify({ result: (pruned as never)[method] ?? null }));
+      if (!second) throw new Error("down");
+      return new Response(JSON.stringify({ result: (second as never)[method] ?? null }));
+    }) as typeof fetch;
+  const mined = { eth_getTransactionByHash: { blockNumber: "0x1" } };
+  const receipt = { eth_getTransactionReceipt: { status: "0x1", blockNumber: "0x1", logs: [] } };
+  assert.equal((await checkTx(q, evidence, nodes(mined, receipt))).outcome, "SUCCESS");
+  assert.equal((await checkTx(q, evidence, nodes({}, receipt))).outcome, "SUCCESS");
+  // No endpoint has the receipt: it is mined, so the result is unknown.
+  assert.equal((await checkTx(q, evidence, nodes(mined, {}))).outcome, "UNKNOWN");
+  // One endpoint is down: its silence does not prove the transaction is missing.
+  assert.equal((await checkTx(q, evidence, nodes({}, null))).outcome, "UNKNOWN");
+  assert.equal((await checkTx(q, evidence, nodes({ eth_getTransactionByHash: { blockNumber: null } }, {}))).outcome, "PENDING");
+});

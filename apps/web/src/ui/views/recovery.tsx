@@ -19,7 +19,8 @@ import {
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Asset, Button, Card, Empty, Icon, Kv, Pill, StatusBadge, Table } from "../primitives";
-import { CAPACITY_REJECTED_REASON, fetchChainTimeMs, fetchVaultClaim, recoveryActions, timelockElapsed, recoveryReason } from "./recovery-model";
+import { treasuryVault } from "../../treasury-setup";
+import { CAPACITY_REJECTED_REASON, ORBITRA_VAULT_ADDRESS, RECOVERY_RPC_URL, fetchChainTimeMs, fetchVaultClaim, recoveryActions, timelockElapsed, recoveryReason } from "./recovery-model";
 
 export function RecoveryView() {
   const { state, guard, prepareIntentOperation, clearToast } = useTreasury();
@@ -75,6 +76,10 @@ export function RecoveryView() {
     .map((i) => `${i.intent.digest}:${i.recovery.claims.find((c) => c.state === "RECOVERABLE")?.beneficiary}`)
     .join(",");
 
+  // Simulated treasuries have no contract to read.
+  const treasuryContract =
+    state.sessionAuthenticated && state.backendReachable ? state.treasuries.find((t) => t.id === state.activeTreasuryId)?.contract : undefined;
+
   // Block time and vault claims, re-read every 30s; time advances locally in between.
   useEffect(() => {
     if (noClaims) return;
@@ -84,10 +89,12 @@ export function RecoveryView() {
       const chain = await fetchChainTimeMs();
       anchor = chain === null ? null : { chain, at: performance.now() };
       if (live) setChainNowMs(chain);
+      const own = treasuryContract ? await treasuryVault(treasuryContract) : null;
+      const vaults = own ? [own, ORBITRA_VAULT_ADDRESS] : [ORBITRA_VAULT_ADDRESS];
       const entries = await Promise.all(
         claimKeys.split(",").map(async (key) => {
           const [digest, beneficiary] = key.split(":");
-          return [digest, await fetchVaultClaim(digest, beneficiary)] as const;
+          return [digest, await fetchVaultClaim(digest, beneficiary, fetch, RECOVERY_RPC_URL, vaults)] as const;
         })
       );
       if (live) setVaultClaims(Object.fromEntries(entries));
@@ -102,7 +109,7 @@ export function RecoveryView() {
       window.clearInterval(poll);
       window.clearInterval(tick);
     };
-  }, [noClaims, claimKeys]);
+  }, [noClaims, claimKeys, treasuryContract]);
 
   return (
     <AppFrame

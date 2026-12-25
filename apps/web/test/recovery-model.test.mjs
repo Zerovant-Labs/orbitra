@@ -59,3 +59,18 @@ test("a capacity-rejected claim offers reclaim only; a timed-out one can still r
   assert.deepEqual(recoveryActions({ ...open, capacityRejected: true }), { retry: false, reclaim: true });
   assert.equal((await fetchVaultClaim(`0x${"11".repeat(32)}`, ben, claim(0))).capacityRejected, false);
 });
+
+test("a claim in the treasury's own vault is read there, so a capacity rejection removes retry", async () => {
+  const ben = `0x${"ab".repeat(20)}`;
+  const own = `0x${"cd".repeat(20)}`;
+  const word = (v) => v.toString(16).padStart(64, "0");
+  // Only the treasury's vault holds this claim; every other vault answers an empty slot.
+  const chain = async (_url, init) => {
+    const held = JSON.parse(init.body).params[0].to === own;
+    const words = held ? [BigInt(ben), 1, 5, 100, 1, 2] : [0, 0, 0, 0, 0, 0];
+    return { ok: true, json: async () => ({ result: `0x${words.map(word).join("")}` }) };
+  };
+  const claim = await fetchVaultClaim(`0x${"11".repeat(32)}`, ben, chain, "http://rpc", [own, ORBITRA_VAULT_ADDRESS]);
+  assert.deepEqual(claim, { fundedAtMs: 100_000, recoverable: true, capacityRejected: true });
+  assert.equal(recoveryActions({ ...open, capacityRejected: claim.capacityRejected }).retry, false);
+});

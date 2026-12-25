@@ -48,7 +48,7 @@ export function usdcToAtomic(value: string): bigint {
 const server = () => new rpc.Server(RPC_URL);
 
 async function build(source: string, operation: xdr.Operation) {
-  const account = await server().getAccount(source);
+  const account = source === NO_SOURCE ? new Account(source, "0") : await server().getAccount(source);
   return new TransactionBuilder(new Account(account.accountId(), account.sequenceNumber()), {
     fee: BASE_FEE,
     networkPassphrase: Networks.TESTNET,
@@ -91,6 +91,21 @@ export interface RailStatus {
   balance: bigint;
 }
 
+const vaultOf = (config: Uint8Array) => `0x${Buffer.from(config.subarray(28, 48)).toString("hex")}`;
+
+// Simulation-only source: reads need no funded account or signature.
+const NO_SOURCE = StrKey.encodeEd25519PublicKey(Buffer.alloc(32));
+
+/** The Sepolia vault of the treasury's own CCTP rail, the same one the API prepares against. null = none or unreadable. */
+export async function treasuryVault(treasury: string): Promise<string | null> {
+  try {
+    const cctp = (scValToNative(await read(NO_SOURCE, treasury, "rails")) as { cctp?: string | null }).cctp;
+    return cctp ? vaultOf(scValToNative(await read(NO_SOURCE, cctp, "config")) as Uint8Array) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether the vault named in rail config bytes 28..48 answers `sourceTreasury()` with this treasury. */
 export async function vaultServes(
   config: Uint8Array,
@@ -98,7 +113,7 @@ export async function vaultServes(
   url = SEPOLIA_RPC_URL,
   send: typeof fetch = fetch
 ): Promise<boolean> {
-  const vault = `0x${Buffer.from(config.subarray(28, 48)).toString("hex")}`;
+  const vault = vaultOf(config);
   const res = await send(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
