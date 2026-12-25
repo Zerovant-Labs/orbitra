@@ -51,6 +51,8 @@ pub enum DataKey {
 
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
 const INSTANCE_TTL_EXTEND: u32 = 518_400;
+/// The treasury ends every deadline by the next UTC midnight, far inside the replay key's TTL.
+const MAX_DEADLINE_WINDOW_SECS: u64 = 86_400;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -245,7 +247,7 @@ impl RailCctp {
         env.storage().persistent().set(&digest_key, &true);
         env.storage().persistent().extend_ttl(
             &digest_key,
-            INSTANCE_TTL_THRESHOLD,
+            INSTANCE_TTL_EXTEND,
             INSTANCE_TTL_EXTEND,
         );
         env.storage()
@@ -351,6 +353,9 @@ fn execute_burn_with<M: MessengerInvoker>(
         return Err(Error::Replay);
     }
     if now_timestamp >= intent.deadline {
+        return Err(Error::Expired);
+    }
+    if intent.deadline - now_timestamp > MAX_DEADLINE_WINDOW_SECS {
         return Err(Error::Expired);
     }
 
@@ -589,6 +594,7 @@ fn is_zero_32(v: &BytesN<32>) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 mod tests {
     extern crate std;
 
@@ -790,7 +796,7 @@ mod tests {
             &parsed,
             &treasury,
             &intent,
-            1_700_000_000,
+            1_799_996_400,
             true,
             &mut messenger,
         )
@@ -863,7 +869,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &base,
-                1_700_000_000,
+                1_799_996_400,
                 false,
                 &mut messenger,
             ),
@@ -877,7 +883,7 @@ mod tests {
                 &parsed,
                 &other,
                 &base,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -895,7 +901,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &dust_gross,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -912,7 +918,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &dust_fee,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -930,7 +936,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &high_fee,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -947,7 +953,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &net_below_min,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -981,7 +987,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &wrong_route,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -998,7 +1004,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &wrong_chain,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -1015,7 +1021,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &wrong_action,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -1032,7 +1038,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &wrong_handler,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -1049,7 +1055,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &zero_nonce,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 &mut messenger,
             ),
@@ -1112,7 +1118,7 @@ mod tests {
                 &parsed,
                 &treasury,
                 &intent,
-                1_700_000_000,
+                1_799_996_400,
                 true,
                 m,
             )
@@ -1132,5 +1138,99 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(run(&mut residual), Err(Error::Approval));
+    }
+
+    #[contract]
+    struct BurningMessenger;
+
+    #[contractimpl]
+    impl BurningMessenger {
+        #[allow(clippy::too_many_arguments)]
+        pub fn deposit_for_burn_with_hook(
+            env: Env,
+            caller: Address,
+            amount: i128,
+            _destination_domain: u32,
+            _mint_recipient: BytesN<32>,
+            burn_token: Address,
+            _destination_caller: BytesN<32>,
+            _max_fee: i128,
+            _min_finality_threshold: u32,
+            _hook_data: Bytes,
+        ) {
+            soroban_sdk::token::TokenClient::new(&env, &burn_token).burn(&caller, &amount);
+        }
+    }
+
+    struct Sent {
+        env: Env,
+        rail: Address,
+        treasury: Address,
+        intent: BoundIntent,
+    }
+
+    fn sent_setup() -> Sent {
+        use soroban_sdk::testutils::{Address as _, EnvTestConfig};
+
+        let env = Env::new_with_config(EnvTestConfig {
+            capture_snapshot_at_drop: false,
+        });
+        env.mock_all_auths_allowing_non_root_auth();
+        let provider = env.register(BurningMessenger, ());
+        let token = env
+            .register_stellar_asset_contract_v2(Address::generate(&env))
+            .address();
+        let treasury = Address::generate(&env);
+        soroban_sdk::token::StellarAssetClient::new(&env, &token).mint(&treasury, &100_000_000);
+        let (ref_deposit, epoch) = ([0x22u8; 20], [0x01u8; 32]);
+        let config = build_config_bytes(&env, [0x11u8; 20], ref_deposit, epoch);
+        let rail = env.register(RailCctp, (treasury.clone(), provider, token, config));
+        let proposer = Address::from_str(&env, SAMPLE_PROPOSER);
+        let mut intent = valid_intent(&env, &treasury, &proposer, ref_deposit, epoch);
+        intent.deadline = 3_600;
+        Sent {
+            env,
+            rail,
+            treasury,
+            intent,
+        }
+    }
+
+    #[test]
+    fn burn_refuses_the_same_intent_twice_until_the_key_expires() {
+        use soroban_sdk::testutils::{storage::Persistent as _, Ledger as _};
+
+        let t = sent_setup();
+        // Testnet's minimum persistent TTL is above INSTANCE_TTL_THRESHOLD.
+        t.env
+            .ledger()
+            .with_mut(|l| l.min_persistent_entry_ttl = 120_960);
+        let client = RailCctpClient::new(&t.env, &t.rail);
+        client.burn(&t.treasury, &t.intent);
+        assert_eq!(
+            client.try_burn(&t.treasury, &t.intent),
+            Err(Ok(Error::Replay))
+        );
+        let ttl = t.env.as_contract(&t.rail, || {
+            let digest = compute_intent_digest(&t.env, &t.intent).unwrap();
+            t.env
+                .storage()
+                .persistent()
+                .get_ttl(&DataKey::UsedDigest(digest))
+        });
+        assert!(ttl >= INSTANCE_TTL_EXTEND, "digest ttl {ttl}");
+    }
+
+    #[test]
+    fn burn_bounds_the_deadline() {
+        let mut t = sent_setup();
+        let client = RailCctpClient::new(&t.env, &t.rail);
+        t.intent.deadline = MAX_DEADLINE_WINDOW_SECS + 1;
+        assert_eq!(
+            client.try_burn(&t.treasury, &t.intent),
+            Err(Ok(Error::Expired))
+        );
+        t.intent.deadline = MAX_DEADLINE_WINDOW_SECS;
+        client.burn(&t.treasury, &t.intent);
     }
 }

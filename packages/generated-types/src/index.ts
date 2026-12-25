@@ -11709,7 +11709,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Policy prevents this transfer. */
+            /** @description Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11764,7 +11764,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description A required service is unavailable. */
+            /** @description A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12614,7 +12614,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Policy prevents this transfer. */
+            /** @description Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12669,7 +12669,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description A required service is unavailable. */
+            /** @description A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12808,7 +12808,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The operation changed. */
+            /** @description The operation changed. SUBMISSION_UNKNOWN: a transaction may already have been sent; do not sign again. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12844,7 +12844,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Policy prevents this transfer. */
+            /** @description Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12899,7 +12899,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description A required service is unavailable. */
+            /** @description A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14200,7 +14200,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Policy prevents this transfer. */
+            /** @description Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14255,7 +14255,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description A required service is unavailable. */
+            /** @description A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -19515,7 +19515,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Policy prevents this transfer. */
+            /** @description Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -19569,7 +19569,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description A required service is unavailable. */
+            /** @description A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked. */
             503: {
                 headers: {
                     [name: string]: unknown;

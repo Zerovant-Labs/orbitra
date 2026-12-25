@@ -26,6 +26,10 @@ The indexer reads its chain settings from `ORBITRA_SOROBAN_RPC_URL`, `ORBITRA_SE
 
 In `TESTNET`, run the indexer with both RPC URLs. It writes the USDC balance observations that policy checks require. Without a fresh observation, a USDC intent is denied with `BALANCE_STALE`. A newly linked account is denied until its first observation.
 
+## Rail deadline window
+
+`RailCctp`, `RailLayerzero` and `RailAxelar` built from the current source each refuse an intent whose deadline is more than 86,400 seconds ahead, so its replay key (518,400 ledgers) cannot expire while the intent is still valid. The window relies on `TreasuryPolicy` ending every deadline by the next UTC midnight. If that cap is ever loosened, raise the rail window and check it against the replay key lifetime in the same change. The R2.1 LayerZero and Axelar rails, which the app still names, were deployed before this check.
+
 ## Expected result
 
 Server and browser modes match and release integrity check passes before any route is enabled.

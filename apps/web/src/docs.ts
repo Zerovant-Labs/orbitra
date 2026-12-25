@@ -303,6 +303,55 @@ export const LIVE_TESTNET_CONTRACTS: readonly LiveTestnetContract[] = [
     explorerUrl: "https://sepolia.etherscan.io/address/0xd1b6312217c8ce503be60a067a3b70a663941d8a",
     detail: "Canonical Axelar ITS remote InterchainToken paired with Stellar CAI6IJKN... via Axelar Hub",
   },
+  {
+    label: "RailCctp (2026-12-25)",
+    chain: "stellar:testnet",
+    address: "CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS",
+    detail: "Current CCTP rail of the web app treasury CAK6JCTV...",
+  },
+  {
+    label: "TreasuryPolicy, LayerZero (2026-12-25)",
+    chain: "stellar:testnet",
+    address: "CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC",
+    detail: "Separate treasury that only sends over LayerZero. Tested with the Stellar CLI, not configured in the app.",
+  },
+  {
+    label: "RailLayerzero (2026-12-25)",
+    chain: "stellar:testnet",
+    address: "CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD",
+    detail: "LayerZero rail bound to that treasury. Tested with the Stellar CLI, not configured in the app.",
+  },
+  {
+    label: "OrbitraTestOFT (2026-12-25)",
+    chain: "eip155:11155111",
+    address: "0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96",
+    explorerUrl: "https://sepolia.etherscan.io/address/0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96",
+    detail: "ORBLZ peer of that rail. Tested with the Stellar CLI, not configured in the app.",
+  },
+  {
+    label: "TreasuryPolicy, Axelar (2026-12-25)",
+    chain: "stellar:testnet",
+    address: "CCWKONMYEMDF7N5TDNHWB6CBUMJRDF3HPG43POOMSBF2DKWA47TOMQOX",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CCWKONMYEMDF7N5TDNHWB6CBUMJRDF3HPG43POOMSBF2DKWA47TOMQOX",
+    detail: "Separate treasury that only sends over Axelar. Tested with the Stellar CLI, not configured in the app.",
+  },
+  {
+    label: "RailAxelar (2026-12-25)",
+    chain: "stellar:testnet",
+    address: "CD66YZDOIBTGKN3ADUWWTQDH3H3MQ3VENUUJV2F77QEK66QI5T3GMM27",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CD66YZDOIBTGKN3ADUWWTQDH3H3MQ3VENUUJV2F77QEK66QI5T3GMM27",
+    detail: "Axelar rail bound to that treasury. Tested with the Stellar CLI, not configured in the app.",
+  },
+  {
+    label: "ORBAX InterchainToken (2026-12-25)",
+    chain: "eip155:11155111",
+    address: "0x2f8019418101851d400B7dF352040E9d65F81D0b",
+    explorerUrl: "https://sepolia.etherscan.io/address/0x2f8019418101851d400B7dF352040E9d65F81D0b",
+    detail: "Remote token of ORBAX asset CBDEHONV... Tested with the Stellar CLI, not configured in the app.",
+  },
 ];
 
 export const LIVE_TESTNET_PROOFS: readonly LiveTestnetProof[] = [

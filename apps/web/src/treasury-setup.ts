@@ -21,7 +21,7 @@ const SEPOLIA_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
 /** The rail whose USDC token the treasury is funded with. */
 export const CCTP_REFERENCE_RAIL =
   process.env.NEXT_PUBLIC_ORBITRA_CCTP_REFERENCE_RAIL ||
-  "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T";
+  "CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS";
 
 /** Signs with the wallet and returns the signed envelope. */
 export type SignXdr = (unsignedXdr: string) => Promise<string>;

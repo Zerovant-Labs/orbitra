@@ -9,11 +9,45 @@ Upstream provider addresses are pinned from official registries, and Orbitra tre
 | Component | Address |
 |---|---|
 | `TreasuryPolicy` | [`CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT`](https://stellar.expert/explorer/testnet/contract/CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT) |
-| `RailCctp` | [`CCPPW5NPAPEZWR6QHL53K5YYUYANU4INLQA2EQXULPLWYN2T7R7ZHXIS`](https://stellar.expert/explorer/testnet/contract/CCPPW5NPAPEZWR6QHL53K5YYUYANU4INLQA2EQXULPLWYN2T7R7ZHXIS) |
+| `RailCctp` | [`CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS`](https://stellar.expert/explorer/testnet/contract/CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS) |
 | `OrbitraVault` | [`0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe`](https://sepolia.etherscan.io/address/0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe) |
 | `ReferenceDeposit` | [`0xA15a818c7DB36609D94090B682654e8878F786F5`](https://sepolia.etherscan.io/address/0xA15a818c7DB36609D94090B682654e8878F786F5) |
 
-The LayerZero and Axelar entries are unchanged, and their rails are bound to the R2.1 treasury. Transactions: [signed record](../../evidence/e01/testnet/web-release.json) and [web verification](../testing/web-verification.md).
+The manifest, `compose.yaml` and the web app name this CCTP set. For LayerZero and Axelar they still name the R2.1 addresses listed further down. Those two rails are bound to treasury `CBLCH...`, not `CAK6...`, so the web app treasury cannot send over them.
+
+`RailCctp` was replaced on 2026-12-25 UTC (same treasury, vault and reference deposit). The transactions recorded on 2026-12-23 and 2026-12-24 went through the previous rail `CCPPW5NPAPEZWR6QHL53K5YYUYANU4INLQA2EQXULPLWYN2T7R7ZHXIS`: [signed record](../../evidence/e01/testnet/web-release.json) and [web verification](../testing/web-verification.md).
+
+One transfer of 1 USDC went through the new rail with the Stellar CLI: dispatch [`a2c58c55…5db9d1`](https://stellar.expert/explorer/testnet/tx/a2c58c55ea74dac9bc862de4889937c3ab618e5b10c1fe0be7bf44188f5db9d1), mint [`0x9a99dfa6…d0e9ac`](https://sepolia.etherscan.io/tx/0x9a99dfa66ffe092bc536c7dc6963e7dd235d5d3e8960b1f6349a73f0a1d0e9ac), deposit applied [`0x826e9385…3adc67`](https://sepolia.etherscan.io/tx/0x826e9385c4147be46676e480077415cba68a5f523485a062c77abf1d613adc67). No signed record covers it.
+
+## Deployed and CLI-tested, not configured in the app (2026-12-25 UTC)
+
+The two sets below are on testnet. The manifest, `compose.yaml`, the web app, the API and the public site do not use them.
+
+### LayerZero set
+
+A separate treasury that only sends over LayerZero.
+
+| Component | Address |
+|---|---|
+| `TreasuryPolicy` | [`CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC`](https://stellar.expert/explorer/testnet/contract/CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC) |
+| `RailLayerzero` | [`CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD`](https://stellar.expert/explorer/testnet/contract/CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD) |
+| `ORBLZ` SAC (issuer `GBW7UPV5BPIAQNEGV6UJY2GAM6R2IKYL3HG4KETB23V6MP5KVU6TZSIZ`) | [`CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO`](https://stellar.expert/explorer/testnet/contract/CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO) |
+| `OrbitraTestOFT` | [`0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96`](https://sepolia.etherscan.io/address/0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96) |
+
+One smallest transfer (10 atomic on Stellar, 1 minted on Sepolia): dispatch [`75f7879a…3631db`](https://stellar.expert/explorer/testnet/tx/75f7879ae80fa5f0a12a2d3f9f18a1a24fc73087e492690dac34cf370e3631db), mint [`0xacdd4fe9…5d756e`](https://sepolia.etherscan.io/tx/0xacdd4fe93f2ed2f456d49f6bf0fc2d0a52347540962a40cfa70d5bffd45d756e). Sent with the Stellar CLI; no signed record covers it.
+
+### Axelar set
+
+A separate treasury that only sends over Axelar, with a new `ORBAX` interchain token (`tokenId` `0x1de38ff4923035a1923a87bbdc1ee92ad471c42b007ef1e3d9c4313810472934`).
+
+| Component | Address |
+|---|---|
+| `TreasuryPolicy` | [`CCWKONMYEMDF7N5TDNHWB6CBUMJRDF3HPG43POOMSBF2DKWA47TOMQOX`](https://stellar.expert/explorer/testnet/contract/CCWKONMYEMDF7N5TDNHWB6CBUMJRDF3HPG43POOMSBF2DKWA47TOMQOX) |
+| `RailAxelar` | [`CD66YZDOIBTGKN3ADUWWTQDH3H3MQ3VENUUJV2F77QEK66QI5T3GMM27`](https://stellar.expert/explorer/testnet/contract/CD66YZDOIBTGKN3ADUWWTQDH3H3MQ3VENUUJV2F77QEK66QI5T3GMM27) |
+| `ORBAX` ITS | [`CBDEHONV64PFY7NL3E27WNSLVKDGAZ4L7X6E7LZIH3P4TGOIUZBRUL2U`](https://stellar.expert/explorer/testnet/contract/CBDEHONV64PFY7NL3E27WNSLVKDGAZ4L7X6E7LZIH3P4TGOIUZBRUL2U) |
+| `ORBAX` InterchainToken | [`0x2f8019418101851d400B7dF352040E9d65F81D0b`](https://sepolia.etherscan.io/address/0x2f8019418101851d400B7dF352040E9d65F81D0b) |
+
+One smallest transfer (1 atomic unit): dispatch [`6fdfd562…05108d`](https://stellar.expert/explorer/testnet/tx/6fdfd56277bc1798fc948793b20fed5e4b2cdeac570e0d19fa341e8acd05108d), mint [`0x69d9518f…040cc2`](https://sepolia.etherscan.io/tx/0x69d9518f7e5d4fba0f6797e457054956d69c8d22fa9b189a45279b9a09040cc2). Sent with the Stellar CLI; no signed record covers it.
 
 ## Prerequisites
 
