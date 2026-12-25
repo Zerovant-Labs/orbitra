@@ -23,8 +23,8 @@ What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, 
 | Stellar → Sepolia: dispatch, mint, deposit, `COMPLETED` | **Worked end to end** | Intent `7f4d62b8` below |
 | `/verify` | Worked | |
 | Suppliers, invoices, schedules, departments, settlements, sponsor, ERP, evidence, auditor, ledger, reports screens | Worked after fixes | |
-| Recovery and reclaim after a rejected deposit | **Reclaim worked** | Intent `496b986f` is `RECLAIMED`, reclaim `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`. Retry not tested |
-| Sepolia → Stellar, `COMPLETED` | Worked, with one manual step (fix `f476678`) | Intent `4399e07c` below. The mint was sent outside the app and the intent was reset in a database copy before it completed |
+| Recovery and reclaim after a rejected deposit | **Reclaim worked** | Intent `496b986f` is `RECLAIMED`, reclaim `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`. Retry ran once later (`9981df96` below) |
+| Sepolia → Stellar, `COMPLETED` | Worked (fix `f476678`) | Intent `4399e07c` below needed a mint sent outside the app and a reset in a database copy. Later intent `b6ddb1f8` needed neither |
 | Invitations, invitation revoke, supplier, payee proposal and verification | Worked | The payee reviewer must be an operator who did not create it |
 | Invoice create, CSV check and import, attachment download | Worked | |
 | Invoice allocation hold, cancel | Fixed (hold); cancel worked | Hold was missing `0x` |
@@ -50,7 +50,7 @@ What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, 
 | LayerZero ORBLZ and Axelar ORBAX transfers | **Blocked** | No key on the test machine holds the test tokens (issuer `GB7W2GO5…TYWQ4`) |
 | Intent V2 (`approve_v2`, `reserve_v2`, `dispatch_v2`) | **Not built** | Contract exports them; API and web call only v1. Do not claim V2 |
 | Upgrade and rail governance actions from web | Not tested | |
-| Testnet manifest update, release evidence, live site deploy | Not done | |
+| Testnet manifest update, release evidence, live site deploy | Manifest updated and web record signed; site deploy not done | See Signed record |
 
 ## Automated suite (base `10b46a2`, fixes in `f5d230b`)
 
@@ -163,7 +163,7 @@ Variables in `env.sh`: `ORBITRA_MODE`, `ORBITRA_ORIGIN`, `ORBITRA_SLOT`, `ORBITR
 
 ### A transfer
 
-See [`scripts/testnet/web-drive`](../../scripts/testnet/web-drive/README.md). A new treasury needs its own Sepolia vault pair and CCTP rail (`scripts/testnet/wire-cctp-rail.sh`, never run since it gained the pair deploy) plus testnet USDC in the treasury contract.
+See [`scripts/testnet/web-drive`](../../scripts/testnet/web-drive/README.md). A new treasury needs its own Sepolia vault pair and CCTP rail (`scripts/testnet/wire-cctp-rail.sh`, used for the Recovery Drill Treasury below) plus testnet USDC in the treasury contract.
 
 ## Gotchas
 

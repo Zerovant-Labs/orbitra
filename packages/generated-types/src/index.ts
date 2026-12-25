@@ -3260,6 +3260,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/settlements/{sourceHash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** public settlement receipt for a Stellar testnet burn */
+        get: operations["publicSettlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5559,6 +5576,93 @@ export interface components {
                 predicted: string | null;
                 actual: string | null;
             }[];
+        };
+        /** @description Version 1 public settlement receipt. Amounts are base-unit integer strings; unknown values are null, never zero. */
+        PublicSettlement: {
+            /** @constant */
+            version: 1;
+            route: {
+                /** @enum {string} */
+                protocol: "CCTP_V2";
+                /** @enum {string} */
+                sourceNetwork: "stellar-testnet";
+                destinationChainId: number;
+                sourceDomain: number;
+                destinationDomain: number;
+                /** @enum {string} */
+                action: "REFERENCE_DEPOSIT";
+            } | null;
+            evidence: {
+                /** @enum {string} */
+                mode: "LIVE" | "RECORDED";
+                /** @enum {string} */
+                completeness: "COMPLETE" | "PENDING" | "UNAVAILABLE" | "AMBIGUOUS" | "CONTRADICTORY" | "UNSUPPORTED";
+                /** Format: date-time */
+                observedAt: string;
+                finalizedBlock: number | null;
+                missing: string[];
+            };
+            source: {
+                txHash: string;
+                /** @enum {string} */
+                status: "BURNED" | "FAILED" | "UNKNOWN";
+                ledger: number | null;
+                asset: string | null;
+                decimals: number | null;
+                amount: string | null;
+            };
+            delivery: {
+                /** @enum {string} */
+                state: "PENDING" | "ATTESTED" | "FUNDED" | "UNKNOWN";
+                nonce: string | null;
+                txHash: string | null;
+            };
+            application: {
+                /** @enum {string} */
+                result: "NOT_ATTEMPTED" | "DEPOSITED" | "REJECTED" | "UNKNOWN";
+                attempts: {
+                    attempt: number;
+                    /** @enum {string} */
+                    outcome: "DEPOSITED" | "REJECTED";
+                    reasonCode: number | null;
+                    txHash: string;
+                    block: number | null;
+                    logIndex: number | null;
+                }[];
+            };
+            disposition: {
+                /** @enum {string} */
+                holder: "IN_TRANSIT" | "VAULT" | "APPLICATION" | "BENEFICIARY" | "UNKNOWN";
+                claimState: number | null;
+                chainId: number | null;
+                address: string | null;
+                amount: string | null;
+                txHash: string | null;
+            };
+            amounts: {
+                asset: string | null;
+                decimals: number | null;
+                gross: string | null;
+                fee: string | null;
+                net: string | null;
+                deposited: string | null;
+                reclaimed: string | null;
+            };
+            binding: {
+                digest: string | null;
+                vault: string | null;
+                target: string | null;
+                token: string | null;
+                beneficiary: string | null;
+                depositCap: string | null;
+            };
+            eligibility: {
+                /** Format: date-time */
+                reclaimAt: string | null;
+            };
+            /** @enum {string} */
+            nextAction: "NONE" | "WAIT" | "BENEFICIARY_MAY_RETRY_OR_RECLAIM" | "DO_NOT_PAY_AGAIN_REVIEW" | "REVIEW_EVIDENCE";
+            explanation: string;
         };
     };
     responses: never;
@@ -44261,6 +44365,148 @@ export interface operations {
                      *       "code": "DEPENDENCY_UNAVAILABLE",
                      *       "message": "A required service is unavailable.",
                      *       "nextStep": "Check status before continuing.",
+                     *       "retryable": true,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    publicSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sourceHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Receipt, including when evidence is incomplete */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 1,
+                     *       "route": {
+                     *         "protocol": "CCTP_V2",
+                     *         "sourceNetwork": "stellar-testnet",
+                     *         "destinationChainId": 11155111,
+                     *         "sourceDomain": 27,
+                     *         "destinationDomain": 0,
+                     *         "action": "REFERENCE_DEPOSIT"
+                     *       },
+                     *       "evidence": {
+                     *         "mode": "RECORDED",
+                     *         "completeness": "COMPLETE",
+                     *         "observedAt": "2026-12-25T17:05:08Z",
+                     *         "finalizedBlock": 12410865,
+                     *         "missing": []
+                     *       },
+                     *       "source": {
+                     *         "txHash": "4b79d7f91dd1eb18b3b10a351fb918367eed4052d22665c457f3984704920981",
+                     *         "status": "BURNED",
+                     *         "ledger": 6421570,
+                     *         "asset": "USDC",
+                     *         "decimals": 7,
+                     *         "amount": "15000000"
+                     *       },
+                     *       "delivery": {
+                     *         "state": "FUNDED",
+                     *         "nonce": "0xa6305fb8ee05b8ad0d8350c93c15694c57d01e55228dc42503111d570cec329e",
+                     *         "txHash": "0x75a77f1dfab7e58e3fff6f927b6690d6a8cf7092c11c7c46311a79b357697b95"
+                     *       },
+                     *       "application": {
+                     *         "result": "REJECTED",
+                     *         "attempts": [
+                     *           {
+                     *             "attempt": 1,
+                     *             "outcome": "REJECTED",
+                     *             "reasonCode": 15,
+                     *             "txHash": "0x7f8cae3246b5562038d6789443c438148198efac31d58c30e248e4dce040d227",
+                     *             "block": 12404320,
+                     *             "logIndex": 721
+                     *           },
+                     *           {
+                     *             "attempt": 2,
+                     *             "outcome": "REJECTED",
+                     *             "reasonCode": 15,
+                     *             "txHash": "0x596e6d954cb7d69ed088572070f72cc11498a7534e2bd51945189493ea30db52",
+                     *             "block": 12404553,
+                     *             "logIndex": 387
+                     *           }
+                     *         ]
+                     *       },
+                     *       "disposition": {
+                     *         "holder": "BENEFICIARY",
+                     *         "claimState": 4,
+                     *         "chainId": 11155111,
+                     *         "address": "0x06408059f448f2d12ad66e95e17d1411c34be296",
+                     *         "amount": "1500000",
+                     *         "txHash": "0x449d3aea298e47d91962b01b94da51a15f2a1c5d70b1e10cbc878f577164e9fb"
+                     *       },
+                     *       "amounts": {
+                     *         "asset": "USDC",
+                     *         "decimals": 6,
+                     *         "gross": "1500000",
+                     *         "fee": "0",
+                     *         "net": "1500000",
+                     *         "deposited": "0",
+                     *         "reclaimed": "1500000"
+                     *       },
+                     *       "binding": {
+                     *         "digest": "0x69a3d3935b70b74c5c32f94a7b8d304998d9c3d22d91ea246199489558b21bae",
+                     *         "vault": "0xf5d94c706482e18f17580542d98cd9714f6fe180",
+                     *         "target": "0xc16f91ed3dd566e11e79d4e4b4c324d7f20c58c5",
+                     *         "token": "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
+                     *         "beneficiary": "0x06408059f448f2d12ad66e95e17d1411c34be296",
+                     *         "depositCap": "1000000"
+                     *       },
+                     *       "eligibility": {
+                     *         "reclaimAt": null
+                     *       },
+                     *       "nextAction": "DO_NOT_PAY_AGAIN_REVIEW",
+                     *       "explanation": "1.50 USDC arrived. Both deposits were rejected by the 1.00 cap. The beneficiary reclaimed 1.50 on Sepolia. A return to Stellar is a separate transfer."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PublicSettlement"];
+                };
+            };
+            /** @description Check the highlighted fields. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_REQUEST",
+                     *       "message": "Check the highlighted fields.",
+                     *       "nextStep": "Edit the request.",
+                     *       "retryable": false,
+                     *       "traceId": "00000000-0000-4000-8000-000000000001"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many requests. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RATE_LIMITED",
+                     *       "message": "Too many requests.",
+                     *       "nextStep": "Wait and retry.",
                      *       "retryable": true,
                      *       "traceId": "00000000-0000-4000-8000-000000000001"
                      *     }

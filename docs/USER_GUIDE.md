@@ -24,7 +24,7 @@ There is no Orbitra CLI in this repository. "Contract" means calling Soroban or 
 | Recovery: retry, reclaim | Yes (`/app/recovery`) | `retry`, `reclaim`, `recovery` | Yes | `OrbitraVault.execute`, `reclaim` |
 | Ledger, audit, reports | Yes | `ledger`, `audit-events`, `reports` | Yes | n/a |
 | Webhooks | n/a | `webhooks` | Yes | n/a |
-| Inbound CCTP funding | Yes (`Mint on Stellar` not yet run live) | route `cctp-sepolia-stellar-usdc-v1` | Yes | Sepolia burn then Stellar mint |
+| Inbound CCTP funding | Yes (run once without a manual step, scripted wallet) | route `cctp-sepolia-stellar-usdc-v1` | Yes | Sepolia burn then Stellar mint |
 
 Canonical operation list: [spec/openapi.yaml](../spec/openapi.yaml).
 

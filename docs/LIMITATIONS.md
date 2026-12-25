@@ -52,8 +52,10 @@ R4 code is not released and has no independent review. Testnet records are limit
 The web app, API and indexer were then run on testnet on 2026-12-23 to 2026-12-24 ([web verification record](testing/web-verification.md)). Limits of that run:
 
 - A scripted wallet signed with CLI keys. No real browser extension was used.
-- Sepolia to Stellar completed with a CLI mint. The in-app **Mint on Stellar** button has not been run end to end.
-- Recovery retry, web CCTP rail setup, webhook delivery and the double-burn guard were not exercised live.
+- The first Sepolia to Stellar run (`4399e07c`) needed a CLI mint and a reset in a database copy. A later run (`b6ddb1f8`) completed from the web with neither. Its build SHA is not recorded.
+- Recovery retry ran once (intent `9981df96`) and was refused again by the same capacity. It ran on a second API and indexer built from the fix merged in PR 49. The record does not say whether the web or a direct call submitted it.
+- The current web does not offer retry when the vault records a capacity rejection. It reads that only from the vault in `NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS`. For a treasury with its own vault it cannot read the rejection or the timelock from chain (static read, not run).
+- Web CCTP rail setup, webhook delivery and the double-burn guard were not exercised live.
 - LayerZero and Axelar transfers were blocked (no key holds the test tokens). Intent V2 is not used by the API or web.
 - A web-created treasury needs its own Sepolia vault pair and CCTP rail ([script](../scripts/testnet/README.md#cctp-rail-for-a-web-created-treasury)).
 - One Sepolia address links to only one organization. Address links made before migration `0034` must be relinked before retry or reclaim.
@@ -61,7 +63,7 @@ The web app, API and indexer were then run on testnet on 2026-12-23 to 2026-12-2
 Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
 
 - No example has run on a clean host. Sandbox isolation is not verified.
-- The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event moves the intent to `COMPLETED` when the amount matches (`55440ee`); a finalized `Reclaimed` event moves it to `RECLAIMED` (`613e756`). Rejection and web reclaim ran live once; the 24h timeout and retry did not.
+- The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event moves the intent to `COMPLETED` when the amount matches (`55440ee`); a finalized `Reclaimed` event moves it to `RECLAIMED` (`613e756`). Rejection, web reclaim and one retry ran live; the 24h timeout did not.
 - The indexer writes balance observations for enabled bound accounts about every 30 seconds, USDC only. Rows are never pruned; the API loads only the newest per account and asset. The Stellar balance is read at the latest ledger.
 - CCTP burn observation cannot see outflows made by signers outside Orbitra preparations. Without a pre-burn snapshot it stays pending.
 - Webhooks are delivered at least once to verified HTTPS endpoints, one request at a time, only when `ORBITRA_WEBHOOK_SECRET_KEY` is set. Tested against a local test double only; no external endpoint has received one.
