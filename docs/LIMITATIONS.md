@@ -54,7 +54,7 @@ The web app, API and indexer were then run on testnet on 2026-12-23 to 2026-12-2
 - A scripted wallet signed with CLI keys. No real browser extension was used.
 - The first Sepolia to Stellar run (`4399e07c`) needed a CLI mint and a reset in a database copy. A later run (`b6ddb1f8`) completed from the web with neither. Its build SHA is not recorded.
 - Recovery retry ran once (intent `9981df96`) and was refused again by the same capacity. It ran on a second API and indexer built from the fix merged in PR 49. The record does not say whether the web or a direct call submitted it.
-- The current web does not offer retry when the vault records a capacity rejection. It reads that only from the vault in `NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS`. For a treasury with its own vault it cannot read the rejection or the timelock from chain (static read, not run).
+- The web on `main` reads the vault claim only from `NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS`, so for a treasury with its own vault it misses a capacity rejection and the timelock. `integration/full-orbit` reads the treasury's own vault and offers no retry or reclaim when that read fails. It infers a capacity rejection from vault state. Unit tested, not run in a signed-in browser, not deployed.
 - Web CCTP rail setup, webhook delivery and the double-burn guard were not exercised live.
 - LayerZero and Axelar transfers were blocked (no key holds the test tokens). Intent V2 is not used by the API or web.
 - A web-created treasury needs its own Sepolia vault pair and CCTP rail ([script](../scripts/testnet/README.md#cctp-rail-for-a-web-created-treasury)).
