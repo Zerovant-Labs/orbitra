@@ -123,9 +123,8 @@ async fn handle(
     }
     let window = Duration::from_secs(60);
     let client = ratelimit::extract_client_key(&headers);
-    ratelimit::check_rate_limit("public-settlement", &client, 20, window, &trace)?;
-    // Forwarded-for is spoofable; this one caps the load on the public providers.
-    ratelimit::check_rate_limit("public-settlement-all", "all", 120, window, &trace)?;
+    // Forwarded-for is spoofable; the total caps the load on the public providers.
+    ratelimit::check_rate_limit_with_total("public-settlement", &client, 20, 120, window, &trace)?;
     let _slot = sources
         .slots
         .try_acquire()
