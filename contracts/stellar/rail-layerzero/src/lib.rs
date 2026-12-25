@@ -731,6 +731,12 @@ impl OftRailContract {
             self_addr: env.current_contract_address(),
             endpoint: config.endpoint.clone(),
         };
+        // Keyed on the intent: the endpoint gives every send a new guid.
+        let digest_key = DataKey::UsedDigest(compute_intent_digest(&env, &intent)?);
+        if env.storage().persistent().has(&digest_key) {
+            return Err(Error::ReplayDetected);
+        }
+
         let (guid, nonce) = execute_bound_oft_with(
             &env,
             &config,
@@ -744,10 +750,6 @@ impl OftRailContract {
             &mut endpoint,
         )?;
 
-        let digest_key = DataKey::UsedDigest(guid.clone());
-        if env.storage().persistent().has(&digest_key) {
-            return Err(Error::ReplayDetected);
-        }
         env.storage().persistent().set(&digest_key, &true);
         env.storage().persistent().extend_ttl(
             &digest_key,
@@ -1298,5 +1300,108 @@ mod tests {
         assert_eq!(disp.amount_sd_6, 100_000);
         assert_eq!(disp.native_fee_xlm, 1_822_937);
         assert_eq!(disp.digest, compute_intent_digest(&env, &intent).unwrap());
+    }
+
+    #[contract]
+    struct EchoEndpoint;
+
+    #[contractimpl]
+    impl EchoEndpoint {
+        pub fn quote(_env: Env, _sender: Address, _params: MessagingParams) -> MessagingFee {
+            MessagingFee {
+                native_fee: 500_000,
+                zro_fee: 0,
+            }
+        }
+
+        /// Like the real endpoint, every send gets a new guid.
+        pub fn send(
+            env: Env,
+            _sender: Address,
+            _params: MessagingParams,
+            _refund_address: Address,
+        ) -> MessagingReceipt {
+            let nonce: u64 = env.storage().instance().get(&0u32).unwrap_or(0) + 1;
+            env.storage().instance().set(&0u32, &nonce);
+            MessagingReceipt {
+                fee: MessagingFee {
+                    native_fee: 500_000,
+                    zro_fee: 0,
+                },
+                guid: BytesN::from_array(&env, &[nonce as u8; 32]),
+                nonce,
+            }
+        }
+    }
+
+    #[test]
+    fn send_oft_refuses_the_same_intent_twice() {
+        use soroban_sdk::testutils::{Address as _, EnvTestConfig};
+        use soroban_sdk::token::StellarAssetClient;
+
+        let env = Env::new_with_config(EnvTestConfig {
+            capture_snapshot_at_drop: false,
+        });
+        env.mock_all_auths_allowing_non_root_auth();
+        let endpoint = Address::from_string(&String::from_str(&env, STELLAR_ENDPOINT));
+        env.register_at(&endpoint, EchoEndpoint, ());
+        let (admin, treasury, operator) = (
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+        );
+        let token = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        let xlm = env.register_stellar_asset_contract_v2(admin).address();
+        StellarAssetClient::new(&env, &token).mint(&treasury, &2_000_000);
+        StellarAssetClient::new(&env, &xlm).mint(&operator, &2_000_000);
+        let epoch = BytesN::from_array(&env, &[0x11u8; 32]);
+        let rail = env.register(
+            OftRailContract,
+            (
+                treasury.clone(),
+                endpoint,
+                xlm,
+                token.clone(),
+                left_padded_evm_b32(&env, 0xAB),
+                epoch.clone(),
+            ),
+        );
+        let intent = BoundIntent {
+            epoch,
+            org: BytesN::from_array(&env, &[0x02u8; 16]),
+            treasury: treasury.clone(),
+            network_hash: env
+                .crypto()
+                .sha256(&Bytes::from_slice(&env, STELLAR_TESTNET_PASSPHRASE))
+                .into(),
+            version: 2,
+            policy_hash: BytesN::from_array(&env, &[0x03u8; 32]),
+            proposer: operator.clone(),
+            grant_id: BytesN::from_array(&env, &[0u8; 32]),
+            route: ROUTE_OFT_OUTBOUND,
+            chain_id: SEPOLIA_CHAIN_ID,
+            source_asset: Bytes::from_slice(&env, SOURCE_ASSET_ORBLZ),
+            destination_asset: Bytes::from_slice(&env, DEST_ASSET_ORBLZ),
+            gross: 1_000_000,
+            beneficiary: BytesN::from_array(&env, &[0x22u8; 20]),
+            action: ACTION_TRANSFER,
+            handler: BytesN::from_array(&env, &[0u8; 20]),
+            minimum: 100_000,
+            fee_cap: 0,
+            native_cap: 1_000_000,
+            quote_hash: BytesN::from_array(&env, &[0x04u8; 32]),
+            nonce: BytesN::from_array(&env, &[0x05u8; 32]),
+            deadline: 1_800_000_000,
+        };
+        let client = OftRailContractClient::new(&env, &rail);
+
+        client.send_oft(&treasury, &intent, &operator);
+        assert_eq!(
+            client.try_send_oft(&treasury, &intent, &operator),
+            Err(Ok(Error::ReplayDetected))
+        );
+        assert_eq!(TokenClient::new(&env, &token).balance(&treasury), 1_000_000);
     }
 }
