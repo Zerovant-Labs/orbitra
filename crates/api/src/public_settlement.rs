@@ -36,20 +36,24 @@ const HISTORICAL_VAULTS: [&str; 3] = [
 ];
 const USDC: &str = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
 const RECOVERY_DELAY_SECS: u64 = 86_400;
-const LOG_PAGE_BLOCKS: u64 = 10_000;
-// shortcut: about 28 days of Sepolia blocks per unfinished claim; index vault events if that is too short.
-const MAX_LOG_PAGES: u64 = 20;
+/// (page size, page limit) for `eth_getLogs` on the primary and on the archive host.
+// shortcut: the free archive host allows 100 blocks, so only claims finished within ~20 hours of
+// the mint are recoverable from it; configure a paid archive URL or index vault events.
+const PRIMARY_PAGES: (u64, u64) = (10_000, 20);
+const ARCHIVE_PAGES: (u64, u64) = (100, 60);
 
 /// Operator-configured upstream hosts.
 pub struct Sources {
     pub horizon: String,
     pub iris: String,
     pub rpc: String,
+    /// Second Sepolia host for history the primary has pruned.
+    pub archive: String,
     http: reqwest::Client,
 }
 
 impl Sources {
-    pub fn new(horizon: String, iris: String, rpc: String) -> Self {
+    pub fn new(horizon: String, iris: String, rpc: String, archive: String) -> Self {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
             .redirect(reqwest::redirect::Policy::none())
@@ -60,6 +64,7 @@ impl Sources {
             horizon,
             iris,
             rpc,
+            archive,
             http,
         }
     }
@@ -79,6 +84,10 @@ impl Sources {
             var(
                 "ORBITRA_SEPOLIA_RPC_URL",
                 "https://ethereum-sepolia-rpc.publicnode.com",
+            ),
+            var(
+                "ORBITRA_SEPOLIA_ARCHIVE_RPC_URL",
+                "https://sepolia.drpc.org",
             ),
         )
     }
@@ -159,6 +168,10 @@ pub async fn receipt(sources: &Sources, hash: &str) -> Value {
         Err((completeness, why)) => {
             r["evidence"]["completeness"] = json!(completeness);
             r["evidence"]["missing"] = json!([why]);
+            if completeness == UNSUPPORTED {
+                r["route"] = Value::Null;
+                r["disposition"]["chainId"] = Value::Null;
+            }
             if completeness == CONTRADICTORY {
                 r["application"]["result"] = json!("UNKNOWN");
                 for key in ["holder", "claimState", "address", "amount", "txHash"] {
@@ -291,11 +304,23 @@ impl Sources {
         Ok((status, body))
     }
 
+    /// Primary first, then the archive host: a pruning node answers null or an error for old data.
     async fn rpc(&self, method: &str, params: Value) -> Result<Value, Stop> {
+        let first = self.rpc_at(&self.rpc, method, &params).await;
+        if matches!(&first, Ok(v) if !v.is_null()) {
+            return first;
+        }
+        match self.rpc_at(&self.archive, method, &params).await {
+            Ok(v) if !v.is_null() => Ok(v),
+            _ => first,
+        }
+    }
+
+    async fn rpc_at(&self, host: &str, method: &str, params: &Value) -> Result<Value, Stop> {
         let call = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let res = self
             .http
-            .post(&self.rpc)
+            .post(host)
             .json(&call)
             .send()
             .await
@@ -330,8 +355,13 @@ impl Sources {
     /// A successful receipt in a canonical block at or below `finalized`.
     async fn final_receipt(&self, tx: &str, finalized: u64) -> Result<Value, Stop> {
         const NOT_FINAL: Stop = (PENDING, "The destination transaction is not final yet.");
+        const UNREADABLE: Stop = (
+            UNAVAILABLE,
+            "The destination transaction could not be read.",
+        );
         let rc = self.rpc("eth_getTransactionReceipt", json!([tx])).await?;
-        let block = quantity(&rc["blockNumber"]).ok_or(NOT_FINAL)?;
+        // A null receipt means this node does not have it, not that it never happened.
+        let block = quantity(&rc["blockNumber"]).ok_or(UNREADABLE)?;
         if block > finalized {
             return Err(NOT_FINAL);
         }
@@ -341,13 +371,90 @@ impl Sources {
                 json!([format!("0x{block:x}"), false]),
             )
             .await?;
-        if header["hash"].as_str() != rc["blockHash"].as_str() {
+        if header["hash"].as_str().ok_or(UNREADABLE)?
+            != rc["blockHash"].as_str().unwrap_or_default()
+        {
             return Err(NOT_FINAL);
         }
         if rc["status"] != "0x1" {
             return Err(MISMATCH);
         }
         Ok(rc)
+    }
+}
+
+struct LogQuery<'a> {
+    vault: &'a str,
+    digest: &'a str,
+    /// Funded, Rejected, Applied, Reclaimed.
+    topics: &'a [String; 4],
+    start: u64,
+    finalized: u64,
+}
+
+impl Sources {
+    /// This claim's events, ordered and de-duplicated by (block, log index).
+    async fn vault_logs(
+        &self,
+        host: &str,
+        (size, limit): (u64, u64),
+        q: &LogQuery<'_>,
+    ) -> Result<BTreeMap<(u64, u64), Value>, Stop> {
+        const NO_HISTORY: Stop = (
+            UNAVAILABLE,
+            "Vault event history is not available from the configured RPC.",
+        );
+        let [_, _, applied, reclaimed] = q.topics;
+        let mut events: BTreeMap<(u64, u64), Value> = BTreeMap::new();
+        let mut from = q.start;
+        for page in 0.. {
+            if from > q.finalized {
+                break;
+            }
+            if page == limit {
+                return Err((UNAVAILABLE, "The vault history is too long to read here."));
+            }
+            let to = q.finalized.min(from + size - 1);
+            let logs = self
+                .rpc_at(
+                    host,
+                    "eth_getLogs",
+                    &json!([{"address": q.vault, "fromBlock": format!("0x{from:x}"),
+                        "toBlock": format!("0x{to:x}"), "topics": [q.topics, q.digest]}]),
+                )
+                .await
+                .map_err(|_| NO_HISTORY)?;
+            for log in logs.as_array().ok_or(NO_HISTORY)? {
+                // The filter is only a request: check emitter, digest, finality and removal again.
+                let (Some(block), Some(index)) =
+                    (quantity(&log["blockNumber"]), quantity(&log["logIndex"]))
+                else {
+                    continue;
+                };
+                if log["removed"] == true
+                    || block > q.finalized
+                    || !same(&log["address"], q.vault)
+                    || !same(&log["topics"][1], q.digest)
+                {
+                    continue;
+                }
+                if events
+                    .insert((block, index), log.clone())
+                    .is_some_and(|old| old["topics"] != log["topics"] || old["data"] != log["data"])
+                {
+                    return Err(MISMATCH);
+                }
+            }
+            // Spent and reclaimed are final: nothing can follow them.
+            if events
+                .values()
+                .any(|l| same(&l["topics"][0], applied) || same(&l["topics"][0], reclaimed))
+            {
+                break;
+            }
+            from = to + 1;
+        }
+        Ok(events)
     }
 }
 
@@ -620,7 +727,7 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
         Some(tx) => {
             quantity(&sources.final_receipt(tx, finalized).await?["blockNumber"]).ok_or(RPC_DOWN)?
         }
-        None => finalized.saturating_sub(LOG_PAGE_BLOCKS - 1),
+        None => finalized.saturating_sub(PRIMARY_PAGES.0 - 1),
     };
     let topics = [
         "Funded(bytes32,address,uint256)",
@@ -630,59 +737,26 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
     ]
     .map(keccak);
     let [funded_topic, rejected_topic, applied_topic, reclaimed_topic] = &topics;
-    let mut events: BTreeMap<(u64, u64), Value> = BTreeMap::new();
-    let mut from = start;
-    for page in 0.. {
-        if from > finalized {
-            break;
+    let query = LogQuery {
+        vault: &vault,
+        digest: &digest,
+        topics: &topics,
+        start,
+        finalized,
+    };
+    let events = match sources
+        .vault_logs(&sources.rpc, PRIMARY_PAGES, &query)
+        .await
+    {
+        // Pruned history shows up as an error or as nothing at all.
+        Ok(events) if !events.is_empty() => events,
+        Err(stop) if stop.0 == CONTRADICTORY => return Err(stop),
+        _ => {
+            sources
+                .vault_logs(&sources.archive, ARCHIVE_PAGES, &query)
+                .await?
         }
-        if page == MAX_LOG_PAGES {
-            return Err((UNAVAILABLE, "The vault history is too long to read here."));
-        }
-        let to = finalized.min(from + LOG_PAGE_BLOCKS - 1);
-        let logs = sources
-            .rpc(
-                "eth_getLogs",
-                json!([{"address": vault, "fromBlock": format!("0x{from:x}"),
-                    "toBlock": format!("0x{to:x}"), "topics": [topics, digest]}]),
-            )
-            .await
-            .map_err(|_| {
-                (
-                    UNAVAILABLE,
-                    "Vault event history is not available from the configured RPC.",
-                )
-            })?;
-        for log in logs.as_array().ok_or(RPC_DOWN)? {
-            // The filter is only a request: check emitter, digest, finality and removal again.
-            let (Some(block), Some(index)) =
-                (quantity(&log["blockNumber"]), quantity(&log["logIndex"]))
-            else {
-                continue;
-            };
-            if log["removed"] == true
-                || block > finalized
-                || !same(&log["address"], &vault)
-                || !same(&log["topics"][1], &digest)
-            {
-                continue;
-            }
-            if events
-                .insert((block, index), log.clone())
-                .is_some_and(|old| old["topics"] != log["topics"] || old["data"] != log["data"])
-            {
-                return Err(MISMATCH);
-            }
-        }
-        // Spent and reclaimed are final: nothing can follow them.
-        if events
-            .values()
-            .any(|l| same(&l["topics"][0], applied_topic) || same(&l["topics"][0], reclaimed_topic))
-        {
-            break;
-        }
-        from = to + 1;
-    }
+    };
 
     const INCOMPLETE: Stop = (UNAVAILABLE, "The vault event history is incomplete.");
     let (mut funded, mut applied, mut reclaimed) = (Vec::new(), Vec::new(), Vec::new());

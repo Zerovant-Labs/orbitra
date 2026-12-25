@@ -1,13 +1,74 @@
 //! T02, T05, T06 for the public settlement receipt. A local mock serves reads captured from the
-//! 24 December testnet drill (`public_settlement_drill.json`); each case tampers with one of them.
+//! testnet runs (`spec/fixtures/public-settlement/raw/`); each case tampers with one of them.
 
 use super::*;
 use axum::http::{StatusCode, Uri};
 
 const HASH: &str = "4b79d7f91dd1eb18b3b10a351fb918367eed4052d22665c457f3984704920981";
 
+const APPLIED: &str = "d468fe5fa5da2a665350b41d75d605b0fa50fa6f6c743e426c5d81300b17e4a9";
+
+/// The mock's state, assembled from one directory of raw captures.
+fn captured(case: &str) -> Value {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../spec/fixtures/public-settlement");
+    let load = |path: String| -> Value {
+        serde_json::from_slice(&std::fs::read(dir.join(path)).unwrap()).unwrap()
+    };
+    let raw = |file: &str| load(format!("raw/{case}/{file}"));
+    let want = load(format!("{case}.json"));
+    let state = raw("state.json");
+    let iris = raw("iris-messages.json")["response"]["messages"][0].clone();
+    let vault = want["binding"]["vault"].as_str().unwrap();
+    let pad = |address: &str| format!("0x{:0>64}", &address[2..]);
+    let (mut receipts, mut blocks, mut logs) = (json!({}), json!({}), Vec::new());
+    let mut transmitter = String::new();
+    let mut files: Vec<_> = std::fs::read_dir(dir.join(format!("raw/{case}")))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|f| f.starts_with("receipt-"))
+        .collect();
+    files.sort();
+    for file in files {
+        let rc = raw(&file)["response"].clone();
+        for log in rc["logs"].as_array().unwrap() {
+            if same(&log["address"], vault) {
+                logs.push(log.clone());
+            }
+            if log["topics"][0]
+                == keccak("MessageReceived(address,uint32,bytes32,bytes32,uint32,bytes)")
+            {
+                transmitter = log["address"].as_str().unwrap().to_owned();
+            }
+        }
+        blocks[rc["blockNumber"].as_str().unwrap()] = rc["blockHash"].clone();
+        receipts[rc["transactionHash"].as_str().unwrap()] = rc.clone();
+    }
+    logs.sort_by_key(|l| quantity(&l["blockNumber"]));
+    let message = iris["message"].as_str().unwrap();
+    json!({
+        "transaction": raw("horizon-transaction.json")["response"],
+        "operations": raw("horizon-operations.json")["response"]["_embedded"]["records"],
+        "iris": iris,
+        "finalized": state["block"],
+        "blocks": blocks,
+        "receipts": receipts,
+        "logs": logs,
+        "views": {
+            "claims": state["response"]["claims"]["result"],
+            "credits": state["response"]["credits"]["result"],
+            "capacity": state["response"]["capacity"]["result"],
+            // Immutables of the vault; byte 248 of the attested message is its source treasury.
+            "sourceTreasury": format!("0x{}", &message[2 + 248 * 2..2 + 280 * 2]),
+            "referenceDeposit": pad(want["binding"]["target"].as_str().unwrap()),
+            "token": pad(USDC),
+            "transmitter": pad(&transmitter),
+        }
+    })
+}
+
 fn drill() -> Value {
-    serde_json::from_str(include_str!("public_settlement_drill.json")).unwrap()
+    captured("recovered-rejection")
 }
 
 fn reply(fx: &Value, uri: &str, body: &[u8]) -> (StatusCode, Value) {
@@ -36,6 +97,7 @@ fn reply(fx: &Value, uri: &str, body: &[u8]) -> (StatusCode, Value) {
         };
         return (StatusCode::OK, json!({"messages": messages}));
     }
+    let archive = uri.starts_with("/archive");
     if down("rpc") {
         return fail;
     }
@@ -69,8 +131,11 @@ fn reply(fx: &Value, uri: &str, body: &[u8]) -> (StatusCode, Value) {
                 fx["views"][name].clone()
             }
         }
+        "eth_getTransactionReceipt" if down("receipts") || (fx["pruned"] == true && !archive) => {
+            Value::Null
+        }
         "eth_getTransactionReceipt" => fx["receipts"][param.as_str().unwrap()].clone(),
-        "eth_getLogs" if down("logs") => {
+        "eth_getLogs" if down("logs") || (fx["pruned"] == true && !archive) => {
             return (
                 StatusCode::OK,
                 json!({"error": {"code": 4444, "message": "pruned history unavailable"}}),
@@ -81,6 +146,8 @@ fn reply(fx: &Value, uri: &str, body: &[u8]) -> (StatusCode, Value) {
                 quantity(&param["fromBlock"]).unwrap(),
                 quantity(&param["toBlock"]).unwrap(),
             );
+            // The free archive host refuses wide ranges.
+            assert!(!archive || to - from < 100);
             json!(fx["logs"]
                 .as_array()
                 .unwrap()
@@ -105,7 +172,12 @@ async fn mock(fx: Value) -> Sources {
         }
     });
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    Sources::new(base.clone(), base.clone(), format!("{base}/rpc"))
+    Sources::new(
+        base.clone(),
+        base.clone(),
+        format!("{base}/rpc"),
+        format!("{base}/archive"),
+    )
 }
 
 async fn run(fx: Value) -> Value {
@@ -139,26 +211,48 @@ fn patch_message(item: &mut Value, offset: usize, hex_bytes: &str) {
     item["message"] = json!(m);
 }
 
-/// T02: five successful transactions, two rejections, zero credit, one 1.50 reclaim.
-#[tokio::test]
-async fn t02_recorded_drill_matches_the_frozen_receipt() {
-    let mut got = run(drill()).await;
-    let want: Value = serde_json::from_str(include_str!(
-        "../../spec/fixtures/public-settlement/recovered-rejection.json"
-    ))
-    .unwrap();
+/// Compare with a frozen receipt, apart from how and when the evidence was read.
+async fn assert_golden(hash: &str, case: &str) {
+    let mut got = receipt(&mock(captured(case)).await, hash).await;
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../spec/fixtures/public-settlement/{case}.json"));
+    let want: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     assert_eq!(got["evidence"]["completeness"], "COMPLETE", "{got:#}");
-    // Values that depend on when and how the evidence was read.
     for key in ["mode", "observedAt", "finalizedBlock"] {
         got["evidence"][key] = want["evidence"][key].clone();
     }
-    for attempt in got["application"]["attempts"].as_array_mut().unwrap() {
-        assert!(attempt["block"].is_u64() && attempt["logIndex"].is_u64());
-        attempt["block"] = Value::Null;
-        attempt["logIndex"] = Value::Null;
-    }
     got["explanation"] = want["explanation"].clone();
     assert_eq!(got, want, "{got:#}");
+}
+
+/// T02: five successful transactions, two rejections, zero credit, one 1.50 reclaim.
+#[tokio::test]
+async fn t02_recorded_drill_matches_the_frozen_receipt() {
+    assert_golden(HASH, "recovered-rejection").await;
+}
+
+#[tokio::test]
+async fn applied_payout_matches_the_frozen_receipt() {
+    assert_golden(APPLIED, "applied").await;
+}
+
+/// A pruning primary (null receipts, refused log ranges) is covered by the archive host.
+#[tokio::test]
+async fn t06_pruned_primary_uses_the_archive_host() {
+    let mut fx = drill();
+    fx["pruned"] = json!(true);
+    let got = run(fx).await;
+    assert_eq!(got["evidence"]["completeness"], "COMPLETE", "{got:#}");
+    assert_eq!(got["amounts"]["reclaimed"], "1500000");
+
+    // No host has the receipt: unknown, never "not minted".
+    let mut fx = drill();
+    fx["down"] = json!("receipts");
+    let got = run(fx.clone()).await;
+    assert_stopped(&got, "UNAVAILABLE");
+    assert_eq!(got["delivery"]["state"], "FUNDED");
+    fx["views"]["claims"] = json!(format!("0x{}", word(0).repeat(6)));
+    assert_stopped(&run(fx).await, "UNAVAILABLE");
 }
 
 /// T02/T08: repeated, reordered, removed and foreign logs never change totals.
@@ -367,7 +461,9 @@ async fn failed_burn_and_non_burn() {
 
     let mut fx = drill();
     fx["operations"][0]["asset_balance_changes"] = json!([]);
-    assert_stopped(&run(fx).await, "UNSUPPORTED");
+    let got = run(fx).await;
+    assert_stopped(&got, "UNSUPPORTED");
+    assert!(got["route"].is_null());
 }
 
 #[tokio::test]
