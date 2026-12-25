@@ -1103,6 +1103,21 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
     assert_eq!(in_env["to"], SEPOLIA_MESSENGER);
     assert!(in_env["data"].as_str().is_some_and(|s| s.starts_with("0x")));
     let _ = STELLAR_FORWARDER;
+    // The wallet may have broadcast while `/submit` was lost: no second burn payload without a hash.
+    let blind = authed_post_d!(
+        addr,
+        &op_a,
+        &format!("/api/v1/intents/{}/prepare", in_intent.id),
+        "00000000-0000-4000-8000-4000000000a0",
+        Prepare {
+            phase: Phase::Dispatch,
+            digest: in_intent.digest.clone(),
+        }
+    );
+    assert_eq!(blind.status, StatusCode::CONFLICT, "blind second burn");
+    let blind = String::from_utf8_lossy(&blind.body).into_owned();
+    assert!(blind.contains("SUBMISSION_UNKNOWN"), "{blind}");
+    assert!(blind.contains("void this intent"), "{blind}");
     // T08/T10: once the inbound burn is submitted no second burn is offered, and a plain transfer
     // never gains a retry or reclaim.
     let sent = authed_post_d!(
@@ -1128,6 +1143,94 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
         }
     );
     assert_eq!(again.status, StatusCode::CONFLICT, "second inbound burn");
+
+    // An intent left behind by a rejected wallet prompt is still voidable and frees its hold.
+    let q_v = parse_json_d!(
+        authed_post_d!(
+            addr,
+            &op_a,
+            "/api/v1/quotes",
+            "00000000-0000-4000-8000-4000000000b0",
+            QuoteRequest {
+                treasury_id: treasury_id.clone(),
+                account_id: evm_account.id.clone(),
+                route: RouteId::CctpSepoliaStellarUsdcV1,
+                asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+                gross: "1000000".to_owned(),
+                beneficiary: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4".to_owned(),
+                action: Action::Transfer,
+            }
+        ),
+        Quote
+    );
+    let v_intent = parse_json_d!(
+        authed_post_d!(
+            addr,
+            &op_a,
+            &format!("/api/v1/treasuries/{treasury_id}/intents"),
+            "00000000-0000-4000-8000-4000000000b1",
+            NewIntent {
+                quote_id: q_v.id.clone(),
+                policy_id: pol_in.id.clone(),
+                nonce: format!("0x{}", "5e".repeat(32)),
+            }
+        ),
+        Intent
+    );
+    let v_app = parse_json_d!(
+        authed_post_d!(
+            addr,
+            &admin_a,
+            &format!("/api/v1/intents/{}/approvals", v_intent.id),
+            "00000000-0000-4000-8000-4000000000b2",
+            ApprovalRequest {
+                digest: v_intent.digest.clone(),
+                approve: true,
+            }
+        ),
+        Prepared
+    );
+    backend
+        .observe_preparation_finalized(&auth, &v_app.id, auth.now_secs())
+        .expect("approve second inbound");
+    let v_path = format!("/api/v1/intents/{}/prepare", v_intent.id);
+    let mut void_prep = None;
+    for (phase, key, want) in [
+        (Phase::Reserve, "00000000-0000-4000-8000-4000000000b3", 200),
+        (Phase::Dispatch, "00000000-0000-4000-8000-4000000000b4", 200),
+        (Phase::Dispatch, "00000000-0000-4000-8000-4000000000b5", 409),
+        (Phase::Void, "00000000-0000-4000-8000-4000000000b6", 200),
+    ] {
+        let r = authed_post_d!(
+            addr,
+            &op_a,
+            &v_path,
+            key,
+            Prepare {
+                phase: phase.clone(),
+                digest: v_intent.digest.clone(),
+            }
+        );
+        assert_eq!(r.status.as_u16(), want, "{phase:?}");
+        if phase == Phase::Reserve {
+            let p = parse_json_d!(r, Prepared);
+            backend
+                .observe_preparation_finalized(&auth, &p.id, auth.now_secs())
+                .expect("reserve second inbound");
+        } else if phase == Phase::Void {
+            void_prep = Some(parse_json_d!(r, Prepared));
+        }
+    }
+    backend
+        .observe_preparation_finalized(&auth, &void_prep.expect("void").id, auth.now_secs())
+        .expect("finalize void");
+    assert_eq!(
+        backend.store.read().unwrap().intents[&v_intent.id]
+            .reservation
+            .as_ref()
+            .map(|r| r.state.clone()),
+        Some(orbitra_rail_common::ReservationState::Released)
+    );
     let recovery = send_http_d(
         addr,
         "GET",
