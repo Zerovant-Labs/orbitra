@@ -17,7 +17,12 @@ const WC_CONNECT =
   " wss://relay.walletconnect.org wss://relay.walletconnect.com https://rpc.walletconnect.org https://pulse.walletconnect.org https://api.web3modal.org https://verify.walletconnect.org https://verify.walletconnect.com https://secure.walletconnect.org";
 const WALLET_IMG =
   " https://stellar.creit.tech https://scopuly.com https://api.web3modal.org https://explorer-api.walletconnect.com https://registry.walletconnect.com https://cdn.walletconnect.com";
+// An operator's own RPC must be https to be allowed; a plain-http value stays blocked by the policy.
+const RPC_OVERRIDES = [process.env.NEXT_PUBLIC_ORBITRA_SOROBAN_RPC_URL, process.env.NEXT_PUBLIC_ORBITRA_SEPOLIA_RPC_URL]
+  .map((url) => (url?.startsWith("https://") ? ` ${new URL(url).origin}` : ""))
+  .join("");
 const RPC_CONNECT =
+  RPC_OVERRIDES +
   " https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org https://friendbot.stellar.org https://ethereum-sepolia-rpc.publicnode.com https://rpc.sepolia.org https://sepolia.drpc.org https://iris-api-sandbox.circle.com";
 
 const SECURITY_HEADERS = [

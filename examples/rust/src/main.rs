@@ -353,6 +353,19 @@ fn serde_route_str(route: &RouteId) -> &'static str {
     }
 }
 
+// A live reference deposit pays only a Sepolia wallet your organization linked by signing in with it.
+fn can_submit_live(get: impl Fn(&str) -> Option<String>) -> bool {
+    [
+        "ORBITRA_TREASURY_ID",
+        "ORBITRA_ACCOUNT_ID",
+        "ORBITRA_POLICY_ID",
+        "ORBITRA_SESSION_COOKIE",
+        "ORBITRA_BENEFICIARY",
+    ]
+    .iter()
+    .all(|name| get(name).is_some())
+}
+
 fn run_quickstart(proposed: bool) -> Result<(), OrbitraError> {
     let (base_url, transport, is_live) = build_transport_and_base_url(0, UUID_INTENT)?;
     let csrf = env_opt("ORBITRA_CSRF_TOKEN").unwrap_or_else(|| CSRF_TOKEN.to_owned());
@@ -361,15 +374,13 @@ fn run_quickstart(proposed: bool) -> Result<(), OrbitraError> {
     let ready = client.ready()?;
     let caps = client.capabilities()?;
 
-    if is_live
-        && (env_opt("ORBITRA_TREASURY_ID").is_none() || env_opt("ORBITRA_SESSION_COOKIE").is_none())
-    {
+    if is_live && !can_submit_live(env_opt) {
         let page = client.routes(PageQuery {
             cursor: None,
             limit: Some(20),
         })?;
         println!(
-            "{{\"command\":\"quickstart\",\"live\":true,\"readOnly\":true,\"baseUrl\":\"{}\",\"mode\":\"{:?}\",\"readyStatus\":{},\"routesCount\":{},\"note\":\"Set ORBITRA_TREASURY_ID, ORBITRA_ACCOUNT_ID, ORBITRA_POLICY_ID, and ORBITRA_SESSION_COOKIE to submit live intents\"}}",
+            "{{\"command\":\"quickstart\",\"live\":true,\"readOnly\":true,\"baseUrl\":\"{}\",\"mode\":\"{:?}\",\"readyStatus\":{},\"routesCount\":{},\"note\":\"Set ORBITRA_TREASURY_ID, ORBITRA_ACCOUNT_ID, ORBITRA_POLICY_ID, ORBITRA_SESSION_COOKIE, and ORBITRA_BENEFICIARY (a linked Sepolia wallet) to submit live intents\"}}",
             base_url,
             caps.mode,
             ready.status(),
@@ -646,6 +657,23 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    // The API refuses the sample address, so a live run without a linked wallet stays read-only.
+    #[test]
+    fn live_submit_needs_every_identifier_and_a_beneficiary() {
+        let all = [
+            "ORBITRA_TREASURY_ID",
+            "ORBITRA_ACCOUNT_ID",
+            "ORBITRA_POLICY_ID",
+            "ORBITRA_SESSION_COOKIE",
+            "ORBITRA_BENEFICIARY",
+        ];
+        let without = |missing: &str| can_submit_live(|n| (n != missing).then(|| "set".to_owned()));
+        assert!(without(""));
+        for name in all {
+            assert!(!without(name), "{name}");
+        }
+    }
 
     #[test]
     fn quickstart_health_routes_and_inspect_run_cleanly_on_local_transport() {

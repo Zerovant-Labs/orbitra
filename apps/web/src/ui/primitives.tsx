@@ -582,7 +582,7 @@ export function Toast({
     return () => window.clearTimeout(id);
   }, [message, tone, onDismiss]);
   return (
-    <div className={`toast show ${tone === "error" ? "error" : ""}`.trim()} role="status" aria-live="polite">
+    <div className={`toast show ${tone === "error" ? "error" : ""}`.trim()} role={tone === "error" ? "alert" : "status"}>
       <span>{message}</span>
       {onDismiss ? (
         <button type="button" className="btn s ghost" onClick={onDismiss}>

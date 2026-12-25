@@ -1474,4 +1474,8 @@ it("stored quotes survive a reload, reject bad entries and report time left", ()
   assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", Date.parse("2026-12-22T12:00:00Z")), 120);
   assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", Date.parse("2026-12-22T13:00:00Z")), 0);
   assert.equal(session.quoteSecondsLeft(undefined, 0), null);
+  // The page's one-shot expiry timer waits `left` seconds; that must land on an expired quote.
+  const now = Date.parse("2026-12-22T12:00:00.400Z");
+  const left = session.quoteSecondsLeft("2026-12-22T12:02:00Z", now)!;
+  assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", now + left * 1000), 0);
 });

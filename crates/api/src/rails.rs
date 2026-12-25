@@ -367,15 +367,19 @@ async fn vault_call(cfg: &BackendConfig, data: &[u8]) -> Option<String> {
 }
 
 async fn eth_call(cfg: &BackendConfig, to: [u8; 20], data: &[u8]) -> Option<String> {
-    let body = serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "eth_call",
-        "params": [{
-            "to": format!("0x{}", hex_lower(&to)),
-            "data": format!("0x{}", hex_lower(data)),
-        }, "latest"]
+    let call = serde_json::json!({
+        "to": format!("0x{}", hex_lower(&to)),
+        "data": format!("0x{}", hex_lower(data)),
     });
+    sepolia_rpc(cfg, "eth_call", serde_json::json!([call, "latest"])).await
+}
+
+async fn sepolia_rpc(
+    cfg: &BackendConfig,
+    method: &str,
+    params: serde_json::Value,
+) -> Option<String> {
+    let body = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()
@@ -388,6 +392,32 @@ async fn eth_call(cfg: &BackendConfig, to: [u8; 20], data: &[u8]) -> Option<Stri
         .ok()?;
     let val: serde_json::Value = resp.json().await.ok()?;
     Some(val.get("result")?.as_str()?.to_owned())
+}
+
+/// Refuses a new deposit to a contract: only the beneficiary can retry or reclaim a failed one, and
+/// only a signing wallet can be linked. An EIP-7702 delegation is still a wallet. Never used on a
+/// funded claim.
+pub async fn require_wallet_beneficiary(
+    cfg: &BackendConfig,
+    beneficiary: [u8; 20],
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let params = serde_json::json!([format!("0x{}", hex_lower(&beneficiary)), "latest"]);
+    let code = sepolia_rpc(cfg, "eth_getCode", params)
+        .await
+        .and_then(|c| Some(c.strip_prefix("0x")?.to_ascii_lowercase()))
+        .filter(|c| c.len() % 2 == 0 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+    if code.is_empty() || (code.len() == 46 && code.starts_with("ef0100")) {
+        return Ok(());
+    }
+    Err(crate::treasury::api_error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::UnsupportedRoute,
+        "The beneficiary is a contract, which cannot recover a failed deposit.",
+        "Use a personal wallet address as the beneficiary.",
+        trace_id.into(),
+    ))
 }
 
 /// `ReferenceDeposit.capacity()` of `handler` in Sepolia USDC base units. `None` unless the chain

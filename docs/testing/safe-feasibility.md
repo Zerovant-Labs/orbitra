@@ -27,6 +27,9 @@ the claim. The funds are not stuck if the contract can call the vault: `execute`
 require only `msg.sender == beneficiary` (`contracts/external/settlement/OrbitraVault.sol:276`, `:331`).
 A contract that cannot make that call would strand the claim.
 
+Now refused: for live CCTP reference deposits the API rejects a contract beneficiary (422
+`UNSUPPORTED_ROUTE`; 503 if the code read fails). An address that gains code after dispatch still passes.
+
 ## Contract-level result
 
 `tests/e02/E02-SAFE.t.sol` uses the real Safe 1.4.1 factory and singleton on a Sepolia fork, with a

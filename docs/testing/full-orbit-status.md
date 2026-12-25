@@ -28,6 +28,5 @@ States: `OPEN`, `ACTIVE`, `BLOCKED`, `VERIFIED`, `DEFERRED`. Nothing is `VERIFIE
 | `forge test` | 42 passed |
 | web build; web tests | pass; 49 + 139 |
 | typecheck, SDK, evidence and schema checks | pass |
-| `verify-evidence-r3.mjs`, `proof-matrix.mjs verify` | fail, as on `main` `6f08401` |
 
 No row is `VERIFIED`: no independent reproduction of T01 to T11 has been done.

@@ -105,6 +105,10 @@ fn reply(fx: &Value, uri: &str, body: &[u8]) -> (StatusCode, Value) {
     let call: Value = serde_json::from_slice(body).unwrap();
     let param = &call["params"][0];
     let result = match call["method"].as_str().unwrap() {
+        "eth_chainId" => match fx[if archive { "archiveChainId" } else { "chainId" }].as_str() {
+            Some("error") => return fail,
+            other => json!(other.unwrap_or("0xaa36a7")),
+        },
         "eth_getBlockByNumber" if param == "finalized" => {
             json!({"number": format!("0x{:x}", fx["finalized"].as_u64().unwrap())})
         }
@@ -335,7 +339,16 @@ async fn t06_multiple_circle_messages() {
 #[tokio::test]
 async fn t05_mismatched_evidence_never_verifies() {
     type Case = (&'static str, &'static str, fn(&mut Value));
-    let cases: [Case; 11] = [
+    let cases: [Case; 12] = [
+        (
+            "second log at one position, another transaction",
+            "CONTRADICTORY",
+            |fx| {
+                let mut twin = fx["logs"][1].clone();
+                twin["transactionHash"] = json!(format!("0x{}", "ab".repeat(32)));
+                fx["logs"].as_array_mut().unwrap().push(twin);
+            },
+        ),
         ("unknown vault", "UNSUPPORTED", |fx| {
             patch_message(&mut fx["iris"], 108 + 12, &"11".repeat(20))
         }),
@@ -405,6 +418,21 @@ async fn t05_mismatched_evidence_never_verifies() {
     }
 }
 
+/// T05: an RPC for another network is never read as evidence.
+#[tokio::test]
+async fn t05_wrong_network_rpc_is_refused() {
+    for host in ["chainId", "archiveChainId"] {
+        let mut fx = drill();
+        fx[host] = json!("0x1");
+        assert_stopped(&run(fx).await, "UNAVAILABLE");
+    }
+    // An archive host that will not say its network is not read; the primary still serves.
+    let mut fx = drill();
+    fx["archiveChainId"] = json!("error");
+    let got = run(fx).await;
+    assert_eq!(got["evidence"]["completeness"], "COMPLETE", "{got:#}");
+}
+
 /// T06: outages, pruned history and missing events are uncertainty, not a payment verdict.
 #[tokio::test]
 async fn t06_partial_evidence() {
@@ -457,7 +485,8 @@ async fn states_before_and_after_the_drill() {
     let funded = run(claim(1, 0, 1)).await;
     assert_eq!(funded["nextAction"], "WAIT", "{funded:#}");
     assert_eq!(funded["application"]["result"], "NOT_ATTEMPTED");
-    assert!(funded["eligibility"]["reclaimAt"].is_string());
+    // Funded at 1798131600 in the recorded claim, plus the vault's 86,400 seconds.
+    assert_eq!(funded["eligibility"]["reclaimAt"], "2026-12-25T17:00:00Z");
 
     let rejected = run(claim(2, 2, 3)).await;
     assert_eq!(

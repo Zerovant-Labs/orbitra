@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import type { components } from "@orbitra/generated-types";
+import { failureText } from "./toast.ts";
 import {
   rememberQuote,
   storedQuote,
@@ -2323,8 +2324,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 }));
                 return;
               }
-              const msg =
-                err instanceof WalletError ? err.displayMessage : SCREEN_STATES.disconnected;
+              const msg = failureText(err, SCREEN_STATES.disconnected);
               setState((prev) => ({
                 ...prev,
                 walletConnected: false,
@@ -2496,7 +2496,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: "CREATE_TREASURY", targetId: name.trim() },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to create treasury preparation.";
+            const msg = failureText(err, "Failed to create treasury preparation.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -2558,7 +2558,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         } catch (err) {
           const msg = err instanceof SessionError ? err.message : "Failed to create treasury preparation.";
           const next = err instanceof SessionError ? err.nextStep : "Review admin/operator addresses and retry.";
-          setState((prev) => ({ ...prev, toast: msg }));
+          setState((prev) => ({ ...prev, toast: failureText(err, msg) }));
           return {
             allowed: false,
             errorCode: "INVALID_REQUEST",
@@ -2697,7 +2697,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               : err instanceof WalletError
               ? err.nextStep
               : "Check network and signer.";
-          setState((prev) => ({ ...prev, toast: msg }));
+          setState((prev) => ({ ...prev, toast: `${msg} ${nextStep}` }));
           return {
             allowed: false,
             errorCode,
@@ -2781,7 +2781,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to unlink account.";
+            const msg = failureText(err, "Failed to unlink account.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -2824,7 +2824,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to create policy draft.";
+            const msg = failureText(err, "Failed to create policy draft.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -2892,7 +2892,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             allowed: false,
             errorCode: "INVALID_REQUEST",
             reason: msg,
-            nextStep: "Review policy limits, approvers, and UTC window, then retry.",
+            nextStep: err instanceof SessionError ? err.nextStep : "Review policy limits, approvers, and UTC window, then retry.",
           };
         }
       }
@@ -2953,7 +2953,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               });
               setState((prev) => ({ ...prev, lastSimulationDecision: decision }));
             } catch (err) {
-              const msg = err instanceof SessionError ? err.message : "Policy simulation failed.";
+              const msg = failureText(err, "Policy simulation failed.");
               setState((prev) => ({ ...prev, toast: msg }));
             }
           })();
@@ -3014,7 +3014,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: phase, targetId: policyId },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to prepare policy phase.";
+            const msg = failureText(err, "Failed to prepare policy phase.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3079,7 +3079,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: "DELEGATE", targetId: prep.id },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to prepare delegation.";
+            const msg = failureText(err, "Failed to prepare delegation.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3142,7 +3142,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: "REMOVE", targetId: delegationId },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to prepare revocation.";
+            const msg = failureText(err, "Failed to prepare revocation.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3207,7 +3207,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to submit agent proposal.";
+            const msg = failureText(err, "Failed to submit agent proposal.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3291,7 +3291,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Quote request failed.";
+            const msg = failureText(err, "Quote request failed.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3396,7 +3396,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to create intent.";
+            const msg = failureText(err, "Failed to create intent.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3490,7 +3490,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Intent evaluation failed.";
+            const msg = failureText(err, "Intent evaluation failed.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3632,10 +3632,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to prepare intent phase.";
+            const msg = failureText(err, "Failed to prepare intent phase.");
             // The toast fades; a refusal such as an exhausted budget stays on the transfer page.
-            const next = err instanceof SessionError ? err.nextStep : "";
-            setState((prev) => ({ ...prev, toast: msg, prepareError: { intentId, message: `${msg} ${next}`.trim() } }));
+            setState((prev) => ({ ...prev, toast: msg, prepareError: { intentId, message: msg } }));
           }
         })();
         return g;
@@ -3692,7 +3691,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             await client.cancelIntent(intentId, { reason: reason.trim() });
             await hydrateWorkspaceFromApi(client, state.activeTreasuryId);
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Cancellation failed.";
+            const msg = failureText(err, "Cancellation failed.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3753,7 +3752,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: pause ? "PAUSE" : "RESUME", targetId: treasuryId },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Pause/resume preparation failed.";
+            const msg = failureText(err, "Pause/resume preparation failed.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();

@@ -36,12 +36,15 @@ export function summarize(r: Settlement): string {
   const next = complete ? r.nextAction : evidence.completeness === "PENDING" ? "WAIT" : "REVIEW_EVIDENCE";
   const codes = application.attempts.flatMap((a) => (a.reasonCode === null ? [] : [a.reasonCode]));
   const money = (units: string | null) => `${amount(units, amounts.decimals)} ${amounts.asset ?? ""}`.trim();
+  const failed = complete && r.source.status === "FAILED";
   return [
     `source    ${r.source.txHash} (${evidence.mode}, observed ${evidence.observedAt})`,
     `evidence  ${evidence.completeness}${evidence.missing.length ? `, missing: ${evidence.missing.join(", ")}` : ""}`,
-    `arrived   ${delivery.state === "FUNDED" ? `yes, ${money(amounts.net)} funded on the destination` : delivery.state}`,
+    `arrived   ${failed ? "no, the burn failed" : delivery.state === "FUNDED" ? `yes, ${money(amounts.net)} funded on the destination` : delivery.state}`,
     `action    ${application.result}, ${application.attempts.length} attempt(s)${codes.length ? `, code ${codes.join(", ")}` : ""}; deposited ${money(amounts.deposited)}`,
-    `control   ${disposition.holder} ${disposition.address ?? "unknown"} on chain ${disposition.chainId ?? "unknown"}: ${amount(disposition.amount, amounts.decimals)}`,
+    failed
+      ? `control   no USDC left the source in this transaction`
+      : `control   ${disposition.holder} ${disposition.address ?? "unknown"} on chain ${disposition.chainId ?? "unknown"}: ${amount(disposition.amount, amounts.decimals)}`,
     `next      ${next}`,
     `checked   response fields only; no chain reads`,
   ].join("\n");

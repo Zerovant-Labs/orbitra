@@ -203,7 +203,7 @@ export function TransferForm() {
                 help={
                   routeMeta.destNetwork === "stellar:testnet"
                     ? "Enter a Stellar G/C address matching policy allowlist."
-                    : "Enter a Sepolia 0x EOA/contract address matching policy allowlist."
+                    : "Enter a Sepolia 0x address on the policy allowlist. A reference deposit needs a wallet linked to your organization."
                 }
                 full
               >
@@ -241,7 +241,7 @@ export function TransferForm() {
               <div style={{ marginTop: 12 }}>
                 <AlertBox
                   title="Inbound Sepolia ERC-20 allowance pre-step"
-                  desc="Dispatching cctp-sepolia-stellar-usdc-v1 checks live Sepolia USDC allowance for SEPOLIA_MESSENGER first. If allowance is below the transfer gross, the backend prepares Phase::Approve (approve) before depositForBurnWithHook."
+                  desc="Dispatch first checks your Sepolia USDC allowance for the CCTP messenger. If it is below the amount, you sign an approval before the burn (depositForBurnWithHook)."
                   tone="warn"
                 />
               </div>

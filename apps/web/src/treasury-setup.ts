@@ -15,9 +15,8 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { SEPOLIA_RPC_URL, SOROBAN_RPC_URL } from "./submit-xdr.ts";
 
-const RPC_URL = "https://soroban-testnet.stellar.org";
-const SEPOLIA_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
 /** The rail whose USDC token the treasury is funded with. */
 export const CCTP_REFERENCE_RAIL =
   process.env.NEXT_PUBLIC_ORBITRA_CCTP_REFERENCE_RAIL ||
@@ -45,7 +44,7 @@ export function usdcToAtomic(value: string): bigint {
   return atomic;
 }
 
-const server = () => new rpc.Server(RPC_URL);
+const server = () => new rpc.Server(SOROBAN_RPC_URL);
 
 async function build(source: string, operation: xdr.Operation) {
   const account = source === NO_SOURCE ? new Account(source, "0") : await server().getAccount(source);

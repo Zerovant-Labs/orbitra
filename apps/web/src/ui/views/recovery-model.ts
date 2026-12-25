@@ -1,6 +1,8 @@
 /** Pure rules for /app/recovery. The API flags are the authority; these only narrow them. */
 
-export const RECOVERY_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
+import { SEPOLIA_RPC_URL } from "../../submit-xdr.ts";
+
+export const RECOVERY_RPC_URL = SEPOLIA_RPC_URL;
 
 const REASONS: Record<string, string> = {
   ELIGIBLE_FOR_RETRY: "Deposit failed. The funded claim can be retried. Reclaim is not open yet.",
@@ -19,6 +21,12 @@ export function recoveryReason(code: string): string {
 // The deposit contract's capacity is immutable, so a rejected amount is rejected on every retry.
 export const CAPACITY_REJECTED_REASON =
   "A deposit attempt left this claim unspent. That points to the deposit contract's fixed capacity (inferred from vault state; no reason code was read), so a retry is not offered. Reclaim the funds to the beneficiary.";
+
+/** The capacity note never replaces the reason a caller cannot act, or a disabled Reclaim looks unexplained. */
+export function claimReasons(capacityRejected: boolean | undefined, code: string): string[] {
+  if (!capacityRejected) return [recoveryReason(code)];
+  return code === "CLAIM_RECOVERABLE" ? [CAPACITY_REJECTED_REASON] : [CAPACITY_REJECTED_REASON, recoveryReason(code)];
+}
 
 export function recoveryActions(input: {
   mayRetry: boolean;

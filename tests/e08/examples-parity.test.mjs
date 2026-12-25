@@ -114,6 +114,17 @@ test("TypeScript example talks live HTTP when ORBITRA_API_URL is set", async () 
     assert.equal(quick.live, true);
     assert.equal(quick.readOnly, true);
     assert.equal(quick.routesCount, 1);
+
+    // Without a linked beneficiary a live run stays read-only: the API would refuse the sample address.
+    const noBeneficiary = await runTsExample(["quickstart"], {
+      ORBITRA_API_URL: baseUrl,
+      ORBITRA_TREASURY_ID: "t",
+      ORBITRA_ACCOUNT_ID: "a",
+      ORBITRA_POLICY_ID: "p",
+      ORBITRA_SESSION_COOKIE: "c",
+      ORBITRA_BENEFICIARY: "",
+    });
+    assert.equal(noBeneficiary.readOnly, true);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

@@ -47,6 +47,7 @@ const MAX_LOOKUPS_IN_FLIGHT: usize = 8;
 const MAX_UPSTREAM_BODY: usize = 2 << 20;
 
 /// Operator-configured upstream hosts.
+#[derive(Clone)]
 pub struct Sources {
     pub horizon: String,
     pub iris: String,
@@ -122,9 +123,8 @@ async fn handle(
     }
     let window = Duration::from_secs(60);
     let client = ratelimit::extract_client_key(&headers);
-    ratelimit::check_rate_limit("public-settlement", &client, 20, window, &trace)?;
-    // Forwarded-for is spoofable; this one caps the load on the public providers.
-    ratelimit::check_rate_limit("public-settlement-all", "all", 120, window, &trace)?;
+    // Forwarded-for is spoofable; the total caps the load on the public providers.
+    ratelimit::check_rate_limit_with_total("public-settlement", &client, 20, 120, window, &trace)?;
     let _slot = sources
         .slots
         .try_acquire()
@@ -361,6 +361,30 @@ impl Sources {
         Ok((status, body.unwrap_or(Value::Null)))
     }
 
+    /// A copy that reads only hosts which report Sepolia. A host on another network refuses the
+    /// receipt; one that does not answer is replaced by the other.
+    async fn on_sepolia(&self) -> Result<Sources, Stop> {
+        let params = json!([]);
+        let (primary, archive) = tokio::join!(
+            self.rpc_at(&self.rpc, "eth_chainId", &params),
+            self.rpc_at(&self.archive, "eth_chainId", &params),
+        );
+        if [&primary, &archive]
+            .iter()
+            .any(|id| matches!(id, Ok(v) if quantity(v) != Some(11_155_111)))
+        {
+            return Err((UNAVAILABLE, "The configured RPC is not Sepolia."));
+        }
+        let mut confirmed = self.clone();
+        match (primary, archive) {
+            (Err(stop), Err(_)) => return Err(stop),
+            (Err(_), Ok(_)) => confirmed.rpc.clone_from(&self.archive),
+            (Ok(_), Err(_)) => confirmed.archive.clone_from(&self.rpc),
+            (Ok(_), Ok(_)) => {}
+        }
+        Ok(confirmed)
+    }
+
     /// Primary first, then the archive host: a pruning node answers null or an error for old data.
     async fn rpc(&self, method: &str, params: Value) -> Result<Value, Stop> {
         let first = self.rpc_at(&self.rpc, method, &params).await;
@@ -502,7 +526,9 @@ impl Sources {
                     if events
                         .insert((block, index), log.clone())
                         .is_some_and(|old| {
-                            old["topics"] != log["topics"] || old["data"] != log["data"]
+                            ["topics", "data", "transactionHash"]
+                                .iter()
+                                .any(|field| old[field] != log[field])
                         })
                     {
                         return Err(MISMATCH);
@@ -678,6 +704,7 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
     let (msg, item) = select_message(&iris, &treasury, gross)?;
 
     // Vault configuration and claim, all read at one finalized height.
+    let sources = &sources.on_sepolia().await?;
     let head = sources
         .rpc("eth_getBlockByNumber", json!(["finalized", false]))
         .await?;

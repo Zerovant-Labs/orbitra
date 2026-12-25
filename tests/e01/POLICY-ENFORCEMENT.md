@@ -45,5 +45,7 @@ messenger. The other tests call the contract logic over a simulated backend.
 | Smaller payment with two approvals | accepted: exact debit, allowance 0, hook carries the digest | same host test | `host_policy_to_burn_with_monthly_limit_on_day_31` |
 
 `approve` does not check the per-payment or daily caps: an admin can sign an intent that `reserve`
-then refuses. No funds move, but an approval screen must not read "approved" as "within limits".
+then refuses. No funds move. The API now refuses to prepare an approval above the policy's per-payment
+cap or under a policy that is no longer active; the daily cap is still checked first at `reserve`, so an
+approval screen must not read "approved" as "within limits".
 None of these runs is testnet evidence.

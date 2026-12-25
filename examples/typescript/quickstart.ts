@@ -266,7 +266,9 @@ async function runQuickstart(proposed = false): Promise<void> {
   const accountId = process.env.ORBITRA_ACCOUNT_ID?.trim();
   const policyId = process.env.ORBITRA_POLICY_ID?.trim();
   const sessionCookie = process.env.ORBITRA_SESSION_COOKIE?.trim();
-  if (isLive && (!treasuryId || !accountId || !policyId || !sessionCookie)) {
+  // A live reference deposit pays only a Sepolia wallet your organization linked by signing in with it.
+  const beneficiary = process.env.ORBITRA_BENEFICIARY?.trim();
+  if (isLive && (!treasuryId || !accountId || !policyId || !sessionCookie || !beneficiary)) {
     const routesPage = await client.routes({ query: { limit: 20 } });
     console.log(
       JSON.stringify({
@@ -277,7 +279,7 @@ async function runQuickstart(proposed = false): Promise<void> {
         mode: caps.mode,
         readyStatus: getResponseStatus(ready) ?? 200,
         routesCount: routesPage.items.length,
-        note: "Set ORBITRA_TREASURY_ID, ORBITRA_ACCOUNT_ID, ORBITRA_POLICY_ID, and ORBITRA_SESSION_COOKIE to submit live intents",
+        note: "Set ORBITRA_TREASURY_ID, ORBITRA_ACCOUNT_ID, ORBITRA_POLICY_ID, ORBITRA_SESSION_COOKIE, and ORBITRA_BENEFICIARY (a linked Sepolia wallet) to submit live intents",
       }),
     );
     return;
@@ -286,7 +288,7 @@ async function runQuickstart(proposed = false): Promise<void> {
   const targetTreasury = treasuryId || UUID_TREASURY;
   const targetAccount = accountId || UUID_ACCOUNT;
   const targetPolicy = policyId || UUID_POLICY;
-  const targetBeneficiary = process.env.ORBITRA_BENEFICIARY?.trim() || SEPOLIA_BEN;
+  const targetBeneficiary = beneficiary || SEPOLIA_BEN;
 
   const quoteIdem = isLive ? crypto.randomUUID() : "11111111-1111-4111-8111-111111111111";
   const intentIdem = isLive ? crypto.randomUUID() : "22222222-2222-4222-8222-222222222222";
