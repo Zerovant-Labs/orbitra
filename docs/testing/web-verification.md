@@ -261,6 +261,45 @@ Not run live: a duplicate approval by one signer (the contract refuses it with `
 - LayerZero and Axelar fresh transfers: no local identity holds ORBLZ or ORBAX.
 - A second treasury cannot link a wallet already linked in the organization; the API answers with a generic 409. A quote without a linked account answers with a generic 400.
 
+## Capacity gate, recovery and inbound resubmit (2026-12-25, scripted wallet)
+
+Stellar signatures came from a Freighter stand-in and Sepolia signatures from a `cast` keystore. No browser extension wallet was driven. The stack was local (TLS front, API, web, indexer) on the Testnet operator data, built from `4ece048` plus the web fixes below, with the CAK6 CCTP rail that was wired before the redeploy now on `integration/full-orbit`. None of this was rerun against the redeployed rails.
+
+### Deposit capacity gate, `Testnet Operating Treasury`
+
+| Amount | Observed |
+|---|---|
+| 1.5 USDC | Quote carried `capacity` `{cap 1000000, netMin 1500000, netMax 1500000, status EXCEEDS}`, read from the real Sepolia deposit contract. The page showed "Over the cap" and "Signing blocked"; Create intent and Check policy were disabled. A direct `POST .../intents` with that quote returned 422 `DEPOSIT_OVER_CAPACITY`. No wallet signature was requested. |
+| 1 USDC | `FITS`. Intent `6e78f4e4-2ea1-4435-979a-9dc8acecc6f9` completed. |
+
+`6e78f4e4` transactions: approve `0xe44349cdcfb66ca0b61a0660791b9c9cc3fd8e1a5fbc882c928c7cbd822f7c89`, reserve `0xffe23ed9122aded587e9c9e3fae44f300f3983c213c3332c257a0e4385d4b53a`, dispatch `0xaae523dbf25e4776c929b4a489a01b0ee698d50238ffd0c1cd324386c7a8563b` (Stellar); mint `0x50a0c96bab111e78e7ff2249bc0d19509be690f67ad26af4058a0c1cf29a2fbf`, deposit `0x22ab7d4f4df71b961b0310cf71dbc217b72e004b838a035944708dddb8e0a00d` (Sepolia).
+
+### Over-cap claim on `Recovery Drill Treasury`, intent `a3cf6f97-89e9-44f2-bb69-7c4be324d36a`
+
+The merged app refuses to create this case, so the claim was made with the build from `6f08401` (before the gate): 1.5 USDC, mint `0x66f48d324d57094d2cd2fef0c8ae356e4dd4a4194007f8d1858e3b481e9ff0c9`, deposit `0xc99e94e10b447c5f917fbc1f1fc8eb1904dc0eab1d019b17885490d9bc876a76`, dispatch `0x5dcb00f44e487ef08e7c533e3beb4c2defb0acacd1c56bea8bdc91e69de49035`. The merged recovery screen read `claims()` from the treasury's own vault `0xF5d9…E180`, showed the capacity note and kept Retry disabled. The claim is still `RECOVERABLE` (1.5 USDC, not reclaimed).
+
+Signed in as `w5-admin`, Reclaim was also disabled and the page did not say why. That member did not link the beneficiary address, and the capacity note replaced the `NOT_CLAIM_BENEFICIARY` reason. Fixed: both lines now show. Rechecked in the browser: `w5-admin` sees the capacity note and the beneficiary rule with both buttons disabled; `orb-admin`, who linked the address, sees Reclaim enabled and Retry disabled. Nothing was signed.
+
+### Inbound dispatch prepared twice, `Inbound Drill Treasury`
+
+Intent `5c128314-eaf0-4054-b6d8-425f1911b27a`. The wallet was asked to sign `depositForBurnWithHook` once and refused. The second Prepare returned 409 `SUBMISSION_UNKNOWN`, opened no wallet dialog, and the page showed: "A burn was already prepared for this intent and may have been sent. Check your Sepolia wallet and do not sign again. If nothing was sent, void this intent if it holds budget and create a new one." Nothing was burned. The ERC-20 allowance came from an earlier approve, `0xdc027c255e1307b33bd72ccfec2c4dbb9e115f7089e9cf03d41c9a3e9a6b5bcd`.
+
+### Other findings
+
+- Fixed: on an idle transfer page the Prepare button stayed enabled after the quote expired. Checked in the browser: enabled with 93 s left, disabled at expiry.
+- Fixed: the browser Soroban RPC was hard-coded, so the end-to-end run left the machine. `NEXT_PUBLIC_ORBITRA_SOROBAN_RPC_URL` sets it.
+- Open, wording only: the inbound page says "Approve, reserve and dispatch" (inbound has no reserve) and shows `Phase::Approve` and `SEPOLIA_MESSENGER`; the 422 at intent creation tells the user to void an intent that does not exist.
+- Open: the indexer logs `balance unread ... simulate: error result` for two linked accounts.
+
+### Manual check with a real extension wallet (not done)
+
+Use a build of the current branch, Freighter or another listed Stellar wallet on Testnet, and MetaMask on Sepolia. The Freighter account must be a member of the organisation with the role each step needs, and the approver must differ from the proposer.
+
+1. New transfer, Stellar to Sepolia, gross `15000000` (1.5 USDC), Get quote. Expect "Over the cap", disabled Create intent, and no Freighter prompt.
+2. Same with `10000000`. Create intent, Check policy, approve as the second member, then Prepare for reserve and dispatch within 120 s of the quote. Switch MetaMask to the beneficiary, Mint on Sepolia, then Apply deposit after RECEIVED (about 15 minutes). Expect COMPLETED.
+3. Recovery, `Recovery Drill Treasury`: as the member who linked `0x0640…e296` (the `orb-admin` key), with MetaMask on that address. Expect the capacity note, Retry disabled, Reclaim enabled. Reclaiming returns 1.5 test USDC and consumes this fixture.
+4. Sepolia to Stellar, `Inbound Drill Treasury`, gross `1000000`. Create and approve, Prepare (sign the ERC-20 approve if asked, then Prepare again), and press Reject in MetaMask on the burn. Press Prepare once more. Expect the "A burn was already prepared" message and no MetaMask prompt.
+
 ## Signed record
 
 `evidence/e01/testnet/web-release.json` lists the CCTP transactions above, re-read on chain, signed with the Host A key.
