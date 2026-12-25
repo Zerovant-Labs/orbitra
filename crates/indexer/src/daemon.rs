@@ -1141,10 +1141,6 @@ async fn observe_vault_deposits(
         if reclaimed.is_none() && applied.is_none() && !received {
             continue;
         }
-        // shortcut: a reclaim before any claim was opened leaves the intent RECEIVED.
-        if reclaimed.is_some() && received {
-            continue;
-        }
         let Some(log) = reclaimed.or(applied).or_else(|| has(VAULT_REJECTED_TOPIC)) else {
             // The 24h timeout emits nothing: ask the vault for the claim's state at the finalized block.
             if let Some(evidence) = timed_out_claim(http, url, cfg, &row, actual, finalized).await?
@@ -1175,6 +1171,10 @@ async fn observe_vault_deposits(
             continue;
         }
         if reclaimed.is_some() {
+            // Released before any pass saw the claim (indexer down): open it, then close it.
+            if received {
+                open_recovery_claim(pool, org_id, &intent_id, &row, &tx_hash).await?;
+            }
             reclaim_deposit(pool, org_id, &intent_id, &row, &tx_hash).await?;
             continue;
         }
@@ -9238,6 +9238,36 @@ mod tests {
         let mut world = ObsWorld::of(&c);
         world.vault_event = Some(VAULT_RECLAIMED_TOPIC);
         obs_cycle(&pool, &c, world.clone()).await;
+        obs_cycle(&pool, &c, world).await;
+        assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "RECLAIMED");
+        assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "RECLAIMED 2497500 0");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
+            "beneficiary claim 2497500|claim opening 2497500"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ORBITRA_TEST_DATABASE_URL pointing to PostgreSQL 17"]
+    async fn live_pg_obs_reclaim_before_any_claim_closes_the_intent_once() {
+        // The indexer was down across the rejection (or the timeout) and the reclaim.
+        let (pool, c, status) =
+            obs_deposit(0x7d, |w| w.vault_event = Some(VAULT_RECLAIMED_TOPIC)).await;
+        assert_eq!(status, "RECLAIMED");
+        assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "RECLAIMED 2497500 0");
+        assert_eq!(
+            obs_text(&pool, &c, OBS_LEDGER_ROWS).await,
+            "beneficiary claim 2497500|claim opening 2497500"
+        );
+        // Two executors see it at once: one claim, one payout row.
+        let (pool, c, status) = obs_deposit(0x78, |_| {}).await;
+        assert_eq!(status, "RECEIVED");
+        let mut world = ObsWorld::of(&c);
+        world.vault_event = Some(VAULT_RECLAIMED_TOPIC);
+        tokio::join!(
+            obs_cycle(&pool, &c, world.clone()),
+            obs_cycle(&pool, &c, world.clone())
+        );
         obs_cycle(&pool, &c, world).await;
         assert_eq!(obs_text(&pool, &c, OBS_STATUS).await, "RECLAIMED");
         assert_eq!(obs_text(&pool, &c, OBS_CLAIMS).await, "RECLAIMED 2497500 0");
