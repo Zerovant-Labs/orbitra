@@ -47,7 +47,7 @@ The first commit in history, `8957cd7`, is dated 2026-12-15T23:38:47+05:30, afte
 
 Merged through PRs 39 to 49. New since the snapshot include the `/judge` and `/verify` pages, the R4 policy and settlement work, and the web-run CCTP and recovery fixes. See the [version matrix](VERSIONS.md) and [web verification record](testing/web-verification.md) for what each run did and did not prove.
 
-Before the snapshot, `git log` shows 168 commits: Dimank92 and DimanK92 146, Ayush Verma 21, Orbitra Host A 1. Git names are not a team list; the owner must confirm who to credit.
+Before the snapshot, `git log` shows 168 commits: Dimank92 and DimanK92 146, Ayush Verma 21, Orbitra Host A 1. "Orbitra Host A" is a git label used on a host machine, not a person (owner, 25 December). Git names are not a team list; the owner must confirm who to credit.
 
 ## Full Orbit pass (started 2026-12-25)
 
