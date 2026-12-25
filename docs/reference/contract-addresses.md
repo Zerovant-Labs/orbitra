@@ -13,7 +13,20 @@ Upstream provider addresses are pinned from official registries, and Orbitra tre
 | `OrbitraVault` | [`0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe`](https://sepolia.etherscan.io/address/0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe) |
 | `ReferenceDeposit` | [`0xA15a818c7DB36609D94090B682654e8878F786F5`](https://sepolia.etherscan.io/address/0xA15a818c7DB36609D94090B682654e8878F786F5) |
 
-The LayerZero and Axelar entries are unchanged, and their rails are bound to the R2.1 treasury. Transactions: [signed record](../../evidence/e01/testnet/web-release.json) and [web verification](../testing/web-verification.md).
+The Axelar entry is unchanged, and its rail is bound to the R2.1 treasury. Transactions for the CCTP set: [signed record](../../evidence/e01/testnet/web-release.json) and [web verification](../testing/web-verification.md).
+
+### LayerZero set (2026-12-25 UTC)
+
+A separate treasury that only sends over LayerZero. The R2.1 rail, `ORBLZ` asset and `OrbitraTestOFT` are not changed and the public site still uses them.
+
+| Component | Address |
+|---|---|
+| `TreasuryPolicy` (`layerzeroTreasury`) | [`CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC`](https://stellar.expert/explorer/testnet/contract/CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC) |
+| `RailLayerzero` | [`CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD`](https://stellar.expert/explorer/testnet/contract/CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD) |
+| `ORBLZ` SAC (issuer `GBW7UPV5BPIAQNEGV6UJY2GAM6R2IKYL3HG4KETB23V6MP5KVU6TZSIZ`) | [`CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO`](https://stellar.expert/explorer/testnet/contract/CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO) |
+| `OrbitraTestOFT` | [`0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96`](https://sepolia.etherscan.io/address/0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96) |
+
+One smallest transfer (10 atomic on Stellar, 1 minted on Sepolia): dispatch [`75f7879a…3631db`](https://stellar.expert/explorer/testnet/tx/75f7879ae80fa5f0a12a2d3f9f18a1a24fc73087e492690dac34cf370e3631db), mint [`0xacdd4fe9…5d756e`](https://sepolia.etherscan.io/tx/0xacdd4fe93f2ed2f456d49f6bf0fc2d0a52347540962a40cfa70d5bffd45d756e). It was driven with the Stellar CLI, not the web app; the app and API are not yet configured for this set, and no signed record covers it.
 
 ## Prerequisites
 
