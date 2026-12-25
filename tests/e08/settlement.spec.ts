@@ -10,6 +10,7 @@ import {
   decision,
   depositBlock,
   headline,
+  jsonHref,
   money,
   parseReceipt,
   type Capacity,
@@ -67,10 +68,69 @@ test("capacity: cap - 1, cap, cap + 1, straddling and unread", () => {
   assert.equal(capacityStatus("1000000", "999999", "1000001"), "UNCERTAIN");
   assert.equal(capacityStatus(null, "1", "1"), "UNCERTAIN");
   const at = (status: Capacity["status"]): Capacity => ({ cap: "1", netMin: "1", netMax: "1", status, observedAt: null });
-  assert.equal(depositBlock("REFERENCE_DEPOSIT", at("FITS"), true), null);
-  assert.match(depositBlock("REFERENCE_DEPOSIT", at("EXCEEDS"), true)!, /Nothing is signed/);
-  assert.match(depositBlock("REFERENCE_DEPOSIT", at("UNCERTAIN"), true)!, /not confirmed/);
-  assert.match(depositBlock("REFERENCE_DEPOSIT", undefined, true)!, /not confirmed/);
-  assert.equal(depositBlock("REFERENCE_DEPOSIT", undefined, false), null);
-  assert.equal(depositBlock("TRANSFER", undefined, true), null);
+  assert.equal(depositBlock("REFERENCE_DEPOSIT", at("FITS"), "TESTNET"), null);
+  assert.match(depositBlock("REFERENCE_DEPOSIT", at("EXCEEDS"), "TESTNET")!, /Nothing is signed/);
+  assert.match(depositBlock("REFERENCE_DEPOSIT", at("UNCERTAIN"), "TESTNET")!, /not confirmed/);
+  assert.match(depositBlock("REFERENCE_DEPOSIT", undefined, "TESTNET")!, /not confirmed/);
+  assert.equal(depositBlock("REFERENCE_DEPOSIT", undefined, "LOCAL"), null);
+  assert.equal(depositBlock("TRANSFER", undefined, "TESTNET"), null);
+});
+
+test("nothing is answered as fact unless the evidence is COMPLETE", () => {
+  for (const completeness of ["PENDING", "UNAVAILABLE", "AMBIGUOUS", "CONTRADICTORY"] as const) {
+    const r = { ...recorded, evidence: { ...recorded.evidence, completeness } };
+    for (const [, answer] of answers(r).slice(0, 3)) assert.match(answer, /^Not confirmed/);
+    assert.doesNotMatch(headline(r), /1\.50/);
+    assert.doesNotMatch(chainLinks(r).map((l) => l.label).join(" "), /rejected|Reclaimed|funded/);
+  }
+});
+
+test("a receipt with an unknown mode, enum, hash, amount or precision is refused", () => {
+  const bad: [string, unknown][] = [
+    ["evidence.mode", "DRAFT"],
+    ["source.status", "DONE"],
+    ["source.txHash", "zz"],
+    ["source.decimals", 5],
+    ["delivery.txHash", "0x1/../x"],
+    ["disposition.holder", "SOMEONE"],
+    ["amounts.gross", "1.5"],
+    ["amounts.decimals", 18],
+    ["nextAction", "RESEND"],
+  ];
+  for (const [path, value] of bad) {
+    const copy = JSON.parse(JSON.stringify(recorded));
+    const [head, tail] = path.split(".") as [string, string?];
+    if (tail) copy[head][tail] = value;
+    else copy[head] = value;
+    assert.equal(parseReceipt(copy), null, path);
+  }
+});
+
+test("local check: unknown bindings never pass, bad values do not throw, conflicting logs stay visible", () => {
+  const binding = { ...recorded.binding, vault: null };
+  assert.notEqual(checkReceipt({ ...recorded, binding }, binding).receipt.evidence.completeness, "COMPLETE");
+  const malformed = { ...recorded, amounts: { ...recorded.amounts, gross: "abc" } };
+  assert.equal(checkReceipt(malformed, recorded.binding).receipt.evidence.completeness, "CONTRADICTORY");
+  const [first] = recorded.application.attempts;
+  const attempts = [{ ...first!, logIndex: null }, { ...first!, logIndex: null, outcome: "DEPOSITED" as const }];
+  const clash = { ...recorded, application: { ...recorded.application, attempts } };
+  assert.equal(checkReceipt(clash, recorded.binding).receipt.evidence.completeness, "CONTRADICTORY");
+  assert.equal(chainLinks(clash).filter((l) => l.label.startsWith("Deposit attempt")).length, 2);
+});
+
+test("the capacity gate follows the build mode, never the session", () => {
+  assert.match(depositBlock("REFERENCE_DEPOSIT", undefined, "TESTNET")!, /not confirmed/);
+  assert.equal(depositBlock("REFERENCE_DEPOSIT", undefined, "LOCAL"), null);
+});
+
+test("the recorded-case button takes its date from the snapshot", () => {
+  const source = readFileSync(new URL("../../apps/web/src/ui/verify/tx.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /December 2026/);
+  assert.match(source, /RECORDED_REJECTION\.evidence\.observedAt/);
+});
+
+test("Open JSON: a live receipt links the read API, a recorded one the served snapshot", () => {
+  const hash = recorded.source.txHash;
+  assert.equal(jsonHref(recorded), `/recorded/${hash}`);
+  assert.equal(jsonHref({ ...recorded, evidence: { ...recorded.evidence, mode: "LIVE" } }), `/api/v1/public/settlements/${hash}`);
 });

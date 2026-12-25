@@ -20,7 +20,7 @@ import {
   type Quote,
   type RouteId,
 } from "../../client";
-import { depositBlock, money, type Capacity } from "../../settlement";
+import { depositBlock, money } from "../../settlement";
 import { AppFrame } from "../app-shell";
 import { AlertBox, Card, CardHead, Empty, Field, GuardNotice, Kv, Pill } from "./transfer-bits";
 import { UNCONFIRMED_ASSET_TEXT, useAssetIds, useLocalDefault, type AssetKey } from "./environment-values";
@@ -81,9 +81,8 @@ export function TransferForm() {
     quoteExpiresAt: current ? quote?.expiresAt : undefined,
   });
   const evalGuard = guard("evaluate");
-  // shortcut: capacity is read off the quote until the generated Quote type carries it.
-  const capacity = current ? (quote as (Quote & { capacity?: Capacity }) | null)?.capacity : undefined;
-  const capacityBlock = quote && current ? depositBlock(quote.action, capacity, state.mode !== "LOCAL" && state.backendReachable && state.sessionAuthenticated) : null;
+  const capacity = current ? quote?.capacity : undefined;
+  const capacityBlock = quote && current ? depositBlock(quote.action, capacity, state.mode) : null;
   // A beneficiary that is a known supplier payee must be its latest verified version.
   const directory = useSupplierDirectory();
   const knownPayee = findPayeeForBeneficiary(directory.payees, beneficiary);

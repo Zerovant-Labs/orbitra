@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { answers, chainLinks, decision, headline, type SettlementReceipt } from "../../settlement";
+import { answers, chainLinks, decision, headline, jsonHref, type SettlementReceipt } from "../../settlement";
 import { Button, Card, Kv, Pill } from "../primitives";
 
-/** One settlement receipt, live or recorded. `stepper` walks the public transactions one at a time. */
-export function SettlementReceiptView({ receipt: r, stepper = false }: { receipt: SettlementReceipt; stepper?: boolean }) {
+/** One settlement receipt, live or recorded. `stepper` walks the public transactions one at a time; `edited` copies have no JSON to open. */
+export function SettlementReceiptView({ receipt: r, stepper = false, edited = false }: { receipt: SettlementReceipt; stepper?: boolean; edited?: boolean }) {
   const [step, setStep] = useState(0);
   const recorded = r.evidence.mode === "RECORDED";
   const complete = r.evidence.completeness === "COMPLETE";
@@ -73,6 +73,13 @@ export function SettlementReceiptView({ receipt: r, stepper = false }: { receipt
           <Kv label="Deposit contract">{r.binding.target ?? "unknown"}</Kv>
           <Kv label="Beneficiary">{r.binding.beneficiary ?? "unknown"}</Kv>
         </details>
+        {edited ? null : (
+          <p className="small">
+            <a href={jsonHref(r)} target="_blank" rel="noreferrer">
+              Open JSON{recorded ? ` (recorded snapshot of ${r.evidence.observedAt?.slice(0, 10) ?? "unknown date"})` : ""}
+            </a>
+          </p>
+        )}
         <p className="small">Public chain facts only. This page grants no authority to move funds.</p>
       </div>
     </Card>

@@ -19,7 +19,7 @@ All postings balance in native atomic units without cross-asset valuation or hid
 
 ## Failure path
 
-If a destination deposit fails capacity checks, `OrbitraVault` retains 100% of the net claim in `RECOVERABLE` for beneficiary retry or reclaim.
+If a destination deposit fails capacity checks, `OrbitraVault` retains 100% of the net claim in `RECOVERABLE`. The beneficiary can reclaim it; retrying the same amount cannot succeed.
 
 ## Related evidence
 
