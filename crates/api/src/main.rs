@@ -23,6 +23,7 @@ pub mod org_r3;
 pub mod pg;
 pub mod prep_r3;
 pub mod proposer_auth;
+pub mod public_settlement;
 pub mod rails;
 pub mod ratelimit;
 pub mod reports;
@@ -2752,6 +2753,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(b04::routes())
         .merge(c03::routes())
         .merge(incidents::routes())
+        .merge(public_settlement::routes())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn(auth::contract_error_scope))
         .layer(axum::middleware::from_fn_with_state(

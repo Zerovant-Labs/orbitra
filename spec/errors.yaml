@@ -128,3 +128,13 @@
   message: Simulation is unavailable.
   nextStep: Retry shortly or check status.
   retryable: true
+- http: 422
+  code: DEPOSIT_OVER_CAPACITY
+  message: The destination deposit cannot accept this amount.
+  nextStep: Quote a smaller amount. Void or cancel this intent to release its hold.
+  retryable: false
+- http: 503
+  code: DEPOSIT_CAPACITY_UNKNOWN
+  message: The destination deposit capacity could not be confirmed.
+  nextStep: Request a new quote and review it.
+  retryable: true

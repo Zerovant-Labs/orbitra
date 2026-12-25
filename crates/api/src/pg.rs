@@ -3192,6 +3192,7 @@ impl PgStore {
                 .map(|a| a.binding.network.clone())
                 .unwrap_or(NetworkId::StellarTestnet);
             let q = Quote {
+                capacity: None,
                 id: id.clone(),
                 org_id: r.get("org_id"),
                 treasury_id: r.get("treasury_id"),
@@ -5388,6 +5389,7 @@ mod tests {
                 QuoteRow {
                     row_no,
                     quote: Quote {
+                        capacity: None,
                         id: q_a.to_owned(),
                         org_id: org_a.to_owned(),
                         treasury_id: tr_a.to_owned(),

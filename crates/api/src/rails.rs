@@ -5,6 +5,7 @@ use crate::treasury::{
     parse_evm_bytes, BackendConfig, IntentAggregate, TreasuryRow, ORBAX_ASSET_ID,
     ORBLZ_DEST_ASSET_ID, ORBLZ_SOURCE_ASSET_ID, SEPOLIA_USDC_ASSET_ID, STELLAR_USDC_ASSET_ID,
 };
+use axum::http::StatusCode;
 use orbitra_rail_axelar::command::{
     encode_its_hub_transfer_payload, hex_encode_prefixed as axelar_hex_prefixed,
     parse_hex32 as axelar_parse_hex32, AXELAR_STELLAR_CHAIN, ORBAX_DECIMALS,
@@ -28,8 +29,8 @@ use orbitra_rail_cctp::rpc::{
     CctpRpcConfig, LiveCircleRail, DEFAULT_IRIS_SANDBOX_URL, DEFAULT_SOROBAN_TESTNET_RPC,
 };
 use orbitra_rail_common::{
-    Action, AttemptState, EvidenceLevel, NetworkId, Phase, Prepared, Quote, QuoteRequest, RailV1,
-    RouteCapability, RouteId,
+    Action, AttemptState, CapacityStatus, DepositCapacity, ErrorCode, EvidenceLevel, NetworkId,
+    Phase, Prepared, Quote, QuoteRequest, RailV1, RouteCapability, RouteId,
 };
 use orbitra_rail_layerzero::packet::{
     hex_encode_prefixed as lz_hex_prefixed, OftMessagingFee, OftRouteConfig,
@@ -325,12 +326,16 @@ fn parse_last_attempt(result: &str) -> Option<u32> {
 }
 
 async fn vault_call(cfg: &BackendConfig, data: &[u8]) -> Option<String> {
+    eth_call(cfg, cfg.rails.vault_evm, data).await
+}
+
+async fn eth_call(cfg: &BackendConfig, to: [u8; 20], data: &[u8]) -> Option<String> {
     let body = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "eth_call",
         "params": [{
-            "to": format!("0x{}", hex_lower(&cfg.rails.vault_evm)),
+            "to": format!("0x{}", hex_lower(&to)),
             "data": format!("0x{}", hex_lower(data)),
         }, "latest"]
     });
@@ -346,6 +351,119 @@ async fn vault_call(cfg: &BackendConfig, data: &[u8]) -> Option<String> {
         .ok()?;
     let val: serde_json::Value = resp.json().await.ok()?;
     Some(val.get("result")?.as_str()?.to_owned())
+}
+
+/// `ReferenceDeposit.capacity()` of `handler` in Sepolia USDC base units. `None` unless the chain
+/// also confirms that this contract takes this USDC from this treasury's vault.
+async fn deposit_capacity(cfg: &BackendConfig, handler: [u8; 20]) -> Option<u128> {
+    let word = async |signature: &str| {
+        let hash = orbitra_rail_cctp::prepare::keccak256(signature.as_bytes());
+        let out = eth_call(cfg, handler, &hash[..4]).await?;
+        let hex = out.strip_prefix("0x")?;
+        (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| hex.to_ascii_lowercase())
+    };
+    let usdc = orbitra_rail_cctp::message::SEPOLIA_USDC_ERC20
+        .trim_start_matches("0x")
+        .to_ascii_lowercase();
+    if word("token()").await? != format!("{usdc:0>64}")
+        || word("vault()").await? != format!("{:0>64}", hex_lower(&cfg.rails.vault_evm))
+    {
+        return None;
+    }
+    let (high, low) = {
+        let cap = word("capacity()").await?;
+        (
+            cap[..32].to_owned(),
+            u128::from_str_radix(&cap[32..], 16).ok()?,
+        )
+    };
+    Some(if high.bytes().all(|b| b == b'0') {
+        low
+    } else {
+        u128::MAX
+    })
+}
+
+/// The destination range of an outbound deposit (7-decimal burn, 6-decimal mint, fee at most
+/// `fee_cap`) against the contract's per-deposit cap.
+pub fn classify_deposit(
+    gross: u128,
+    fee_cap: u128,
+    cap: Option<u128>,
+    observed_at: String,
+) -> DepositCapacity {
+    let net_max = gross / 10;
+    let net_min = gross.saturating_sub(fee_cap) / 10;
+    let status = match cap {
+        Some(cap) if net_min > cap => CapacityStatus::Exceeds,
+        Some(cap) if net_max <= cap => CapacityStatus::Fits,
+        _ => CapacityStatus::Uncertain,
+    };
+    DepositCapacity {
+        cap: cap.map(|c| c.to_string()),
+        net_min: net_min.to_string(),
+        net_max: net_max.to_string(),
+        status,
+        observed_at,
+    }
+}
+
+/// The capacity block of a deposit quote, read fresh from the chain.
+pub async fn quote_capacity(
+    cfg: &BackendConfig,
+    treasury: &str,
+    gross: u128,
+    fee_cap: u128,
+    observed_at: String,
+) -> DepositCapacity {
+    let cap = match config_for_treasury(cfg, treasury).await {
+        Some(cfg) => match parse_evm_bytes(&cfg.reference_deposit_evm) {
+            Some(handler) => deposit_capacity(&cfg, handler).await,
+            None => None,
+        },
+        None => None,
+    };
+    classify_deposit(gross, fee_cap, cap, observed_at)
+}
+
+/// Refuses a deposit that the destination contract cannot be shown to accept. `cfg` is the
+/// treasury's own, `handler` the deposit contract the intent binds.
+pub async fn require_deposit_capacity(
+    cfg: &BackendConfig,
+    handler: [u8; 20],
+    gross: u128,
+    fee_cap: u128,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    // The treasury's deposit contract changed after the intent was bound to it.
+    if parse_evm_bytes(&cfg.reference_deposit_evm) != Some(handler) {
+        return Err(crate::treasury::state_conflict(trace_id));
+    }
+    let cap = deposit_capacity(cfg, handler).await;
+    match classify_deposit(gross, fee_cap, cap, String::new()).status {
+        CapacityStatus::Fits => Ok(()),
+        CapacityStatus::Exceeds => Err(crate::treasury::api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorCode::DepositOverCapacity,
+            "The destination deposit cannot accept this amount.",
+            "Quote a smaller amount. Void or cancel this intent to release its hold.",
+            trace_id.into(),
+        )),
+        CapacityStatus::Uncertain => Err(capacity_unknown(trace_id)),
+    }
+}
+
+pub fn capacity_unknown(trace_id: &str) -> ApiError {
+    let mut err = crate::treasury::api_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        ErrorCode::DepositCapacityUnknown,
+        "The destination deposit capacity could not be confirmed.",
+        "Request a new quote and review it.",
+        trace_id.into(),
+    );
+    err.body.retryable = true;
+    err
 }
 
 fn build_cctp_client(cfg: &BackendConfig) -> Result<LiveCircleRail, String> {
@@ -2600,6 +2718,7 @@ mod tests {
             daily_used_by_asset_day: Default::default(),
         };
         let quote = Quote {
+            capacity: None,
             id: agg.intent.quote_id.clone(),
             org_id: agg.intent.org_id.clone(),
             treasury_id: req.treasury_id,
@@ -2760,6 +2879,7 @@ mod tests {
         let beneficiary_g = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
         let treasury_c = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
         let quote = Quote {
+            capacity: None,
             id: "01900000-0000-7000-8000-000000000099".to_owned(),
             org_id: "01900000-0000-7000-8000-000000000010".to_owned(),
             treasury_id: "01900000-0000-7000-8000-000000000020".to_owned(),
@@ -3286,6 +3406,7 @@ mod tests {
         let beneficiary_g = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
         let treasury_c = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
         let quote = Quote {
+            capacity: None,
             id: "01900000-0000-7000-8000-000000000199".to_owned(),
             org_id: "01900000-0000-7000-8000-000000000110".to_owned(),
             treasury_id: "01900000-0000-7000-8000-000000000120".to_owned(),

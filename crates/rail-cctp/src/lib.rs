@@ -200,6 +200,7 @@ impl CircleRail {
                     }
                 }
                 let quote_no_snap = Quote {
+                    capacity: None,
                     id: params.quote_id.clone(),
                     org_id: params.org_id.clone(),
                     treasury_id: req.treasury_id.clone(),
@@ -265,6 +266,7 @@ impl CircleRail {
                     }
                 }
                 let quote_no_snap = Quote {
+                    capacity: None,
                     id: params.quote_id.clone(),
                     org_id: params.org_id.clone(),
                     treasury_id: req.treasury_id.clone(),

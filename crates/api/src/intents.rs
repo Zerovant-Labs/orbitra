@@ -395,6 +395,7 @@ fn build_quote_for_request(
         minimum: minimum.to_string(),
         expires_at: expires_at.clone(),
         snapshot,
+        capacity: None,
     };
     let quote_hash = compute_quote_hash(&quote);
     Ok(QuoteRow {
@@ -512,6 +513,24 @@ pub async fn create_quote(
         );
         quote
     };
+    let mut quote = quote;
+    // Only a live route has a deposit contract to read; the stored quote never keeps this.
+    if quote.route == RouteId::CctpStellarSepoliaUsdcV1
+        && quote.action == Action::ReferenceDeposit
+        && crate::rails::is_route_live_enabled(&backend.config, &quote.route)
+    {
+        let units = |v: &str| parse_canonical_amount(v).unwrap_or(0);
+        quote.capacity = Some(
+            crate::rails::quote_capacity(
+                &backend.config,
+                &t_row.treasury.contract,
+                units(&quote.gross),
+                units(&quote.fee_cap),
+                now_str,
+            )
+            .await,
+        );
+    }
 
     let resp_json = serialize_json_str(&quote, trace_id).await?;
     save_idem(auth, backend, &ctx, "quote", StatusCode::OK, resp_json);
@@ -616,6 +635,34 @@ pub async fn create_intent(
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
     let intent_id = auth.new_uuid();
+
+    // F3: refuse a deposit the destination cannot take before anyone is asked to sign.
+    let pending = backend
+        .store
+        .read()
+        .expect("backend read lock")
+        .quotes
+        .get(&body.quote_id)
+        .filter(|q| q.quote.org_id == ctx.session.user.org_id && q.quote.treasury_id == treasury_id)
+        .map(|q| q.quote.clone());
+    if let Some(q) = pending.filter(|q| {
+        q.route == RouteId::CctpStellarSepoliaUsdcV1
+            && q.action == Action::ReferenceDeposit
+            && crate::rails::is_route_live_enabled(&backend.config, &q.route)
+    }) {
+        let units =
+            |v: &str| parse_canonical_amount(v).map_err(|_| ApiError::invalid_amount(trace_id));
+        let handler = parse_evm_bytes(&vault_cfg.reference_deposit_evm)
+            .ok_or_else(|| crate::rails::capacity_unknown(trace_id))?;
+        crate::rails::require_deposit_capacity(
+            &vault_cfg,
+            handler,
+            units(&q.gross)?,
+            units(&q.fee)?,
+            trace_id,
+        )
+        .await?;
+    }
 
     let saved_intent = {
         let mut s = backend.store.write().expect("backend write lock");
@@ -1060,6 +1107,9 @@ pub async fn approve_intent(
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "approve", trace_id)? {
         return Ok(cached);
     }
+    if body.approve {
+        require_intent_capacity(backend, &ctx.session.user.org_id, intent_id, trace_id).await?;
+    }
 
     let now = auth.now_secs();
     let now_str = format_utc_rfc3339(now);
@@ -1373,6 +1423,40 @@ fn voidable(agg: &IntentAggregate) -> bool {
         }
 }
 
+/// Re-reads the destination cap for a bound intent before an approval, reservation or dispatch
+/// signature. Holds are released by the existing cancel and void paths.
+async fn require_intent_capacity(
+    backend: &BackendState,
+    org_id: &str,
+    intent_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let bound = {
+        let s = backend.store.read().expect("backend read lock");
+        check_intent_access(&s, org_id, intent_id, trace_id)?
+            .bound
+            .clone()
+    };
+    let route = RouteId::CctpStellarSepoliaUsdcV1;
+    if bound.route != route_code(&route)
+        || bound.action != action_code(&Action::ReferenceDeposit)
+        || !crate::rails::is_route_live_enabled(&backend.config, &route)
+    {
+        return Ok(());
+    }
+    let cfg = crate::rails::config_for_treasury(&backend.config, &bound.treasury)
+        .await
+        .ok_or_else(|| crate::rails::capacity_unknown(trace_id))?;
+    crate::rails::require_deposit_capacity(
+        &cfg,
+        bound.handler,
+        u128::try_from(bound.gross).map_err(|_| ApiError::invalid_amount(trace_id))?,
+        u128::try_from(bound.fee_cap).map_err(|_| ApiError::invalid_amount(trace_id))?,
+        trace_id,
+    )
+    .await
+}
+
 pub async fn prepare_intent(
     auth: &AuthState,
     backend: &BackendState,
@@ -1406,6 +1490,7 @@ pub async fn prepare_intent(
     if matches!(body.phase, Phase::Reserve | Phase::Dispatch) {
         let org = &ctx.session.user.org_id;
         crate::b03::gate_prepare(backend, org, intent_id, now, trace_id).await?;
+        require_intent_capacity(backend, org, intent_id, trace_id).await?;
     }
     let prep_id = auth.new_uuid();
     let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
@@ -3784,6 +3869,7 @@ mod tests {
                     QuoteRow {
                         row_no: q_row,
                         quote: Quote {
+                            capacity: None,
                             id: q_id.to_owned(),
                             org_id: org_id.to_owned(),
                             treasury_id: tr_id.to_owned(),
@@ -4501,6 +4587,7 @@ mod tests {
                 quote_hash: format!("0x{}", "77".repeat(32)),
                 account_network: NetworkId::StellarTestnet,
                 quote: orbitra_rail_common::Quote {
+                    capacity: None,
                     id: quote_id.clone(),
                     org_id: org_id.clone(),
                     treasury_id: tr_id.clone(),
@@ -4661,5 +4748,258 @@ mod tests {
             panic!("sim envelope");
         };
         assert_eq!(sim.tx.operations[0].body, v1.tx.operations[0].body);
+    }
+
+    #[test]
+    fn deposit_capacity_classifies_in_destination_base_units() {
+        use orbitra_rail_common::CapacityStatus as S;
+        let status = |gross, fee_cap, cap| {
+            crate::rails::classify_deposit(gross, fee_cap, cap, String::new()).status
+        };
+        let cap = Some(1_000_000);
+        assert_eq!(status(9_999_990, 0, cap), S::Fits);
+        assert_eq!(status(10_000_000, 0, cap), S::Fits);
+        assert_eq!(status(10_000_010, 0, cap), S::Exceeds);
+        assert_eq!(status(10_000_010, 20, cap), S::Uncertain);
+        assert_eq!(status(10_000_010, 10, cap), S::Uncertain);
+        assert_eq!(status(15_000_000, 0, cap), S::Exceeds);
+        assert_eq!(status(1_000_000, 0, None), S::Uncertain);
+    }
+
+    /// T03 and T04 over HTTP: the deposit contract's own capacity gates intent, approval and reserve.
+    #[tokio::test]
+    async fn t03_over_capacity_deposit_stops_before_any_signature() {
+        use std::sync::{Arc, Mutex};
+        const ORIGIN: &str = "https://orbitra.79-137-204-191.nip.io";
+        let id = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+        let (org_id, tr_id, pol_id, user_id, acc_id) =
+            (id(601), id(602), id(603), id(604), id(605));
+        let now = 1_797_700_000u64;
+        let contract = "CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ";
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[0x96u8; 32]);
+        let admin_g = stellar_strkey::ed25519::PublicKey(sk.verifying_key().to_bytes()).to_string();
+        let beneficiary = "0x1111111111111111111111111111111111111111";
+
+        // (capacity, token) answered by the deposit contract.
+        let usdc = orbitra_rail_cctp::message::SEPOLIA_USDC_ERC20
+            .trim_start_matches("0x")
+            .to_ascii_lowercase();
+        let chain = Arc::new(Mutex::new((1_000_000u128, usdc.clone())));
+        let state = chain.clone();
+        let vault = crate::auth::hex_lower(&crate::rails::DEFAULT_LOCAL_VAULT_EVM);
+        let sepolia = spawn_api(axum::Router::new().route(
+            "/",
+            axum::routing::post(move |body: String| {
+                let (cap, token) = state.lock().unwrap().clone();
+                let vault = vault.clone();
+                async move {
+                    let req: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    let data = req["params"][0]["data"].as_str().unwrap().to_owned();
+                    let selector = |sig: &str| {
+                        let h = orbitra_rail_cctp::prepare::keccak256(sig.as_bytes());
+                        format!("0x{}", crate::auth::hex_lower(&h[..4]))
+                    };
+                    let result = if data == selector("token()") {
+                        format!("0x{token:0>64}")
+                    } else if data == selector("vault()") {
+                        format!("0x{vault:0>64}")
+                    } else {
+                        assert_eq!(data, selector("capacity()"));
+                        format!("0x{cap:064x}")
+                    };
+                    serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string()
+                }
+            }),
+        ))
+        .await;
+
+        let mut auth = AuthState::empty(ORIGIN);
+        auth.mode = Mode::Testnet;
+        auth.set_auth_signing_secret_for_test([0x92u8; 32]);
+        auth.set_fixed_now_secs(now);
+        auth.seed_org(&org_id, "Cap Org");
+        auth.seed_user(User {
+            id: user_id.clone(),
+            org_id: org_id.clone(),
+            wallet: admin_g.clone(),
+            role: Role::Admin,
+            enabled: true,
+        });
+        auth.seed_treasury(&org_id, &tr_id);
+
+        let mut backend = BackendState::empty();
+        backend.config.rails.mode = "TESTNET".to_owned();
+        backend.config.rails.routes_enabled = [String::from("cctp-stellar-sepolia-usdc-v1")].into();
+        backend.config.rails.soroban_rpc_url = String::new();
+        backend.config.rails.sepolia_rpc_url = sepolia;
+        backend.config.rails.vault_evm = crate::rails::DEFAULT_LOCAL_VAULT_EVM;
+        backend.config.reference_deposit_evm = format!("0x{}", "34".repeat(20));
+        backend.seed_org(&org_id, "Cap Org", &format_utc_rfc3339(now));
+        backend.seed_treasury(
+            Treasury {
+                id: tr_id.clone(),
+                org_id: org_id.clone(),
+                name: "T".to_owned(),
+                contract: contract.to_owned(),
+                epoch: format!("0x{}", "11".repeat(32)),
+                paused: false,
+                created_at: format_utc_rfc3339(now),
+            },
+            vec![admin_g.clone()],
+            vec![admin_g.clone()],
+        );
+        backend.seed_account(orbitra_rail_common::AccountBinding {
+            id: acc_id.clone(),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            network: NetworkId::StellarTestnet,
+            address: admin_g.clone(),
+            verified_at: format_utc_rfc3339(now),
+            enabled: true,
+        });
+        backend.seed_policy(PolicyVersion {
+            id: pol_id.clone(),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            version: 1,
+            rules: Rules {
+                start: format_utc_rfc3339(now - 60),
+                end: format_utc_rfc3339(now + 7200),
+                asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                routes: vec![RouteId::CctpStellarSepoliaUsdcV1],
+                beneficiaries: vec![beneficiary.to_owned()],
+                actions: vec![Action::ReferenceDeposit],
+                per_intent: "20000000".to_owned(),
+                daily: "200000000".to_owned(),
+                exposure: "200000000".to_owned(),
+                fee_cap: "100000".to_owned(),
+                native_cap: "1000000".to_owned(),
+                minimum: "100".to_owned(),
+                threshold: 1,
+                approvers: vec![admin_g.clone()],
+            },
+            digest: format!("0x{}", "44".repeat(32)),
+            state: PolicyState::Active,
+        });
+        let seed_quote = |n: u32, gross: &str, fee: &str| {
+            let mut s = backend.store.write().unwrap();
+            let quote = orbitra_rail_common::Quote {
+                capacity: None,
+                id: id(n),
+                org_id: org_id.clone(),
+                treasury_id: tr_id.clone(),
+                account_id: acc_id.clone(),
+                route: RouteId::CctpStellarSepoliaUsdcV1,
+                asset: STELLAR_USDC_ASSET_ID.to_owned(),
+                gross: gross.to_owned(),
+                beneficiary: beneficiary.to_owned(),
+                action: Action::ReferenceDeposit,
+                destination_asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+                fee: fee.to_owned(),
+                fee_cap: fee.to_owned(),
+                native_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+                native_cap: "100000".to_owned(),
+                minimum: "100".to_owned(),
+                expires_at: format_utc_rfc3339(now + 600),
+                snapshot: format!("0x{}", "33".repeat(32)),
+            };
+            let row = crate::treasury::QuoteRow {
+                row_no: s.alloc_row_no(),
+                quote_hash: compute_quote_hash(&quote),
+                account_network: NetworkId::StellarTestnet,
+                quote,
+            };
+            s.quotes.insert(id(n), row);
+        };
+
+        let admin = sign_in(&auth, ORIGIN, &org_id, &sk).await;
+        let api = spawn_api(router_with_backend(auth.clone(), Some(backend.clone()))).await;
+        let client = reqwest::Client::new();
+        let post = async |path: String, key: u32, body: String| {
+            let r = client
+                .post(format!("{api}/api/v1/{path}"))
+                .header("Origin", ORIGIN)
+                .header("Cookie", &admin.0)
+                .header(CSRF_HEADER, &admin.1)
+                .header("idempotency-key", id(key))
+                .header("Content-Type", "application/json")
+                .body(body)
+                .send()
+                .await
+                .unwrap();
+            (r.status().as_u16(), r.text().await.unwrap())
+        };
+        let propose = async |n: u32| {
+            let body = format!(
+                r#"{{"quoteId":"{}","policyId":"{pol_id}","nonce":"0x{n:064x}"}}"#,
+                id(n)
+            );
+            post(format!("treasuries/{tr_id}/intents"), n, body).await
+        };
+
+        // cap-1 and cap pass; cap+1, the recorded 1.50 and a straddle do not.
+        for (n, gross, fee, want) in [
+            (701, "9999990", "0", 201),
+            (702, "10000000", "0", 201),
+            (703, "10000010", "0", 422),
+            (704, "15000000", "0", 422),
+            (705, "10000010", "20", 503),
+        ] {
+            seed_quote(n, gross, fee);
+            let before = backend.store.read().unwrap().intents.len();
+            let (status, txt) = propose(n).await;
+            assert_eq!(status, want, "gross {gross}: {txt}");
+            let added = backend.store.read().unwrap().intents.len() - before;
+            assert_eq!(added, usize::from(want == 201), "gross {gross}");
+            match want {
+                422 => assert!(txt.contains("DEPOSIT_OVER_CAPACITY"), "{txt}"),
+                503 => assert!(txt.contains("DEPOSIT_CAPACITY_UNKNOWN"), "{txt}"),
+                _ => {}
+            }
+        }
+
+        // A substituted token leaves the capacity unconfirmed.
+        chain.lock().unwrap().1 = "99".repeat(20);
+        seed_quote(706, "1000000", "0");
+        let (status, txt) = propose(706).await;
+        assert_eq!(status, 503, "token: {txt}");
+        chain.lock().unwrap().1 = usdc.clone();
+
+        // An intent that already exists is re-checked before approval and reservation.
+        let (int_id, digest) = {
+            let s = backend.store.read().unwrap();
+            let agg = s
+                .intents
+                .values()
+                .find(|a| a.intent.quote_id == id(702))
+                .unwrap();
+            (agg.intent.id.clone(), agg.intent.digest.clone())
+        };
+        chain.lock().unwrap().0 = 999_999;
+        let approve = format!(r#"{{"digest":"{digest}","approve":true}}"#);
+        let (status, txt) = post(format!("intents/{int_id}/approvals"), 707, approve).await;
+        assert_eq!(status, 422, "approve: {txt}");
+        for (phase, key) in [("RESERVE", 708), ("DISPATCH", 709)] {
+            let body = format!(r#"{{"digest":"{digest}","phase":"{phase}"}}"#);
+            let (status, txt) = post(format!("intents/{int_id}/prepare"), key, body).await;
+            assert_eq!(status, 422, "{phase}: {txt}");
+            assert!(txt.contains("DEPOSIT_OVER_CAPACITY"), "{phase}: {txt}");
+        }
+        assert!(backend.store.read().unwrap().preparations.is_empty());
+
+        // The treasury's deposit contract changing under a bound intent is a conflict.
+        chain.lock().unwrap().0 = 1_000_000;
+        backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(&int_id)
+            .unwrap()
+            .bound
+            .handler = [0x56; 20];
+        let body = format!(r#"{{"digest":"{digest}","phase":"RESERVE"}}"#);
+        let (status, txt) = post(format!("intents/{int_id}/prepare"), 710, body).await;
+        assert_eq!(status, 409, "handler: {txt}");
     }
 }
