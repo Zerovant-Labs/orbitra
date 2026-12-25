@@ -288,8 +288,8 @@ Intent `5c128314-eaf0-4054-b6d8-425f1911b27a`. The wallet was asked to sign `dep
 
 - Fixed: on an idle transfer page the Prepare button stayed enabled after the quote expired. Checked in the browser: enabled with 93 s left, disabled at expiry.
 - Fixed: the browser Soroban RPC was hard-coded, so the end-to-end run left the machine. `NEXT_PUBLIC_ORBITRA_SOROBAN_RPC_URL` sets it.
-- Open, wording only: the inbound page says "Approve, reserve and dispatch" (inbound has no reserve) and shows `Phase::Approve` and `SEPOLIA_MESSENGER`; the 422 at intent creation tells the user to void an intent that does not exist.
-- Open: the indexer logs `balance unread ... simulate: error result` for two linked accounts.
+- Fixed, not rechecked in the browser: the inbound page wording ("reserve", `Phase::Approve`, `SEPOLIA_MESSENGER`) and the 422 at intent creation that named an intent to void.
+- Fixed, not rechecked in a running indexer: `balance unread ... simulate: error result` came from two Stellar accounts with no USDC trustline. The testnet RPC answered `HostError: Error(Contract, #13)` without the diagnostic text the code required, so the balance was not read as zero.
 
 ### Manual check with a real extension wallet (not done)
 

@@ -97,3 +97,10 @@ test("a capacity rejection keeps the reason the caller cannot act", () => {
   assert.match(claimReasons(true, "NOT_CLAIM_BENEFICIARY")[1], /Only the claim beneficiary/);
   assert.equal(claimReasons(false, "NOT_CLAIM_BENEFICIARY").length, 1);
 });
+
+test("the recovery RPC follows NEXT_PUBLIC_ORBITRA_SEPOLIA_RPC_URL", async () => {
+  process.env.NEXT_PUBLIC_ORBITRA_SEPOLIA_RPC_URL = "https://rpc.example.test";
+  const { SEPOLIA_RPC_URL } = await import("../src/submit-xdr.ts?sepolia-override");
+  delete process.env.NEXT_PUBLIC_ORBITRA_SEPOLIA_RPC_URL;
+  assert.equal(SEPOLIA_RPC_URL, "https://rpc.example.test");
+});

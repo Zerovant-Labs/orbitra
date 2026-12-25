@@ -15,9 +15,8 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { SOROBAN_RPC_URL } from "./submit-xdr.ts";
+import { SEPOLIA_RPC_URL, SOROBAN_RPC_URL } from "./submit-xdr.ts";
 
-const SEPOLIA_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
 /** The rail whose USDC token the treasury is funded with. */
 export const CCTP_REFERENCE_RAIL =
   process.env.NEXT_PUBLIC_ORBITRA_CCTP_REFERENCE_RAIL ||

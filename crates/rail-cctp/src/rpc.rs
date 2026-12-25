@@ -1144,9 +1144,8 @@ fn is_missing_trustline(body: &str) -> bool {
     serde_json::from_str::<Value>(body).is_ok_and(|v| {
         v.pointer("/result/error")
             .and_then(Value::as_str)
-            .is_some_and(|e| {
-                e.contains("Error(Contract, #13)") && e.contains("trustline entry is missing")
-            })
+            // #13 is the SAC's TrustlineMissingError. RPCs may omit the diagnostic text.
+            .is_some_and(|e| e.contains("Error(Contract, #13)"))
     })
 }
 
@@ -1830,8 +1829,15 @@ mod tests {
         assert!(is_missing_trustline(&err(
             "HostError: Error(Contract, #13) ... trustline entry is missing for account"
         )));
-        assert!(!is_missing_trustline(&err(
+        // testnet RPC reply without diagnostic events
+        assert!(is_missing_trustline(&err(
             "HostError: Error(Contract, #13)"
+        )));
+        assert!(!is_missing_trustline(&err(
+            "HostError: Error(Contract, #6)"
+        )));
+        assert!(!is_missing_trustline(&err(
+            "HostError: Error(Value, InvalidInput)"
         )));
         assert!(!is_missing_trustline(r#"{"result":{"results":[]}}"#));
     }
