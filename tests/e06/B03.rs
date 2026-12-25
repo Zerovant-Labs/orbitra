@@ -38,6 +38,7 @@ pub(super) async fn intent_by(
     let (id, quote_id, policy_id) = (uid(tag, 400 + k), uid(tag, 500 + k), uid(tag, 600));
     let nonce = crate::auth::sha256(id.as_bytes());
     let quote = Quote {
+        capacity: None,
         id: quote_id.clone(),
         org_id: e.org.clone(),
         treasury_id: e.tre.clone(),

@@ -136,6 +136,7 @@ impl ItsRail {
         })?;
 
         let mut quote = Quote {
+            capacity: None,
             id: params.quote_id.clone(),
             org_id: params.org_id.clone(),
             treasury_id: req.treasury_id.clone(),

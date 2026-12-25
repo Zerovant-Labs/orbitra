@@ -182,6 +182,7 @@ fn base_bundle() -> (PlanRequest, PlannerSnapshot, Quote, AgentProposal) {
         existing_proposals: Vec::new(),
     };
     let quote = Quote {
+        capacity: None,
         id: QUOTE_ID.to_owned(),
         org_id: ORG_ID.to_owned(),
         treasury_id: TREASURY_ID.to_owned(),

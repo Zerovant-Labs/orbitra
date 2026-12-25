@@ -540,6 +540,7 @@ fn t_001_domain_separated_policy_approve_grant_fund_and_quote_digests() {
 
     // Quote RFC 8785 canonical JSON + ORBITRA/QUOTE/1 hash
     let quote = Quote {
+        capacity: None,
         id: "00000000-0000-4000-8000-000000000001".to_string(),
         org_id: "00000000-0000-4000-8000-000000000001".to_string(),
         treasury_id: "00000000-0000-4000-8000-000000000001".to_string(),

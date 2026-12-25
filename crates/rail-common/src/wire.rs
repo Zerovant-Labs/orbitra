@@ -369,6 +369,20 @@ pub enum ErrorCode {
     IdempotencyConflict,
     #[serde(rename = "SIMULATION_UNAVAILABLE")]
     SimulationUnavailable,
+    #[serde(rename = "DEPOSIT_OVER_CAPACITY")]
+    DepositOverCapacity,
+    #[serde(rename = "DEPOSIT_CAPACITY_UNKNOWN")]
+    DepositCapacityUnknown,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum CapacityStatus {
+    #[serde(rename = "FITS")]
+    Fits,
+    #[serde(rename = "EXCEEDS")]
+    Exceeds,
+    #[serde(rename = "UNCERTAIN")]
+    Uncertain,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -616,6 +630,22 @@ pub struct Quote {
     #[serde(rename = "expiresAt")]
     pub expires_at: Time,
     pub snapshot: Hash,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<DepositCapacity>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DepositCapacity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap: Option<Amount>,
+    #[serde(rename = "netMin")]
+    pub net_min: Amount,
+    #[serde(rename = "netMax")]
+    pub net_max: Amount,
+    pub status: CapacityStatus,
+    #[serde(rename = "observedAt")]
+    pub observed_at: Time,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

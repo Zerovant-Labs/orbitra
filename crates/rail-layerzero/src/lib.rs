@@ -131,6 +131,7 @@ impl OftRail {
             compute_native_fee_cap(params.quoted_native_fee, params.policy_native_cap)?;
 
         let mut quote = Quote {
+            capacity: None,
             id: params.quote_id.clone(),
             org_id: params.org_id.clone(),
             treasury_id: req.treasury_id.clone(),
