@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "route": { "protocol": "CCTP_V2", "sourceNetwork": "stellar-testnet", "destinationChainId": 11155111, "sourceDomain": 27, "destinationDomain": 0, "action": "REFERENCE_DEPOSIT" },
+  "evidence": { "mode": "RECORDED", "completeness": "COMPLETE", "observedAt": "2026-12-25T17:05:40Z", "finalizedBlock": 12410865, "missing": [] },
+  "source": { "txHash": "d468fe5fa5da2a665350b41d75d605b0fa50fa6f6c743e426c5d81300b17e4a9", "status": "BURNED", "ledger": 6404683, "asset": "USDC", "decimals": 7, "amount": "10000000" },
+  "delivery": { "state": "FUNDED", "nonce": "0x1c8a1b94126b9fee74e7ecd4c852cb440a9d3070b661e8b5df2d8bd76e47b3ce", "txHash": "0x6f7d6fe3ba93450a5a9baba6510590d4a8ff96d3fad10cacfe35554aa028bf5f" },
+  "application": { "result": "DEPOSITED", "attempts": [
+    { "attempt": 1, "outcome": "DEPOSITED", "reasonCode": null, "txHash": "0xb2224a8b49e40e1d4f5cde13a4314e29058ddfbd2a630ab1431fa2540fa9b951", "block": 12400713, "logIndex": 129 }
+  ] },
+  "disposition": { "holder": "APPLICATION", "claimState": 3, "chainId": 11155111, "address": "0xa15a818c7db36609d94090b682654e8878f786f5", "amount": "1000000", "txHash": "0xb2224a8b49e40e1d4f5cde13a4314e29058ddfbd2a630ab1431fa2540fa9b951" },
+  "amounts": { "asset": "USDC", "decimals": 6, "gross": "1000000", "fee": "0", "net": "1000000", "deposited": "1000000", "reclaimed": "0" },
+  "binding": { "digest": "0x162df7dfdd7b5fc65c50e517572c65045a4f0d958b5ce2c0b9f14b5f04dbd908", "vault": "0x6d2f3df176f810d52da3771f5c391616e79e3bce", "target": "0xa15a818c7db36609d94090b682654e8878f786f5", "token": "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238", "beneficiary": "0x06408059f448f2d12ad66e95e17d1411c34be296", "depositCap": "1000000" },
+  "eligibility": { "reclaimAt": null },
+  "nextAction": "NONE",
+  "explanation": "1.00 USDC arrived and was deposited. The application credits the beneficiary. Nothing to recover."
+}
