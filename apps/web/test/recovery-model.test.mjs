@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { fetchChainTimeMs, fetchVaultClaim, ORBITRA_VAULT_ADDRESS, recoveryActions, timelockElapsed } from "../src/ui/views/recovery-model.ts";
+import { claimVaults, fetchChainTimeMs, fetchVaultClaim, hasRemaining, ORBITRA_VAULT_ADDRESS, recoveryActions, timelockElapsed } from "../src/ui/views/recovery-model.ts";
 
 const open = { mayRetry: true, mayReclaim: true, retryAllowed: true, reclaimAllowed: true, busy: false, timelockElapsed: true };
 
@@ -10,7 +10,8 @@ test("actions follow API flags, chain timelock and one-at-a-time", () => {
   assert.deepEqual(recoveryActions({ ...open, busy: true }), { retry: false, reclaim: false });
   assert.deepEqual(recoveryActions({ ...open, timelockElapsed: false }), { retry: true, reclaim: false });
   assert.deepEqual(recoveryActions({ ...open, mayRetry: false, mayReclaim: false }), { retry: false, reclaim: false });
-  assert.equal(recoveryActions({ ...open, timelockElapsed: null }).reclaim, true);
+  // An unread claim or unknown chain time allows nothing.
+  assert.deepEqual(recoveryActions({ ...open, timelockElapsed: null }), { retry: false, reclaim: false });
 });
 
 test("chain time comes from the block, never the local clock", async () => {
@@ -73,4 +74,19 @@ test("a claim in the treasury's own vault is read there, so a capacity rejection
   const claim = await fetchVaultClaim(`0x${"11".repeat(32)}`, ben, chain, "http://rpc", [own, ORBITRA_VAULT_ADDRESS]);
   assert.deepEqual(claim, { fundedAtMs: 100_000, recoverable: true, capacityRejected: true });
   assert.equal(recoveryActions({ ...open, capacityRejected: claim.capacityRejected }).retry, false);
+});
+
+test("the shared vault is read only when the treasury is known to have no vault of its own", async () => {
+  const own = `0x${"cd".repeat(20)}`;
+  const down = async () => { throw new Error("rpc"); };
+  assert.deepEqual(await claimVaults("TESTNET", "CTREASURY", async () => own), [own]);
+  assert.deepEqual(await claimVaults("TESTNET", "CTREASURY", async () => null), [ORBITRA_VAULT_ADDRESS]);
+  assert.deepEqual(await claimVaults("TESTNET", "CTREASURY", down), []);
+  assert.deepEqual(await claimVaults("TESTNET", undefined, async () => own), []);
+  assert.deepEqual(await claimVaults("LOCAL", undefined, down), [ORBITRA_VAULT_ADDRESS]);
+});
+
+test("a malformed claim amount is not remaining, and does not throw", () => {
+  assert.equal(hasRemaining("1500000"), true);
+  for (const bad of ["0", "000", "", "abc", "1.5", "-1", undefined]) assert.equal(hasRemaining(bad), false);
 });

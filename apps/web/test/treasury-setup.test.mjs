@@ -26,3 +26,7 @@ test("a vault that serves another treasury is not ready", async () => {
   assert.equal(await vaultServes(config, treasury, "http://rpc", answer(mine)), true);
   assert.equal(await vaultServes(config, treasury, "http://rpc", answer(`0x${"11".repeat(32)}`)), false);
 });
+
+test("a rail config of the wrong length names no vault", async () => {
+  await assert.rejects(vaultServes(new Uint8Array(48), "CB64MD2LWZ2OUVJWY2HHWR2PGNWMLBALOLMUUCOFR4ECKJQ6OYUDUUA5", "http://rpc", async () => ({ json: async () => ({}) })), /rail config/);
+});

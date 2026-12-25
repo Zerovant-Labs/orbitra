@@ -83,7 +83,7 @@ export function TransferForm() {
   const evalGuard = guard("evaluate");
   // shortcut: capacity is read off the quote until the generated Quote type carries it.
   const capacity = current ? (quote as (Quote & { capacity?: Capacity }) | null)?.capacity : undefined;
-  const capacityBlock = quote && current ? depositBlock(quote.action, capacity, state.mode !== "LOCAL" && state.backendReachable && state.sessionAuthenticated) : null;
+  const capacityBlock = quote && current ? depositBlock(quote.action, capacity, state.mode) : null;
   // A beneficiary that is a known supplier payee must be its latest verified version.
   const directory = useSupplierDirectory();
   const knownPayee = findPayeeForBeneficiary(directory.payees, beneficiary);
