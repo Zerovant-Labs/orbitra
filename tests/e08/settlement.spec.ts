@@ -10,6 +10,7 @@ import {
   decision,
   depositBlock,
   headline,
+  jsonHref,
   money,
   parseReceipt,
   type Capacity,
@@ -126,4 +127,10 @@ test("the recorded-case button takes its date from the snapshot", () => {
   const source = readFileSync(new URL("../../apps/web/src/ui/verify/tx.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(source, /December 2026/);
   assert.match(source, /RECORDED_REJECTION\.evidence\.observedAt/);
+});
+
+test("Open JSON: a live receipt links the read API, a recorded one the served snapshot", () => {
+  const hash = recorded.source.txHash;
+  assert.equal(jsonHref(recorded), `/recorded/${hash}`);
+  assert.equal(jsonHref({ ...recorded, evidence: { ...recorded.evidence, mode: "LIVE" } }), `/api/v1/public/settlements/${hash}`);
 });

@@ -121,6 +121,10 @@ export function decision(r: SettlementReceipt): string {
   }
 }
 
+/** The same evidence as JSON. A recorded receipt never points at the live read. */
+export const jsonHref = (r: SettlementReceipt) =>
+  `${r.evidence.mode === "LIVE" ? "/api/v1/public/settlements" : "/recorded"}/${r.source.txHash}`;
+
 /** The four questions a payment reviewer has to answer. */
 export function answers(r: SettlementReceipt): [string, string][] {
   const d = r.amounts.decimals;
