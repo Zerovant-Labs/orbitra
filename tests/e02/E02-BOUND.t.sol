@@ -3,6 +3,10 @@ pragma solidity 0.8.30;
 
 import {VaultFixture, VMF} from "./E02-INV.t.sol";
 
+interface VmRevert {
+    function mockCallRevert(address target, bytes calldata data, bytes calldata revertData) external;
+}
+
 /// Deterministic recovery edges that the other e02 tests reach only by fuzzing, or not at all.
 contract VaultRecoveryEdgeTest is VaultFixture {
     bytes32 private constant D = keccak256("digest");
@@ -41,6 +45,28 @@ contract VaultRecoveryEdgeTest is VaultFixture {
         VMF.warp(START + 86401);
         _expect13OnRetryAndReclaim(2);
         require(token.balanceOf(ALICE) == 0 && token.balanceOf(address(ref)) == 1e6, "paid twice");
+    }
+
+    /// Only capacity rejection (15) skips the delay: any other destination revert grants nothing.
+    function testOtherRevertsGrantNoEarlyReclaim() external {
+        _fund(1e6);
+        bytes[3] memory reverts = [_err(14), bytes(""), abi.encodeWithSignature("Error(string)", "paused")];
+        VMF.warp(START + 86399);
+        for (uint256 i; i < reverts.length; i++) {
+            VmRevert(address(VMF)).mockCallRevert(address(ref), abi.encodeWithSelector(ref.deposit.selector), reverts[i]);
+            VMF.prank(ALICE);
+            (bool ok,) = address(vault).call(abi.encodeCall(vault.execute, (D, 1)));
+            require(!ok, "revert swallowed");
+            (,,,, uint32 lastAttempt, uint8 state) = vault.claims(D);
+            require(state == 1 && lastAttempt == 0, "claim moved");
+            VMF.prank(ALICE);
+            VMF.expectRevert(_err(13));
+            vault.reclaim(D);
+        }
+        VMF.warp(START + 86400);
+        VMF.prank(ALICE);
+        vault.reclaim(D);
+        require(token.balanceOf(ALICE) == 1e6, "not paid");
     }
 
     function testNoSecondReclaimAfterRejectionBeforeTimeout() external {

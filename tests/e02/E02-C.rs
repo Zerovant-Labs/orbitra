@@ -564,6 +564,45 @@ fn generic_action_revert_forces_reconciliation_not_recovery() {
     assert_eq!(state.action, ActionState::ActionPending);
     assert_eq!(state.recovery, Some(ClaimState::Funded));
     assert_eq!(state.last_attempt, 0);
+    // Not even the elapsed timelock opens an app action on unreconciled evidence.
+    let elig = eligible(&state, t0 + RECOVERY_TIMEOUT_SECONDS).unwrap();
+    assert!(!elig.retry_eligible && !elig.reclaim_eligible);
+}
+
+#[test]
+fn capacity_rejection_15_is_reclaimable_without_waiting() {
+    use crate::{reduce, FactKind, ReducerInput};
+    let t0 = 1_700_000_000;
+    let mut state = make_funded_claim_state(12, t0, 995_000);
+    state.action = ActionState::ActionPending;
+    state.last_attempt = 0;
+    let rejected = ReducerInput {
+        event_key: set07_hash(0x94),
+        payload_hash: set07_hash(0x95),
+        org_id: state.spec.org_id.clone(),
+        treasury_id: state.spec.treasury_id.clone(),
+        subject_id: state.spec.intent_id.clone(),
+        expected_revision: None,
+        evidence_id: set07_hash(0x96),
+        attempt: 1,
+        height: 10,
+        position: 0,
+        effective_at: "2026-12-21T00:00:00Z".to_owned(),
+        observed_at: "2026-12-21T00:00:01Z".to_owned(),
+        kind: FactKind::ActionFailed {
+            attempt: 1,
+            code: 15,
+            native_fee: None,
+        },
+    };
+    reduce(&mut state, std::slice::from_ref(&rejected)).expect("rejection reduces");
+    let elig = eligible(&state, t0 + 1).unwrap();
+    assert!(elig.retry_eligible && elig.reclaim_eligible, "{elig:?}");
+    // A repeated callback changes nothing.
+    let ledger = state.ledger.entries().len();
+    reduce(&mut state, &[rejected]).expect("repeat is inert");
+    assert_eq!(state.ledger.entries().len(), ledger);
+    assert!(!state.reconciliation_required);
 }
 
 // Golden: plan digest is legs_digest of spec/fixtures/intent-v2/golden.json case 0 (scripts/validate-spec.py); leg ids are

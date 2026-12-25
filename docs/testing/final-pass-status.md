@@ -1,5 +1,7 @@
 # Final pass status
 
+Dated register for base `c6f3806`. Retry and a no-manual-step inbound run were recorded after it ([web verification](web-verification.md)). Current work is in [full-orbit-status.md](full-orbit-status.md).
+
 Recorded 2026-12-24T17:18Z on base `c6f38062d811fcb59f178ea94e4f846890926dd2`. **public testnet; unaudited; test assets only.**
 
 Owners: W1 policy and contracts, W2 settlement and recovery, W3 routes, W4 API, indexer, auth and data, W5 web, W6 integration, docs and release checks. This split is W6's assignment and can be changed by the coordinator. No item is `VERIFIED`: none has new proof and an independent reviewer yet. For every row: lease none, reviewer none, proof link none unless named.

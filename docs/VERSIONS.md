@@ -1,10 +1,10 @@
 # Version matrix
 
-As of 2026-12-24. Each column is a separate claim. "Merged" means on `main` (PR 45). The reclaim fixes after PR 45 are not yet merged. Nothing below is independently accepted.
+As of 2026-12-25. Each column is a separate claim. "Merged" means on `main` (PR 49, `6f08401`), including the reclaim and retry fixes. Nothing below is independently accepted.
 
 | Component | Version | Merged | Locally tested | Deployed | Exercised on testnet | Accepted |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Source (`main`) | `c6f3806` (PR 48) | Yes | [final pass status](testing/final-pass-status.md) | Revision on the public host not recorded | Web CCTP runs on earlier builds | No |
+| Source (`main`) | `6f08401` (PR 49) | Yes | [final pass status](testing/final-pass-status.md) covers the earlier `c6f3806` | Revision on the public host not recorded | Web CCTP runs on earlier builds | No |
 | Source (R4) | `991db62` (PR 45) | Yes | R4 local records in [`evidence/lead/r4/`](../evidence/lead/r4/) | Not as a release | Policy contracts and one CCTP round trip (below) | No: [release review](../evidence/lead/r4/release.md) says NOT RELEASABLE at `b10b454` |
 | Backend | workspace `0.1.0` | Yes | R4 task records in [`evidence/r4/tasks/`](../evidence/r4/tasks/) | Revision on the public host not recorded | R2.1 cases `L01`-`L08`; R3 partial | No |
 | Web | workspace package | Yes | Same records | Revision on the public host not recorded | R2.1 and partial R3 | No |
@@ -19,5 +19,7 @@ As of 2026-12-24. Each column is a separate claim. "Merged" means on `main` (PR 
 | Proof matrix | [`evidence/proof-matrix.json`](../evidence/proof-matrix.json) | Yes | `verify` fails: `RELEASE_STOP`, digests predate later changes | n/a | n/a | No |
 
 R4 has no LayerZero or Axelar proof. A run through the web app, API and indexer on testnet is in the [web verification record](testing/web-verification.md); it is not release evidence. There is one [policy upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) with one admin key and no holds or claims.
+
+The web runs include one recovery retry and one Sepolia to Stellar transfer with no manual step, both on 2026-12-24 with a scripted wallet. The retry used a second API and indexer. The signed [`web-release.json`](../evidence/e01/testnet/web-release.json) predates both and does not cover them.
 
 PR 42 and PR 43 merged the `/judge` preview, `/verify`, status page health reporting and the audit fixes listed in [LIMITATIONS](LIMITATIONS.md#5-audit-finding-dispositions). Their deployment to the public host is not recorded.
