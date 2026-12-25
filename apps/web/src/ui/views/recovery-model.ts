@@ -18,7 +18,7 @@ export function recoveryReason(code: string): string {
 
 // The deposit contract's capacity is immutable, so a rejected amount is rejected on every retry.
 export const CAPACITY_REJECTED_REASON =
-  "The deposit contract rejected this amount as above its fixed capacity, so a retry cannot succeed. Reclaim the funds to the beneficiary.";
+  "A deposit attempt left this claim unspent. That points to the deposit contract's fixed capacity (inferred from vault state; no reason code was read), so a retry is not offered. Reclaim the funds to the beneficiary.";
 
 export function recoveryActions(input: {
   mayRetry: boolean;
@@ -27,14 +27,14 @@ export function recoveryActions(input: {
   reclaimAllowed: boolean;
   /** A retry or reclaim is already being prepared or awaits signature. */
   busy: boolean;
-  /** null when chain time is unknown: the API flag and the contract then decide. */
+  /** null when the vault claim or chain time is unread: nothing is offered. */
   timelockElapsed: boolean | null;
   /** The vault recorded a capacity rejection for this claim. */
   capacityRejected?: boolean;
 }): { retry: boolean; reclaim: boolean } {
   return {
-    retry: !input.busy && !input.capacityRejected && input.retryAllowed && input.mayRetry,
-    reclaim: !input.busy && input.reclaimAllowed && input.mayReclaim && input.timelockElapsed !== false,
+    retry: !input.busy && input.timelockElapsed !== null && !input.capacityRejected && input.retryAllowed && input.mayRetry,
+    reclaim: !input.busy && input.reclaimAllowed && input.mayReclaim && input.timelockElapsed === true,
   };
 }
 
@@ -71,6 +71,27 @@ export async function fetchChainTimeMs(
 
 /** R2.1 manifest vault: where claims of a treasury without its own CCTP rail vault live. */
 export const ORBITRA_VAULT_ADDRESS = process.env.NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS || "0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe";
+
+/** A claim amount from the API that is a whole number above zero. */
+export const hasRemaining = (amount: string | undefined): boolean => /^[0-9]*[1-9][0-9]*$/.test(amount ?? "");
+
+/**
+ * The vaults that can hold this treasury's claims. The shared vault only when the treasury is known to
+ * have none of its own; an unread treasury on testnet means no vault, so the claim stays unknown.
+ */
+export async function claimVaults(
+  mode: "LOCAL" | "TESTNET",
+  treasury: string | undefined,
+  readOwn: (treasury: string) => Promise<string | null>
+): Promise<string[]> {
+  if (mode === "LOCAL") return [ORBITRA_VAULT_ADDRESS];
+  if (!treasury) return [];
+  try {
+    return [(await readOwn(treasury)) ?? ORBITRA_VAULT_ADDRESS];
+  } catch {
+    return [];
+  }
+}
 
 type VaultClaim = { fundedAtMs: number; recoverable: boolean; capacityRejected: boolean };
 
