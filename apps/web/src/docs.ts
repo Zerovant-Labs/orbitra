@@ -352,6 +352,48 @@ export const LIVE_TESTNET_CONTRACTS: readonly LiveTestnetContract[] = [
     explorerUrl: "https://sepolia.etherscan.io/address/0x2f8019418101851d400B7dF352040E9d65F81D0b",
     detail: "Remote token of ORBAX asset CBDEHONV... Tested with the Stellar CLI, not configured in the app.",
   },
+  {
+    label: "TreasuryPolicy, LayerZero (2026-12-26)",
+    chain: "stellar:testnet",
+    address: "CBZO4NGZJA5UCWCT54KL5MFQLGJR5PMGH3CVJA3UFOWBUG3OAV2MC7EB",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBZO4NGZJA5UCWCT54KL5MFQLGJR5PMGH3CVJA3UFOWBUG3OAV2MC7EB",
+    detail: "LayerZero treasury created through the web app.",
+  },
+  {
+    label: "RailLayerzero (2026-12-26)",
+    chain: "stellar:testnet",
+    address: "CAOU3L5KR4BTPABLNMVFGTH74XUTC6LCYXILITFIE3WPW5KBZ2PETA2K",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CAOU3L5KR4BTPABLNMVFGTH74XUTC6LCYXILITFIE3WPW5KBZ2PETA2K",
+    detail: "LayerZero rail bound to that treasury. Configured in the app.",
+  },
+  {
+    label: "OrbitraTestOFT (2026-12-26)",
+    chain: "eip155:11155111",
+    address: "0x50B497Eb474bF1989DF9bd0f0EBA6208B8E2D350",
+    explorerUrl: "https://sepolia.etherscan.io/address/0x50B497Eb474bF1989DF9bd0f0EBA6208B8E2D350",
+    detail: "ORBLZ peer of that rail. Configured in the app.",
+  },
+  {
+    label: "TreasuryPolicy, Axelar (2026-12-26)",
+    chain: "stellar:testnet",
+    address: "CBSPLLAOLEY2AEYMXYXT7NGZD5GE35HKCG6K5HAQ4QLSKFIZ3UQLE45E",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CBSPLLAOLEY2AEYMXYXT7NGZD5GE35HKCG6K5HAQ4QLSKFIZ3UQLE45E",
+    detail: "Axelar treasury created through the web app.",
+  },
+  {
+    label: "RailAxelar (2026-12-26)",
+    chain: "stellar:testnet",
+    address: "CCFOTSI62SW5PJ47GFWJKV76BEMU766UYTATOFLO2OR4WMLQNEFQG5OX",
+    explorerUrl: "https://stellar.expert/explorer/testnet/contract/CCFOTSI62SW5PJ47GFWJKV76BEMU766UYTATOFLO2OR4WMLQNEFQG5OX",
+    detail: "Axelar rail bound to that treasury. Configured in the app.",
+  },
+  {
+    label: "ORBAX InterchainToken (2026-12-26)",
+    chain: "eip155:11155111",
+    address: "0x11E2d9C7f2f50D03688D3BC0D10A524C7a694300",
+    explorerUrl: "https://sepolia.etherscan.io/address/0x11E2d9C7f2f50D03688D3BC0D10A524C7a694300",
+    detail: "Remote token of ORBAX asset CCQNIZ7C... Configured in the app.",
+  },
 ];
 
 export const LIVE_TESTNET_PROOFS: readonly LiveTestnetProof[] = [
