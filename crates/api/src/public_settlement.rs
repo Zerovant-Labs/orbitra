@@ -13,7 +13,7 @@ use axum::routing::get;
 use axum::{Extension, Json};
 use orbitra_rail_cctp::message::{
     decode_stellar_strkey, hex_encode_prefixed as hex, stellar_to_message_units,
-    stellar_usdc_sac_b32, validate_outbound_message, CctpError, CctpV2Message,
+    stellar_usdc_sac_b32, validate_outbound_message, CctpError, CctpV2Message, Orb1Hook,
     OutboundMessageContext, StellarAddressKind, STELLAR_USDC_ASSET_ID,
 };
 use orbitra_rail_cctp::observe::{
@@ -41,6 +41,7 @@ const RECOVERY_DELAY_SECS: u64 = 86_400;
 // the mint are recoverable from it; configure a paid archive URL or index vault events.
 const PRIMARY_PAGES: (u64, u64) = (10_000, 20);
 const ARCHIVE_PAGES: (u64, u64) = (100, 60);
+const LOG_PAGES_IN_FLIGHT: usize = 8;
 
 /// Operator-configured upstream hosts.
 pub struct Sources {
@@ -316,23 +317,25 @@ impl Sources {
         }
     }
 
-    async fn rpc_at(&self, host: &str, method: &str, params: &Value) -> Result<Value, Stop> {
+    fn rpc_at(
+        &self,
+        host: &str,
+        method: &str,
+        params: &Value,
+    ) -> impl std::future::Future<Output = Result<Value, Stop>> + Send + 'static {
         let call = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let res = self
-            .http
-            .post(host)
-            .json(&call)
-            .send()
-            .await
-            .map_err(|_| RPC_DOWN)?;
-        if !res.status().is_success() {
-            return Err(RPC_DOWN);
+        let request = self.http.post(host).json(&call);
+        async move {
+            let res = request.send().await.map_err(|_| RPC_DOWN)?;
+            if !res.status().is_success() {
+                return Err(RPC_DOWN);
+            }
+            let mut body: Value = res.json().await.map_err(|_| RPC_DOWN)?;
+            if !body["error"].is_null() {
+                return Err(RPC_DOWN);
+            }
+            body.get_mut("result").map(Value::take).ok_or(RPC_DOWN)
         }
-        let mut body: Value = res.json().await.map_err(|_| RPC_DOWN)?;
-        if !body["error"].is_null() {
-            return Err(RPC_DOWN);
-        }
-        body.get_mut("result").map(Value::take).ok_or(RPC_DOWN)
     }
 
     async fn view(
@@ -407,42 +410,47 @@ impl Sources {
         let [_, _, applied, reclaimed] = q.topics;
         let mut events: BTreeMap<(u64, u64), Value> = BTreeMap::new();
         let mut from = q.start;
-        for page in 0.. {
-            if from > q.finalized {
-                break;
-            }
-            if page == limit {
+        let mut pages = 0;
+        while from <= q.finalized {
+            if pages == limit {
                 return Err((UNAVAILABLE, "The vault history is too long to read here."));
             }
-            let to = q.finalized.min(from + size - 1);
-            let logs = self
-                .rpc_at(
+            let mut batch = tokio::task::JoinSet::new();
+            while from <= q.finalized && pages < limit && batch.len() < LOG_PAGES_IN_FLIGHT {
+                let to = q.finalized.min(from + size - 1);
+                batch.spawn(self.rpc_at(
                     host,
                     "eth_getLogs",
                     &json!([{"address": q.vault, "fromBlock": format!("0x{from:x}"),
                         "toBlock": format!("0x{to:x}"), "topics": [q.topics, q.digest]}]),
-                )
-                .await
-                .map_err(|_| NO_HISTORY)?;
-            for log in logs.as_array().ok_or(NO_HISTORY)? {
-                // The filter is only a request: check emitter, digest, finality and removal again.
-                let (Some(block), Some(index)) =
-                    (quantity(&log["blockNumber"]), quantity(&log["logIndex"]))
-                else {
-                    continue;
-                };
-                if log["removed"] == true
-                    || block > q.finalized
-                    || !same(&log["address"], q.vault)
-                    || !same(&log["topics"][1], q.digest)
-                {
-                    continue;
-                }
-                if events
-                    .insert((block, index), log.clone())
-                    .is_some_and(|old| old["topics"] != log["topics"] || old["data"] != log["data"])
-                {
-                    return Err(MISMATCH);
+                ));
+                from = to + 1;
+                pages += 1;
+            }
+            while let Some(page) = batch.join_next().await {
+                let logs = page.map_err(|_| NO_HISTORY)?.map_err(|_| NO_HISTORY)?;
+                for log in logs.as_array().ok_or(NO_HISTORY)? {
+                    // The filter is only a request: check emitter, digest, finality and removal again.
+                    let (Some(block), Some(index)) =
+                        (quantity(&log["blockNumber"]), quantity(&log["logIndex"]))
+                    else {
+                        continue;
+                    };
+                    if log["removed"] == true
+                        || block > q.finalized
+                        || !same(&log["address"], q.vault)
+                        || !same(&log["topics"][1], q.digest)
+                    {
+                        continue;
+                    }
+                    if events
+                        .insert((block, index), log.clone())
+                        .is_some_and(|old| {
+                            old["topics"] != log["topics"] || old["data"] != log["data"]
+                        })
+                    {
+                        return Err(MISMATCH);
+                    }
                 }
             }
             // Spent and reclaimed are final: nothing can follow them.
@@ -452,7 +460,6 @@ impl Sources {
             {
                 break;
             }
-            from = to + 1;
         }
         Ok(events)
     }
@@ -552,10 +559,14 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
         r["source"]["status"] = json!("FAILED");
         return Ok(());
     }
-    let (status, ops) = sources
-        .get(format!("{url}/operations?limit=20"))
-        .await
-        .map_err(|()| HORIZON_DOWN)?;
+    let (ops, iris) = tokio::join!(
+        sources.get(format!("{url}/operations?limit=20")),
+        sources.get(format!(
+            "{}/v2/messages/27?transactionHash={hash}",
+            sources.iris
+        )),
+    );
+    let (status, ops) = ops.map_err(|()| HORIZON_DOWN)?;
     let ops = ops["_embedded"]["records"]
         .as_array()
         .filter(|_| status == 200)
@@ -600,13 +611,7 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
         UNAVAILABLE,
         "Circle's attestation service could not be read.",
     );
-    let (status, iris) = sources
-        .get(format!(
-            "{}/v2/messages/27?transactionHash={hash}",
-            sources.iris
-        ))
-        .await
-        .map_err(|()| IRIS_DOWN)?;
+    let (status, iris) = iris.map_err(|()| IRIS_DOWN)?;
     if status == 404 || (status == 200 && iris["messages"].as_array().is_some_and(Vec::is_empty)) {
         r["delivery"]["state"] = json!("PENDING");
         return Err((PENDING, "Circle has not published this burn yet."));
@@ -624,22 +629,20 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
     r["evidence"]["finalizedBlock"] = json!(finalized);
     let vault = hex(&msg.destination_caller[12..]);
     let first = |w: Vec<[u8; 32]>| w[0];
-    let source_treasury = first(
-        sources
-            .view(&vault, "sourceTreasury()", "", finalized)
-            .await?,
-    );
-    let target = word_address(&first(
-        sources
-            .view(&vault, "referenceDeposit()", "", finalized)
-            .await?,
-    ));
-    let token = word_address(&first(
-        sources.view(&vault, "token()", "", finalized).await?,
-    ));
-    let transmitter = word_address(&first(
-        sources.view(&vault, "transmitter()", "", finalized).await?,
-    ));
+    let digest = hex(&Orb1Hook::decode(&msg.body.hook_data)
+        .map_err(|_| MISMATCH)?
+        .digest);
+    let (source_treasury, target, token, transmitter, claim) = tokio::try_join!(
+        sources.view(&vault, "sourceTreasury()", "", finalized),
+        sources.view(&vault, "referenceDeposit()", "", finalized),
+        sources.view(&vault, "token()", "", finalized),
+        sources.view(&vault, "transmitter()", "", finalized),
+        sources.view(&vault, "claims(bytes32)", &digest[2..], finalized),
+    )?;
+    let source_treasury = first(source_treasury);
+    let target = word_address(&first(target));
+    let token = word_address(&first(token));
+    let transmitter = word_address(&first(transmitter));
     if token != USDC {
         return Err(MISMATCH);
     }
@@ -661,7 +664,6 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
         sources.view(&target, "capacity()", "", finalized).await?,
     ))
     .ok_or(BAD_VAULT_DATA)?;
-    let digest = hex(&hook.digest);
     let beneficiary = hex(&hook.beneficiary);
     let (fee, net) = (
         msg.body.fee_executed,
@@ -675,9 +677,6 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
     r["delivery"]["state"] = json!("ATTESTED");
     r["delivery"]["nonce"] = json!(hex(&msg.nonce));
 
-    let claim = sources
-        .view(&vault, "claims(bytes32)", &digest[2..], finalized)
-        .await?;
     let [claim_beneficiary, claim_token, claim_net, funded_at, last_attempt, state] = claim[..]
     else {
         return Err(BAD_VAULT_DATA);
@@ -723,10 +722,12 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
     }
 
     // Vault events for this digest, from the mint to the finalized height.
-    let start = match mint_tx {
-        Some(tx) => {
-            quantity(&sources.final_receipt(tx, finalized).await?["blockNumber"]).ok_or(RPC_DOWN)?
-        }
+    let mint = match mint_tx {
+        Some(tx) => Some(sources.final_receipt(tx, finalized).await?),
+        None => None,
+    };
+    let start = match &mint {
+        Some(rc) => quantity(&rc["blockNumber"]).ok_or(RPC_DOWN)?,
         None => finalized.saturating_sub(PRIMARY_PAGES.0 - 1),
     };
     let topics = [
@@ -796,7 +797,10 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
         _ => return Err(MISMATCH),
     };
     // The funding transaction must be the one that consumed this Circle nonce.
-    let rc = sources.final_receipt(funded_tx, finalized).await?;
+    let rc = match mint {
+        Some(rc) if mint_tx == Some(funded_tx) => rc,
+        _ => sources.final_receipt(funded_tx, finalized).await?,
+    };
     let received = keccak("MessageReceived(address,uint32,bytes32,bytes32,uint32,bytes)");
     let nonce = hex(&msg.nonce);
     if !rc["logs"].as_array().into_iter().flatten().any(|l| {
