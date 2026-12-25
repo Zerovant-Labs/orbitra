@@ -407,6 +407,12 @@ if [[ "$DEPLOY_RAIL_AXELAR" -eq 1 ]]; then
 fi
 
 PREDICTED_POLICY_ID="PENDING_DEPLOYMENT"
+# Rails bind the treasury at construction, so its ID must be known before it is deployed.
+if [[ "$EXECUTE" -eq 1 ]]; then
+  PREDICTED_POLICY_ID="$(stellar contract id wasm --salt "$POLICY_SALT" --source-account "$SOURCE_ACCOUNT" \
+    --rpc-url "$RPC_URL" --network-passphrase "$NETWORK_PASSPHRASE")"
+  validate_stellar_contract_id "$PREDICTED_POLICY_ID" "predicted TreasuryPolicy"
+fi
 PREDICTED_CCTP_ID="null"
 PREDICTED_LZ_ID="null"
 PREDICTED_AXELAR_ID="null"
@@ -617,6 +623,8 @@ if [[ "$EXECUTE" -eq 1 ]]; then
     --rails "$SLOTS_JSON" | tail -n1 | tr -d '[:space:]')"
   validate_stellar_contract_id "$DEPLOYED_POLICY_ID" "deployed TreasuryPolicy"
   assert_not_reused "$DEPLOYED_POLICY_ID" "deployed TreasuryPolicy"
+  [[ "$DEPLOYED_POLICY_ID" == "$PREDICTED_POLICY_ID" ]] || \
+    die "TreasuryPolicy ${DEPLOYED_POLICY_ID} is not the ${PREDICTED_POLICY_ID} the rails were bound to"
   ENTRY_STATUS="DEPLOYED"
 else
   DEPLOYED_POLICY_ID="PENDING_DEPLOYMENT"
