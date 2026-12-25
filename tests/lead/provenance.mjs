@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -91,4 +92,19 @@ test("tampered recorded digest is detected", () => {
   const rec = computeMatrix(root);
   rec.components.code.digest = "0".repeat(64);
   assert.equal(verifyMatrix(root, rec).failures[0].component, "code");
+});
+
+test("git-ignored generated files are not bound; tracked and env files still are", () => {
+  const root = fixture();
+  const write = (p, c) => { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), c); };
+  write(".gitignore", "test_snapshots/\n.env.*\n");
+  write("contracts/c/test_snapshots/tracked.json", "{}\n");
+  execFileSync("git", ["-C", root, "init", "-q"]);
+  execFileSync("git", ["-C", root, "add", "-f", "contracts/c/test_snapshots/tracked.json"]);
+  const rec = computeMatrix(root);
+  write("contracts/c/test_snapshots/generated.json", "{}\n");
+  assert.equal(verifyMatrix(root, rec).ok, true);
+  write("contracts/c/test_snapshots/tracked.json", "{\"x\":1}\n");
+  write("crates/a/.env.local", "A=1\n");
+  assert.deepEqual(verifyMatrix(root, rec).failures.map((f) => f.component), ["code", "contract"]);
 });

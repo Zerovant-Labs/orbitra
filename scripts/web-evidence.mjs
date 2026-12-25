@@ -23,13 +23,18 @@ async function readChain(network, hash) {
     if (r.successful !== true) throw new Error(`Stellar ${hash} not successful`);
     return { height: r.ledger, to: null, at: r.created_at };
   }
-  const res = await fetch(manifest.runtime.sepoliaRpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [hash] }),
-  });
-  const r = (await res.json()).result;
-  if (r?.status !== "0x1") throw new Error(`Sepolia ${hash} not successful`);
+  const receipt = async (url) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [hash] }),
+    });
+    return (await res.json()).result;
+  };
+  // Public RPCs prune history and answer null; only then ask the archive host. A found receipt is never overridden.
+  const r = (await receipt(manifest.runtime.sepoliaRpcUrl)) ?? (await receipt(process.env.ORBITRA_SEPOLIA_ARCHIVE_RPC_URL || "https://sepolia.drpc.org"));
+  if (!r) throw new Error(`Sepolia ${hash} receipt unavailable on both RPCs`);
+  if (r.status !== "0x1") throw new Error(`Sepolia ${hash} not successful`);
   return { height: Number(r.blockNumber), to: r.to };
 }
 
