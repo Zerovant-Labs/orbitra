@@ -2018,15 +2018,16 @@ pub async fn snapshot_pre_burn(
     tx.commit().await.map_err(|e| e.to_string())
 }
 
-/// A burn is already recorded for this intent when any non-failed Stellar dispatch attempt exists.
+/// A burn is already recorded for this intent when any non-failed dispatch attempt exists on the
+/// `burn` network.
 /// `Some(true)` = a prior attempt has no tx hash (outcome unknown), `Some(false)` = known burn.
-pub fn burn_already_recorded(agg: &IntentAggregate) -> Option<bool> {
+pub fn burn_already_recorded(agg: &IntentAggregate, burn: &NetworkId) -> Option<bool> {
     let prior: Vec<_> = agg
         .attempts
         .iter()
         .filter(|a| {
             a.phase == Phase::Dispatch
-                && a.network == NetworkId::StellarTestnet
+                && &a.network == burn
                 && a.state != AttemptState::FailedSource
         })
         .collect();
@@ -2035,10 +2036,7 @@ pub fn burn_already_recorded(agg: &IntentAggregate) -> Option<bool> {
     }
     let hashless = prior.iter().any(|a| {
         !(matches!(a.state, AttemptState::Submitted | AttemptState::Finalized)
-            && agg
-                .chain_txs
-                .iter()
-                .any(|t| t.network == NetworkId::StellarTestnet))
+            && agg.chain_txs.iter().any(|t| &t.network == burn))
     });
     Some(hashless)
 }

@@ -245,6 +245,7 @@ pub async fn broadcast_preparation(
                     && p.tx_hash.is_none()
             })
             .map(|p| p.subject_id.clone())
+            .filter(|id| s.intents.contains_key(id))
     };
     if let Some(intent_id) = unsent_dispatch {
         crate::intents::require_intent_capacity(

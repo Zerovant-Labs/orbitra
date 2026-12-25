@@ -1368,6 +1368,18 @@ pub async fn approve_intent(
     Ok(json_private_response(StatusCode::OK, &prepared))
 }
 
+/// The inbound burn is signed by an external EVM wallet and nothing on chain makes it one-shot, so
+/// a prepared one without a hash counts as possibly sent.
+fn inbound_burn_unknown(trace_id: &str) -> ApiError {
+    crate::treasury::api_error(
+        StatusCode::CONFLICT,
+        orbitra_rail_common::ErrorCode::SubmissionUnknown,
+        "A burn was already prepared for this intent and may have been sent.",
+        "Check your Sepolia wallet and do not sign again. If nothing was sent, void this intent if it holds budget and create a new one.",
+        trace_id.into(),
+    )
+}
+
 /// `void` also covers intents cancelled off-chain whose hold the contract still carries;
 /// simulation refuses it when nothing is left to void.
 /// A second payload for a step that already has a sent transaction could move the funds twice
@@ -1379,11 +1391,18 @@ fn refuse_resubmit(
     phase: &Phase,
     trace_id: &str,
 ) -> Result<(), ApiError> {
+    let inbound_burn = *phase == Phase::Dispatch
+        && s.intents
+            .get(intent_id)
+            .is_some_and(|a| a.bound.route == route_code(&RouteId::CctpSepoliaStellarUsdcV1));
     for p in s.preparations.values() {
         if p.subject_id != intent_id || &p.phase != phase || p.projection_state == "FAILED" {
             continue;
         }
         let Some(hash) = p.tx_hash.as_deref() else {
+            if inbound_burn {
+                return Err(inbound_burn_unknown(trace_id));
+            }
             continue;
         };
         let lease = s.broadcast_leases.get(&p.id).map(|l| l.state.as_str());
@@ -2043,12 +2062,16 @@ pub async fn prepare_intent(
         };
         // Burn once, atomically: the early check above read a snapshot, so two concurrent prepares can
         // both pass it. Re-check under the write lock that also pushes the attempt.
-        if body.phase == Phase::Dispatch && quote.route == RouteId::CctpStellarSepoliaUsdcV1 {
+        let inbound = quote.route == RouteId::CctpSepoliaStellarUsdcV1;
+        if body.phase == Phase::Dispatch
+            && (inbound || quote.route == RouteId::CctpStellarSepoliaUsdcV1)
+        {
             let prior = s
                 .intents
                 .get(intent_id)
-                .and_then(crate::rails::burn_already_recorded);
+                .and_then(|a| crate::rails::burn_already_recorded(a, &prep_network));
             match prior {
+                Some(true) if inbound => return Err(inbound_burn_unknown(trace_id)),
                 Some(true) => return Err(submission_unknown_err(trace_id)),
                 Some(false) => return Err(state_conflict(trace_id)),
                 None => {}
