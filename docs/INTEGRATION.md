@@ -81,7 +81,7 @@ node --experimental-strip-types examples/typescript/quickstart.ts health
 | `quickstart` | Create a settlement intent with the canonical Stellar Testnet USDC asset and track it |
 | `inspect` | Inspect the intent in `ORBITRA_INTENT_ID` |
 
-Live calls read `ORBITRA_API_URL`, `ORBITRA_ORIGIN`, `ORBITRA_SESSION_COOKIE`, `ORBITRA_CSRF_TOKEN`, `ORBITRA_TREASURY_ID`, `ORBITRA_ACCOUNT_ID` and `ORBITRA_POLICY_ID`. Without them the quickstart runs against local fixtures only, which is not live evidence. Full table: [examples/README.md](../examples/README.md).
+Live calls read `ORBITRA_API_URL`, `ORBITRA_ORIGIN`, `ORBITRA_SESSION_COOKIE`, `ORBITRA_CSRF_TOKEN`, `ORBITRA_TREASURY_ID`, `ORBITRA_ACCOUNT_ID`, `ORBITRA_POLICY_ID` and `ORBITRA_BENEFICIARY` (a Sepolia wallet your organization linked by signing in with it). Without them the quickstart runs against local fixtures only, which is not live evidence. Full table: [examples/README.md](../examples/README.md).
 
 ## Direct contract interaction
 
