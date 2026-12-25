@@ -155,9 +155,10 @@ test("compose.yaml matches Caddyfile topology, exposes all 4 routes + LZ/Axelar 
     "ORBITRA_LZ_SEPOLIA_OFT",
     "ORBITRA_AXELAR_ITS_CONTRACT",
     "ORBITRA_AXELAR_TOKEN_ID",
-    DEPLOYED_FACTS.railLayerzero,
-    DEPLOYED_FACTS.sepoliaOft,
-    DEPLOYED_FACTS.orbaxAssetId,
+    // compose defaults name the sets deployed on 2026-12-25; DEPLOYED_FACTS is the R2.1 record.
+    "CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD",
+    "0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96",
+    "0x1de38ff4923035a1923a87bbdc1ee92ad471c42b007ef1e3d9c4313810472934",
   ]) {
     assert.ok(composeRaw.includes(requiredVar), `compose.yaml missing ${requiredVar}`);
   }

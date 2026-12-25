@@ -635,7 +635,7 @@ export const FIXTURE_IDS = {
 } as const;
 
 export const ORBAX_STELLAR_ASSET =
-  "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
+  "stellar:testnet/credit/ORBAX:CBDEHONV64PFY7NL3E27WNSLVKDGAZ4L7X6E7LZIH3P4TGOIUZBRUL2U";
 
 export interface RoutePrecisionMeta {
   route: RouteId;
@@ -1661,10 +1661,10 @@ function destAssetForRoute(route: RouteId): string {
     return FIXTURE_IDS.usdcStellarAsset;
   }
   if (route === "oft-stellar-sepolia-orblz-v1") {
-    return "eip155:11155111/erc20/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342";
+    return "eip155:11155111/erc20/0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96";
   }
   if (route === "its-stellar-sepolia-orbax-v1") {
-    return "eip155:11155111/erc20/0xd1b6312217c8ce503be60a067a3b70a663941d8a";
+    return "eip155:11155111/erc20/0x2f8019418101851d400B7dF352040E9d65F81D0b";
   }
   return FIXTURE_IDS.usdcSepoliaAsset;
 }

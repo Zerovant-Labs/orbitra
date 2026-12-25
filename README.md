@@ -322,6 +322,20 @@ Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Demo](
 
 Runtime config binds to [`config/testnet.manifest.json`](config/testnet.manifest.json), which names the contracts used by the web app on 2026-12-23 and 2026-12-24 (spec digest `ccbe3abfe99b...`). See [current addresses](docs/reference/contract-addresses.md#current-manifest-2026-12-24). The table below is the dated R2.1 set in [`config/testnet.r2.1.manifest.json`](config/testnet.r2.1.manifest.json). Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/demo/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
 
+Newer contracts, deployed on 2026-12-25 UTC and named by the manifest. The table below them is the R2.1 set that the recorded proofs and the public site use.
+
+| Component | Network | Address |
+| :--- | :--- | :--- |
+| `RailCctp` | `stellar:testnet` | [`CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS`](https://stellar.expert/explorer/testnet/contract/CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS) |
+| `TreasuryPolicy` (LayerZero) | `stellar:testnet` | [`CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC`](https://stellar.expert/explorer/testnet/contract/CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC) |
+| `RailLayerzero` | `stellar:testnet` | [`CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD`](https://stellar.expert/explorer/testnet/contract/CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD) |
+| `ORBLZ` SAC | `stellar:testnet` | [`CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO`](https://stellar.expert/explorer/testnet/contract/CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO) |
+| `OrbitraTestOFT` | `eip155:11155111` | [`0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96`](https://sepolia.etherscan.io/address/0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96) |
+| `TreasuryPolicy` (Axelar) | `stellar:testnet` | [`CCWKONMYEMDF7N5TDNHWB6CBUMJRDF3HPG43POOMSBF2DKWA47TOMQOX`](https://stellar.expert/explorer/testnet/contract/CCWKONMYEMDF7N5TDNHWB6CBUMJRDF3HPG43POOMSBF2DKWA47TOMQOX) |
+| `RailAxelar` | `stellar:testnet` | [`CD66YZDOIBTGKN3ADUWWTQDH3H3MQ3VENUUJV2F77QEK66QI5T3GMM27`](https://stellar.expert/explorer/testnet/contract/CD66YZDOIBTGKN3ADUWWTQDH3H3MQ3VENUUJV2F77QEK66QI5T3GMM27) |
+| `ORBAX` ITS | `stellar:testnet` | [`CBDEHONV64PFY7NL3E27WNSLVKDGAZ4L7X6E7LZIH3P4TGOIUZBRUL2U`](https://stellar.expert/explorer/testnet/contract/CBDEHONV64PFY7NL3E27WNSLVKDGAZ4L7X6E7LZIH3P4TGOIUZBRUL2U) |
+| `ORBAX` InterchainToken | `eip155:11155111` | [`0x2f8019418101851d400B7dF352040E9d65F81D0b`](https://sepolia.etherscan.io/address/0x2f8019418101851d400B7dF352040E9d65F81D0b) |
+
 <details>
 <summary><strong>Deployed contracts</strong> (6 R2.1 Soroban, 4 EVM + partial R3 isolated contract)</summary>
 
