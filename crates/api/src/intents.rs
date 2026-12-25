@@ -10,7 +10,7 @@ use crate::prep_r3::{
 use crate::treasury::{
     action_code, append_audit, auth_mutation, auth_read_fresh, check_treasury_exists,
     derive_scoped_hash, derive_scoped_uuid, encode_snapshot_cursor, evaluate_policy_predicates,
-    is_in_flight, json_private_response, lookup_idem, network_str, page_response,
+    is_in_flight, json_private_response, limit_reasons, lookup_idem, network_str, page_response,
     parse_canonical_amount, parse_evm_bytes, parse_hex32, parse_rfc3339_utc_seconds,
     parse_snapshot_query, parse_uuid_bytes, post_ledger, push_intent_transition, push_len_bytes,
     route_code, save_idem, serialize_json_str, stale_quote, state_conflict, submission_unknown_err,
@@ -1134,7 +1134,8 @@ pub async fn approve_intent(
         return Ok(cached);
     }
     if body.approve {
-        require_payable_policy(backend, &ctx.session.user.org_id, intent_id, trace_id)?;
+        let org = &ctx.session.user.org_id;
+        require_payable_policy(backend, org, intent_id, auth.now_secs(), trace_id)?;
         require_intent_capacity(backend, &ctx.session.user.org_id, intent_id, trace_id).await?;
     }
 
@@ -1532,21 +1533,31 @@ fn require_linked_beneficiary(
     ))
 }
 
-/// `approve` on chain checks neither the per-payment cap nor the policy version, `reserve` does:
+/// `approve` on chain checks neither the amount limits nor the policy version, `reserve` does:
 /// refuse here so no admin signs an approval that can never be reserved.
 fn require_payable_policy(
     backend: &BackendState,
     org_id: &str,
     intent_id: &str,
+    now: u64,
     trace_id: &str,
 ) -> Result<(), ApiError> {
     let s = backend.store.read().expect("backend read lock");
     let agg = check_intent_access(&s, org_id, intent_id, trace_id)?;
-    let payable = s.policies.get(&agg.intent.policy_id).is_some_and(|p| {
-        p.policy.state == PolicyState::Active
-            && parse_canonical_amount(&p.policy.rules.per_intent)
-                .is_ok_and(|cap| u128::try_from(agg.bound.gross).is_ok_and(|gross| gross <= cap))
-    });
+    let payable = s
+        .policies
+        .get(&agg.intent.policy_id)
+        .zip(s.treasuries.get(&agg.intent.treasury_id))
+        .is_some_and(|(p, t)| {
+            let gross = u128::try_from(agg.bound.gross).unwrap_or(0);
+            let asset = &agg.bound.source_asset;
+            let (over, _) = limit_reasons(&s, t, &p.policy.rules, asset, gross, now);
+            // Assisted funding is never reserved, so only its per-payment cap applies.
+            p.policy.state == PolicyState::Active
+                && over
+                    .iter()
+                    .all(|r| agg.assisted_funding && *r != "EXCEEDS_PER_INTENT_LIMIT")
+        });
     if payable {
         Ok(())
     } else {
@@ -5242,6 +5253,33 @@ mod tests {
             let (status, txt) = post(format!("intents/{}/approvals", digest.0), n, body).await;
             assert_eq!(status, 422, "approve {per_intent} {state:?}: {txt}");
             assert!(txt.contains("POLICY_DENIED"), "{txt}");
+        }
+
+        // Nor when today's spend or lifetime exposure leaves no room: only `reserve` checks those on chain.
+        let (held_id, held_digest) = {
+            let s = backend.store.read().unwrap();
+            let mut all = s.intents.values();
+            let agg = all.find(|a| a.intent.quote_id == id(702)).unwrap();
+            (agg.intent.id.clone(), agg.intent.digest.clone())
+        };
+        let spent = (STELLAR_USDC_ASSET_ID.to_owned(), now / 86_400);
+        for (key, daily) in [(739, true), (740, false)] {
+            let set = |units: u128| {
+                let mut s = backend.store.write().unwrap();
+                let t = s.treasuries.get_mut(&tr_id).unwrap();
+                if daily {
+                    t.daily_used_by_asset_day.insert(spent.clone(), units);
+                } else {
+                    let asset = STELLAR_USDC_ASSET_ID.to_owned();
+                    t.lifetime_dispatched_by_asset.insert(asset, units);
+                }
+            };
+            set(190_000_001);
+            let body = format!(r#"{{"digest":"{held_digest}","approve":true}}"#);
+            let (status, txt) = post(format!("intents/{held_id}/approvals"), key, body).await;
+            assert_eq!(status, 422, "approve daily={daily}: {txt}");
+            assert!(txt.contains("POLICY_DENIED"), "{txt}");
+            set(0);
         }
 
         // An intent that already exists is re-checked before approval and reservation.
