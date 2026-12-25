@@ -1103,6 +1103,45 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
     assert_eq!(in_env["to"], SEPOLIA_MESSENGER);
     assert!(in_env["data"].as_str().is_some_and(|s| s.starts_with("0x")));
     let _ = STELLAR_FORWARDER;
+    // T08/T10: once the inbound burn is submitted no second burn is offered, and a plain transfer
+    // never gains a retry or reclaim.
+    let sent = authed_post_d!(
+        addr,
+        &op_a,
+        &format!("/api/v1/intents/{}/submit", in_intent.id),
+        "00000000-0000-4000-8000-4000000000a1",
+        Submit {
+            preparation_id: in_disp.id.clone(),
+            network: NetworkId::Eip15511155111,
+            tx_hash: format!("0x{}", "ab".repeat(32)),
+        }
+    );
+    assert_eq!(sent.status, StatusCode::ACCEPTED);
+    let again = authed_post_d!(
+        addr,
+        &op_a,
+        &format!("/api/v1/intents/{}/prepare", in_intent.id),
+        "00000000-0000-4000-8000-4000000000a2",
+        Prepare {
+            phase: Phase::Dispatch,
+            digest: in_intent.digest.clone(),
+        }
+    );
+    assert_eq!(again.status, StatusCode::CONFLICT, "second inbound burn");
+    let recovery = send_http_d(
+        addr,
+        "GET",
+        &format!("/api/v1/intents/{}/recovery", in_intent.id),
+        &[("Cookie", &op_a.cookie)],
+        None,
+    )
+    .await;
+    assert_eq!(recovery.status, StatusCode::OK);
+    let recovery = String::from_utf8_lossy(&recovery.body).into_owned();
+    assert!(
+        recovery.contains("\"mayRetry\":false") && recovery.contains("\"mayReclaim\":false"),
+        "{recovery}"
+    );
 
     // 6. Cross-tenant isolation & double-entry ledger balance check
     let cross_r = send_http_d(
@@ -1115,6 +1154,41 @@ async fn e06_d_full_rest_lifecycle_simulation_and_eip1193_calldata() {
     .await;
     assert_eq!(cross_r.status, StatusCode::NOT_FOUND);
     assert_eq!(cross_r.error().code, ErrorCode::NotFound);
+    let confirm = |action: &str| format!("/api/v1/intents/{}/{action}", intent.id);
+    for (n, action, body) in [
+        (1, "evaluate", serde_json::json!({"digest": intent.digest})),
+        (
+            2,
+            "approvals",
+            serde_json::json!({"digest": intent.digest, "approve": true}),
+        ),
+        (
+            3,
+            "prepare",
+            serde_json::json!({"phase": "DISPATCH", "digest": intent.digest}),
+        ),
+        (
+            4,
+            "submit",
+            serde_json::json!({"preparationId": in_disp.id, "network": "eip155:11155111", "txHash": format!("0x{}", "cd".repeat(32))}),
+        ),
+        (5, "cancel", serde_json::json!({"reason": "not mine"})),
+        (6, "retry", serde_json::json!({"digest": intent.digest})),
+        (7, "reclaim", serde_json::json!({"digest": intent.digest})),
+    ] {
+        let r = authed_post_d!(
+            addr,
+            &admin_b,
+            &confirm(action),
+            &format!("00000000-0000-4000-8000-4000000000b{n}"),
+            body.clone()
+        );
+        assert_eq!(
+            r.status,
+            StatusCode::NOT_FOUND,
+            "cross-organization {action}"
+        );
+    }
 
     let ledger_r = send_http_d(
         addr,
@@ -1460,6 +1534,106 @@ async fn live_pg_e06_d_lifecycle_and_restart_hydration() {
         LedgerEntry
     );
     assert_eq!(ledger2[0].amount, "150000000");
+    // T08: a submitted burn is never offered again, by a second live instance or after a restart.
+    let instance = |db_url: String| async move {
+        let (auth, mut b) = seed_auth_and_backend();
+        b.connect_pg(&db_url).await.expect("instance");
+        let addr = spawn_server_d(router_with_backend(auth.clone(), Some(b.clone()))).await;
+        (auth, b, addr)
+    };
+    let (auth_a, a, addr_a) = instance(db_url.clone()).await;
+    let (_, _b, addr_b) = instance(db_url.clone()).await;
+    let admin = login_d(addr_a, ORG_A, WALLET_ADMIN_A, ProofKind::Sep10).await;
+    let op = login_d(addr_a, ORG_A, WALLET_OP_A, ProofKind::Sep10).await;
+    let op_on_b = login_d(addr_b, ORG_A, WALLET_OP_A, ProofKind::Sep10).await;
+    let step = |path: &str| format!("/api/v1/intents/{}/{path}", intent.id);
+    let approve = parse_json_d!(
+        authed_post_d!(
+            addr_a,
+            &admin,
+            &step("approvals"),
+            "00000000-0000-4000-8000-500000000101",
+            ApprovalRequest {
+                digest: intent.digest.clone(),
+                approve: true,
+            }
+        ),
+        Prepared
+    );
+    a.observe_preparation_finalized(&auth_a, &approve.id, auth_a.now_secs())
+        .expect("approve");
+    let prepare = |phase| Prepare {
+        phase,
+        digest: intent.digest.clone(),
+    };
+    let reserve = parse_json_d!(
+        authed_post_d!(
+            addr_a,
+            &op,
+            &step("prepare"),
+            "00000000-0000-4000-8000-500000000102",
+            prepare(Phase::Reserve)
+        ),
+        Prepared
+    );
+    a.observe_preparation_finalized(&auth_a, &reserve.id, auth_a.now_secs())
+        .expect("reserve");
+    let dispatch = parse_json_d!(
+        authed_post_d!(
+            addr_a,
+            &op,
+            &step("prepare"),
+            "00000000-0000-4000-8000-500000000103",
+            prepare(Phase::Dispatch)
+        ),
+        Prepared
+    );
+    let burn = Submit {
+        preparation_id: dispatch.id.clone(),
+        network: NetworkId::StellarTestnet,
+        tx_hash: TX_D6.to_owned(),
+    };
+    let sent = authed_post_d!(
+        addr_a,
+        &op,
+        &step("submit"),
+        "00000000-0000-4000-8000-500000000104",
+        burn.clone()
+    );
+    assert_eq!(sent.status, StatusCode::ACCEPTED);
+    // Instances re-read an organization at most every 2 s.
+    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+    let other = authed_post_d!(
+        addr_b,
+        &op_on_b,
+        &step("prepare"),
+        "00000000-0000-4000-8000-500000000105",
+        prepare(Phase::Dispatch)
+    );
+    assert_eq!(other.status, StatusCode::CONFLICT, "second instance burn");
+
+    let (_, _c, addr_c) = instance(db_url.clone()).await;
+    let op_c = login_d(addr_c, ORG_A, WALLET_OP_A, ProofKind::Sep10).await;
+    let again = authed_post_d!(
+        addr_c,
+        &op_c,
+        &step("prepare"),
+        "00000000-0000-4000-8000-500000000106",
+        prepare(Phase::Dispatch)
+    );
+    assert_eq!(again.status, StatusCode::CONFLICT, "burn after restart");
+    let replayed = authed_post_d!(
+        addr_c,
+        &op_c,
+        &step("submit"),
+        "00000000-0000-4000-8000-500000000104",
+        burn
+    );
+    // The key is claimed in the database but its body is not stored: a restart refuses the replay.
+    let replay_body = String::from_utf8_lossy(&replayed.body).into_owned();
+    assert_eq!(replayed.status, StatusCode::CONFLICT, "{replay_body}");
+    assert!(replay_body.contains("already applied"), "{replay_body}");
+
     drop(pg);
     let admin_pg = crate::pg::PgStore::connect(&admin_url)
         .await
@@ -2361,6 +2535,47 @@ mod a66 {
                 .await
                 .0,
             200
+        );
+        // T08: the same acceptance sent twice at once, then again, reduces the invoice once
+        let inv_once = invoice(&e, &sid, "INV-1T", "5000000").await;
+        let (_, f3, _, _) = settled_leg(&e.backend, 3, true);
+        reserve_allocation(
+            &e.auth,
+            &e.backend,
+            ORG,
+            &inv_once,
+            &pid,
+            &leg_of(3),
+            &f3,
+            100,
+            U_ADMIN,
+            None,
+            "t",
+        )
+        .await
+        .unwrap();
+        let leg3 = leg_of(3);
+        let (first, second) = tokio::join!(
+            decide(&e, &e.op, &inv_once, "ACCEPT", &f3, &leg3, "60"),
+            decide(&e, &e.op, &inv_once, "ACCEPT", &f3, &leg3, "60")
+        );
+        let mut codes = [first.0, second.0];
+        codes.sort_unstable();
+        assert_eq!(codes, [200, 409], "{} {}", first.1, second.1);
+        let (st, v) = decide(&e, &e.op, &inv_once, "ACCEPT", &f3, &leg3, "60").await;
+        assert_eq!(
+            (st, v["code"].as_str()),
+            (409, Some("STATE_CONFLICT")),
+            "{v}"
+        );
+        assert_eq!(
+            crate::suppliers::lock_state(&e.backend, ORG, "t")
+                .await
+                .unwrap()
+                .invoices[&inv_once]
+                .invoice
+                .outstanding,
+            "4999940"
         );
         // the same receipt cannot fund a second obligation
         let inv_c = invoice(&e, &sid, "INV-78", "5000000").await;
