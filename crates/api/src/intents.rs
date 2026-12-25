@@ -663,6 +663,8 @@ pub async fn create_intent(
             trace_id,
         )
         .await?;
+        let beneficiary = bound_beneficiary(&q.beneficiary);
+        crate::rails::require_wallet_beneficiary(&vault_cfg, beneficiary, trace_id).await?;
     }
 
     let saved_intent = {
@@ -1479,8 +1481,8 @@ async fn require_claim_capacity(
     crate::rails::require_claim_capacity(&cfg, bound.handler, &digest, trace_id).await
 }
 
-/// Re-reads the destination cap for a bound intent before an approval, reservation or dispatch
-/// signature. Holds are released by the existing cancel and void paths.
+/// Re-reads the destination cap and the beneficiary's code for a bound intent before an approval,
+/// reservation or dispatch signature. Holds are released by the existing cancel and void paths.
 pub(crate) async fn require_intent_capacity(
     backend: &BackendState,
     org_id: &str,
@@ -1503,7 +1505,8 @@ pub(crate) async fn require_intent_capacity(
         u128::try_from(bound.fee_cap).map_err(|_| ApiError::invalid_amount(trace_id))?,
         trace_id,
     )
-    .await
+    .await?;
+    crate::rails::require_wallet_beneficiary(&cfg, bound.beneficiary, trace_id).await
 }
 
 pub async fn prepare_intent(
@@ -4856,14 +4859,23 @@ mod tests {
         let vault = crate::auth::hex_lower(&[0x77; 20]);
         let claim_net = Arc::new(Mutex::new(1_500_000u128));
         let net_state = claim_net.clone();
+        // The beneficiary's `eth_getCode` answer; `None` is a failed read.
+        let code = Arc::new(Mutex::new(Some("0x".to_owned())));
+        let code_state = code.clone();
         let sepolia = spawn_api(axum::Router::new().route(
             "/",
             axum::routing::post(move |body: String| {
+                let code = code_state.lock().unwrap().clone();
                 let (cap, token) = state.lock().unwrap().clone();
                 let vault = vault.clone();
                 let net = *net_state.lock().unwrap();
                 async move {
                     let req: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    if req["method"] == "eth_getCode" {
+                        assert_eq!(req["params"][0], beneficiary);
+                        return serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": code})
+                            .to_string();
+                    }
                     let data = req["params"][0]["data"].as_str().unwrap().to_owned();
                     let selector = |sig: &str| {
                         let h = orbitra_rail_cctp::prepare::keccak256(sig.as_bytes());
@@ -5050,6 +5062,33 @@ mod tests {
         assert_eq!(status, 503, "token: {txt}");
         chain.lock().unwrap().1 = usdc.clone();
 
+        // A contract beneficiary could never retry or reclaim; a plain or EIP-7702 wallet can.
+        // The plain wallet ("0x") is every accepted intent above.
+        let delegated = format!("0xef0100{}", "55".repeat(20));
+        for (n, reply, want) in [
+            (721, Some("0x6080604052".to_owned()), 422),
+            (722, Some(delegated[..delegated.len() - 2].to_owned()), 422),
+            (723, None, 503),
+            (724, Some(delegated.clone()), 201),
+        ] {
+            *code.lock().unwrap() = reply;
+            seed_quote(n, "1000000", "0");
+            let before = backend.store.read().unwrap().intents.len();
+            let (status, txt) = propose(n).await;
+            assert_eq!(status, want, "beneficiary {n}: {txt}");
+            let added = backend.store.read().unwrap().intents.len() - before;
+            assert_eq!(added, usize::from(want == 201), "beneficiary {n}");
+            match want {
+                422 => assert!(txt.contains("UNSUPPORTED_ROUTE"), "{txt}"),
+                503 => assert!(
+                    txt.contains("DEPENDENCY_UNAVAILABLE") && txt.contains(r#""retryable":true"#),
+                    "{txt}"
+                ),
+                _ => {}
+            }
+        }
+        *code.lock().unwrap() = Some("0x".to_owned());
+
         // An intent that already exists is re-checked before approval and reservation.
         let (int_id, digest) = {
             let s = backend.store.read().unwrap();
@@ -5109,8 +5148,21 @@ mod tests {
         assert!(txt.contains("DEPOSIT_OVER_CAPACITY"), "broadcast: {txt}");
         backend.store.write().unwrap().preparations.remove(&prep_id);
 
-        // The treasury's deposit contract changing under a bound intent is a conflict.
+        // Code deployed at the beneficiary after the intent was saved stops every new signature.
         chain.lock().unwrap().0 = 1_000_000;
+        *code.lock().unwrap() = Some("0x6080604052".to_owned());
+        let approve = format!(r#"{{"digest":"{digest}","approve":true}}"#);
+        let (status, txt) = post(format!("intents/{int_id}/approvals"), 719, approve).await;
+        assert_eq!(status, 422, "approve contract: {txt}");
+        for (phase, key) in [("RESERVE", 720), ("DISPATCH", 725)] {
+            let body = format!(r#"{{"digest":"{digest}","phase":"{phase}"}}"#);
+            let (status, txt) = post(format!("intents/{int_id}/prepare"), key, body).await;
+            assert_eq!(status, 422, "{phase} contract: {txt}");
+            assert!(txt.contains("UNSUPPORTED_ROUTE"), "{phase}: {txt}");
+        }
+        assert!(backend.store.read().unwrap().preparations.is_empty());
+
+        // The treasury's deposit contract changing under a bound intent is a conflict.
         backend
             .store
             .write()
@@ -5125,6 +5177,7 @@ mod tests {
         assert_eq!(status, 409, "handler: {txt}");
 
         // A funded claim above the cap: no retry, no deposit, reclaim stays open.
+        // The beneficiary still has code here: a funded claim is never gated on it.
         backend.seed_account(orbitra_rail_common::AccountBinding {
             id: id(606),
             org_id: org_id.clone(),
