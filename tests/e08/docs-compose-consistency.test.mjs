@@ -40,6 +40,36 @@ const DEPLOYED_FACTS = {
   sepoliaOrbax: "0xd1b6312217c8ce503be60a067a3b70a663941d8a",
 };
 
+// What the manifest and app are configured with: R2.1 LayerZero and Axelar, plus the CCTP set the web app uses.
+const APP_CONTRACTS = {
+  stellar: {
+    treasuryPolicy: "CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT",
+    railCctp: "CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS",
+    railLayerzero: DEPLOYED_FACTS.railLayerzero,
+    railAxelar: DEPLOYED_FACTS.railAxelar,
+    orblzSac: DEPLOYED_FACTS.orblzSac,
+    orbaxIts: DEPLOYED_FACTS.orbaxIts,
+  },
+  sepolia: {
+    orbitraVault: "0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe",
+    referenceDeposit: "0xA15a818c7DB36609D94090B682654e8878F786F5",
+    orbitraTestOft: DEPLOYED_FACTS.sepoliaOft,
+    orbaxInterchainAsset: DEPLOYED_FACTS.sepoliaOrbax,
+  },
+};
+
+// Deployed 2026-12-25 and tested with the CLI only. Recorded in the docs, configured nowhere.
+const ISOLATED_FACTS = [
+  "CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC",
+  "CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD",
+  "CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO",
+  "0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96",
+  "CCWKONMYEMDF7N5TDNHWB6CBUMJRDF3HPG43POOMSBF2DKWA47TOMQOX",
+  "CD66YZDOIBTGKN3ADUWWTQDH3H3MQ3VENUUJV2F77QEK66QI5T3GMM27",
+  "CBDEHONV64PFY7NL3E27WNSLVKDGAZ4L7X6E7LZIH3P4TGOIUZBRUL2U",
+  "0x2f8019418101851d400B7dF352040E9d65F81D0b",
+];
+
 function readRepoFile(relPath) {
   return fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");
 }
@@ -155,16 +185,45 @@ test("compose.yaml matches Caddyfile topology, exposes all 4 routes + LZ/Axelar 
     "ORBITRA_LZ_SEPOLIA_OFT",
     "ORBITRA_AXELAR_ITS_CONTRACT",
     "ORBITRA_AXELAR_TOKEN_ID",
-    // compose defaults name the sets deployed on 2026-12-25; DEPLOYED_FACTS is the R2.1 record.
-    "CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD",
-    "0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96",
-    "0x1de38ff4923035a1923a87bbdc1ee92ad471c42b007ef1e3d9c4313810472934",
+    DEPLOYED_FACTS.railLayerzero,
+    DEPLOYED_FACTS.sepoliaOft,
+    DEPLOYED_FACTS.orbaxAssetId,
   ]) {
     assert.ok(composeRaw.includes(requiredVar), `compose.yaml missing ${requiredVar}`);
   }
 
   assert.ok(!/(^|[^A-Z2-7])S[A-Z2-7]{55}([^A-Z2-7]|$)/.test(composeRaw), "compose.yaml must not contain Stellar secret seeds");
   assert.ok(!/-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----/.test(composeRaw), "compose.yaml must not contain private keys");
+});
+
+test("manifest, app defaults and docs agree on what is configured and what is only deployed", () => {
+  const manifest = JSON.parse(readRepoFile("config/testnet.manifest.json"));
+  assert.deepEqual(manifest.contracts, APP_CONTRACTS);
+
+  const compose = readRepoFile("compose.yaml");
+  for (const value of [DEPLOYED_FACTS.railLayerzero, DEPLOYED_FACTS.sepoliaOft, DEPLOYED_FACTS.orbaxAssetId]) {
+    assert.ok(compose.includes(value), `compose.yaml default missing ${value}`);
+  }
+  const client = readRepoFile("apps/web/src/client.ts");
+  for (const value of [DEPLOYED_FACTS.orbaxIts, DEPLOYED_FACTS.sepoliaOft, DEPLOYED_FACTS.sepoliaOrbax]) {
+    assert.ok(client.includes(value), `client.ts missing ${value}`);
+  }
+  const setup = readRepoFile("apps/web/src/treasury-setup.ts");
+  assert.ok(setup.includes(APP_CONTRACTS.stellar.railCctp), "treasury-setup.ts must default to the current CCTP rail");
+
+  const addresses = readRepoFile("docs/reference/contract-addresses.md");
+  const readme = readRepoFile("README.md");
+  for (const value of [APP_CONTRACTS.stellar.railCctp, ...ISOLATED_FACTS]) {
+    assert.ok(addresses.includes(value), `contract-addresses.md missing ${value}`);
+    assert.ok(readme.includes(value), `README.md missing ${value}`);
+  }
+  assert.ok(addresses.includes("not configured in the app"));
+  assert.ok(readme.includes("not configured in the app"));
+
+  const configured = [JSON.stringify(manifest), compose, client, setup].join("\n");
+  for (const value of ISOLATED_FACTS) {
+    assert.ok(!configured.includes(value), `${value} is not wired to the app treasury and must not be a default`);
+  }
 });
 
 test("CI hygiene scripts use repo-local scratch dir and .cargo/bin PATH fallback", () => {

@@ -320,9 +320,9 @@ Read [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Demo](
 
 ## On-chain verification evidence
 
-Runtime config binds to [`config/testnet.manifest.json`](config/testnet.manifest.json), which names the contracts used by the web app on 2026-12-23 and 2026-12-24 (spec digest `ccbe3abfe99b...`). See [current addresses](docs/reference/contract-addresses.md#current-manifest-2026-12-24). The table below is the dated R2.1 set in [`config/testnet.r2.1.manifest.json`](config/testnet.r2.1.manifest.json). Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/demo/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
+Runtime config binds to [`config/testnet.manifest.json`](config/testnet.manifest.json), which names the web app's CCTP contracts and the R2.1 LayerZero and Axelar entries (spec digest `ccbe3abfe99b...`). See [current addresses](docs/reference/contract-addresses.md#current-manifest-2026-12-24). The table below is the dated R2.1 set in [`config/testnet.r2.1.manifest.json`](config/testnet.r2.1.manifest.json). Archived `HISTORICAL R2.1` proofs live in [`evidence/lead/live/`](evidence/lead/live); R3 proof matrix tracking is indexed in [proof-index.md](docs/demo/proof-index.md). Every proof is testnet; none is a mainnet or real-value claim.
 
-Newer contracts, deployed on 2026-12-25 UTC and named by the manifest. The table below them is the R2.1 set that the recorded proofs and the public site use.
+Contracts deployed on 2026-12-25 UTC. The manifest and the web app use only the new `RailCctp`. The LayerZero and Axelar sets are deployed and tested with the Stellar CLI, not configured in the app. The collapsed table further down is the R2.1 set that the recorded proofs and the public site use.
 
 | Component | Network | Address |
 | :--- | :--- | :--- |
