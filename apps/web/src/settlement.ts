@@ -242,7 +242,8 @@ export const CHANGES: readonly [string, string, (r: SettlementReceipt) => Settle
 ];
 
 export type CapacityStatus = "FITS" | "EXCEEDS" | "UNCERTAIN";
-export type Capacity = { cap: string | null; netMin: string | null; netMax: string | null; status: CapacityStatus; observedAt: string | null };
+// `cap` is absent when the contract could not be read.
+export type Capacity = { cap?: string | null; netMin: string | null; netMax: string | null; status: CapacityStatus; observedAt: string | null };
 
 export function capacityStatus(cap: string | null, netMin: string | null, netMax: string | null): CapacityStatus {
   if (cap === null || netMin === null || netMax === null) return "UNCERTAIN";
