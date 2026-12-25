@@ -1450,3 +1450,6 @@ html:root:root:root:root :is(.btn,.btn.primary,.tabs,.pub-actions a,.tab-ind){bo
 
 /* Beside a side column, unwrapped cells pushed row actions out of view. Narrower screens keep scrolling. */
 @media(min-width:900px){.app-content .table-scroll th,.app-content .table-scroll td{white-space:normal;padding-left:8px;padding-right:8px}}
+
+/* A long label wraps instead of pushing a 320px page sideways. */
+@media (max-width:360px){.btn,.pill{white-space:normal;max-width:100%;text-align:center}}

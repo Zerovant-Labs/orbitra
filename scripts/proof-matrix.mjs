@@ -42,7 +42,7 @@ function walk(root, rel, topLevelOnly, out) {
   }
 }
 
-// Untracked files that the repo's own .gitignore excludes (test snapshots, caches, a Next-written AGENTS.md) are not part
+// Untracked files that the repo's own .gitignore excludes (test snapshots, caches, a Next-written agent file) are not part
 // of a candidate, and hashing them made a matrix fail on a clean clone. Env files stay bound: they change a build.
 // Only committed .gitignore files count, never a user's global excludes. Outside git nothing is excluded.
 function ignoredFiles(root, paths) {

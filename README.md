@@ -410,10 +410,10 @@ bash scripts/audit-coverage.sh
 pnpm test:evidence
 env -u ORBITRA_MANIFEST node scripts/verify-evidence.mjs
 bash scripts/scan-secrets.sh
-ORBITRA_MODE=TESTNET bash scripts/release-check.sh   # fails today, see below
+ORBITRA_MODE=TESTNET bash scripts/release-check.sh   # does not pass today, see below
 ```
 
-`release-check.sh` fails on a coverage audit violation. Current results of every check are in [Final pass status](docs/testing/final-pass-status.md).
+`release-check.sh` does not pass on the current tree, so no release is promoted from it. The secret scan and coverage audit it runs do pass. `check-schema.sh` needs the Python packages in `scripts/requirements.txt`, which `scripts/bootstrap.sh` installs. Earlier results of every check are in [Final pass status](docs/testing/final-pass-status.md).
 
 </details>
 

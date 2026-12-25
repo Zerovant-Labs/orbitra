@@ -43,7 +43,7 @@ The first commit in history, `8957cd7`, is dated 2026-12-15T23:38:47+05:30, afte
 | `spec/` | 11 | 33880 | 1442 |
 | `docs/` | 131 | 2233 | 803 |
 | `evidence/` | 388 | 14108 | 0 |
-| `planning/` | 325 | 39168 | 13 |
+| Planning records | 325 | 39168 | 13 |
 
 Merged through PRs 39 to 49. New since the snapshot include the `/judge` and `/verify` pages, the R4 policy and settlement work, and the web-run CCTP and recovery fixes. See the [version matrix](VERSIONS.md) and [web verification record](testing/web-verification.md) for what each run did and did not prove.
 
