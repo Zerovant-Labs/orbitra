@@ -397,8 +397,6 @@ async fn sepolia_rpc(
 /// Refuses a new deposit to a contract: only the beneficiary can retry or reclaim a failed one, and
 /// only a signing wallet can be linked. An EIP-7702 delegation is still a wallet. Never used on a
 /// funded claim.
-// shortcut: an address whose code is deployed after dispatch still passes; only an ownership proof
-// by the beneficiary would close that.
 pub async fn require_wallet_beneficiary(
     cfg: &BackendConfig,
     beneficiary: [u8; 20],

@@ -26,6 +26,10 @@ Inbound (`cctp-sepolia-stellar-usdc-v1`, `TRANSFER`, `6 -> 7`, min `1`, max `300
 
 Preflight rejects wrong forwarder callers, stale fee quotes, or 7th-digit dust without burning USDC. On Sepolia, non-endpoint callers and replay attempts revert on L1 (`L05`, paired with simulation checks), and over-capacity `ReferenceDeposit` rejections preserve exact single-beneficiary reclaim (`L04`).
 
+A live `REFERENCE_DEPOSIT` pays only a Sepolia wallet linked to the organization by SIWE. The API checks this at quote, intent, approval, reservation and dispatch, never on a funded claim.
+
+Replaying an inbound `mint_and_forward` is refused by the Stellar `MessageTransmitter`, not the forwarder: error `6908` (`NonceAlreadyUsed`). Verified read-only on 2026-12-26 by simulating the attested message of testnet mint [`8156acc6...`](https://stellar.expert/explorer/testnet/tx/8156acc6f7af8a36c8677ea6b8c52f63b63d68635f0e6630ab5128e055861e0b) again (`--send=no`); `is_nonce_used` returned `true` for its nonce and `false` for an unused one.
+
 ## Related evidence
 
 Live testnet proofs `L01`-`L05` verify deployed contract readbacks, CCTP USDC attestation and credit, `ReferenceDeposit` execution, over-capacity reclaim, and negative L1 revert plus simulation checks. See `docs/reference/release-evidence.md` and `config/testnet.r2.1.manifest.json`.
