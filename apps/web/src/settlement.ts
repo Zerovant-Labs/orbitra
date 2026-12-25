@@ -1,5 +1,6 @@
 // Public settlement receipt and deposit capacity, version 1: spec/fixtures/public-settlement/CONTRACT.md.
 // Pure functions only: the offline /judge preview imports this file.
+import { parseSettlement, verifySettlement } from "@orbitra/sdk";
 
 export type Completeness = "COMPLETE" | "PENDING" | "UNAVAILABLE" | "AMBIGUOUS" | "CONTRADICTORY" | "UNSUPPORTED";
 export type NextAction = "NONE" | "WAIT" | "BENEFICIARY_MAY_RETRY_OR_RECLAIM" | "DO_NOT_PAY_AGAIN_REVIEW" | "REVIEW_EVIDENCE";
@@ -33,18 +34,36 @@ export type SettlementReceipt = {
   explanation: string;
 };
 
-const COMPLETENESS: readonly string[] = ["COMPLETE", "PENDING", "UNAVAILABLE", "AMBIGUOUS", "CONTRADICTORY", "UNSUPPORTED"];
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+// Transaction hashes become explorer links.
+const SEPOLIA_TX = /^0x[0-9a-f]{64}$/i;
+const optionalTx = (v: unknown) => v === null || v === undefined || (typeof v === "string" && SEPOLIA_TX.test(v));
 
 /** A body that is not a version 1 receipt is no evidence at all. UNSUPPORTED carries nothing else. */
 export function parseReceipt(body: unknown): SettlementReceipt | null {
   if (!isObject(body) || body.version !== 1 || !isObject(body.evidence)) return null;
-  if (!COMPLETENESS.includes(body.evidence.completeness as string)) return null;
-  if (body.evidence.completeness !== "UNSUPPORTED") {
-    const sections = [body.source, body.delivery, body.application, body.disposition, body.amounts, body.binding, body.eligibility];
-    if (!sections.every(isObject) || !Array.isArray((body.application as Record<string, unknown>).attempts)) return null;
+  if (body.evidence.completeness === "UNSUPPORTED") return body as unknown as SettlementReceipt;
+  const sections = [body.source, body.delivery, body.application, body.disposition, body.amounts, body.binding, body.eligibility];
+  if (!sections.every(isObject)) return null;
+  try {
+    parseSettlement(body); // enums and base-unit amounts, shared with other consumers
+  } catch {
+    return null;
   }
-  return body as unknown as SettlementReceipt;
+  const r = body as unknown as SettlementReceipt;
+  const { mode, missing } = r.evidence;
+  const ok =
+    (mode === "LIVE" || mode === "RECORDED") &&
+    (missing === undefined || Array.isArray(missing)) &&
+    /^[0-9a-f]{64}$/.test(r.source.txHash ?? "") &&
+    // The only supported route: 7-decimal Stellar USDC to 6-decimal Sepolia USDC.
+    r.source.decimals === 7 &&
+    r.amounts.decimals === 6 &&
+    optionalTx(r.delivery.txHash) &&
+    optionalTx(r.disposition.txHash) &&
+    Array.isArray(r.application.attempts) &&
+    r.application.attempts.every((a) => SEPOLIA_TX.test(a.txHash));
+  return ok ? r : null;
 }
 
 /** Base units to a decimal string with at least two places. Unknown is never zero. */
@@ -56,13 +75,14 @@ export function money(value: string | null | undefined, decimals: number): strin
   return `${BigInt(padded.slice(0, padded.length - decimals))}.${frac.padEnd(2, "0")}`;
 }
 
-/** Repeated or re-delivered logs count once. */
+/** An identical re-delivery counts once. Records that disagree both stay, so the conflict shows. */
 export function uniqueAttempts(attempts: Attempt[]): Attempt[] {
-  const seen = new Map(attempts.map((a) => [`${a.txHash.toLowerCase()}:${a.logIndex}`, a]));
+  const seen = new Map(attempts.map((a) => [JSON.stringify(a).toLowerCase(), a]));
   return [...seen.values()].sort((a, b) => a.attempt - b.attempt);
 }
 
 export function headline(r: SettlementReceipt): string {
+  if (r.evidence.completeness !== "COMPLETE") return "Delivery, deposit and reclaim not confirmed";
   const d = r.amounts.decimals;
   const delivered = r.delivery.state === "FUNDED" ? money(r.amounts.net, d) : "not confirmed";
   const reclaimed = money(r.amounts.reclaimed, d);
@@ -101,6 +121,10 @@ export function decision(r: SettlementReceipt): string {
   }
 }
 
+/** The same evidence as JSON. A recorded receipt never points at the live read. */
+export const jsonHref = (r: SettlementReceipt) =>
+  `${r.evidence.mode === "LIVE" ? "/api/v1/public/settlements" : "/recorded"}/${r.source.txHash}`;
+
 /** The four questions a payment reviewer has to answer. */
 export function answers(r: SettlementReceipt): [string, string][] {
   const d = r.amounts.decimals;
@@ -131,17 +155,19 @@ export function answers(r: SettlementReceipt): [string, string][] {
     UNKNOWN: "Unknown.",
   }[r.disposition.holder] ?? "Unknown.";
 
+  const complete = r.evidence.completeness === "COMPLETE";
+  const fact = (text: string) => (complete ? text : `Not confirmed while the evidence is ${r.evidence.completeness}.`);
   const next =
-    r.evidence.completeness !== "COMPLETE"
+    !complete
       ? "No action is suggested while the evidence is incomplete."
       : r.disposition.holder === "VAULT"
         ? `Retry or reclaim through the signed-in app${r.eligibility.reclaimAt ? ` (reclaim from ${r.eligibility.reclaimAt})` : ""}.${rejected.some((a) => a.reasonCode === 15) ? " Code 15 is a fixed cap: the same amount cannot succeed on retry." : ""}`
         : "Nothing further on this claim.";
 
   return [
-    ["Did the USDC arrive?", arrived],
-    ["Was the deposit completed?", done],
-    ["Who controls the money, where, and how much?", control],
+    ["Did the USDC arrive?", fact(arrived)],
+    ["Was the deposit completed?", fact(done)],
+    ["Who controls the money, where, and how much?", fact(control)],
     ["What can the beneficiary do next?", next],
   ];
 }
@@ -151,58 +177,60 @@ export type Link = { label: string; url: string };
 const explorer = (hash: string) =>
   hash.startsWith("0x") ? `https://sepolia.etherscan.io/tx/${hash}` : `https://stellar.expert/explorer/testnet/tx/${hash}`;
 
-/** The public transactions behind the receipt, in order. */
+/** The public transactions behind the receipt, in order. Outcomes are named only when the evidence is COMPLETE. */
 export function chainLinks(r: SettlementReceipt): Link[] {
+  const complete = r.evidence.completeness === "COMPLETE";
   const links: Link[] = [{ label: `Stellar ${r.source.status === "BURNED" ? "burn" : "transaction"}`, url: explorer(r.source.txHash) }];
-  if (r.delivery.txHash) links.push({ label: "Vault funded on Sepolia", url: explorer(r.delivery.txHash) });
+  if (r.delivery.txHash) links.push({ label: complete ? "Vault funded on Sepolia" : "Sepolia funding transaction", url: explorer(r.delivery.txHash) });
   for (const a of uniqueAttempts(r.application.attempts)) {
-    const why = a.reasonCode != null ? ` (code ${a.reasonCode})` : "";
-    links.push({ label: `Deposit attempt ${a.attempt}: ${a.outcome.toLowerCase()}${why}`, url: explorer(a.txHash) });
+    const outcome = `: ${a.outcome.toLowerCase()}${a.reasonCode != null ? ` (code ${a.reasonCode})` : ""}`;
+    links.push({ label: `Deposit attempt ${a.attempt}${complete ? outcome : ""}`, url: explorer(a.txHash) });
   }
   if (r.disposition.holder === "BENEFICIARY" && r.disposition.txHash) {
-    links.push({ label: "Reclaimed by the beneficiary", url: explorer(r.disposition.txHash) });
+    links.push({ label: complete ? "Reclaimed by the beneficiary" : "Reclaim transaction", url: explorer(r.disposition.txHash) });
   }
   return links;
 }
 
+const PROBLEMS: Record<string, string> = {
+  SOURCE_HASH_MISMATCH: "The source transaction differs from the approved one.",
+  DIGEST_MISMATCH: "The digest differs from the approved one.",
+  VAULT_MISMATCH: "The vault differs from the approved one.",
+  TARGET_MISMATCH: "The deposit contract differs from the approved one.",
+  BENEFICIARY_MISMATCH: "The beneficiary differs from the approved one.",
+  AMOUNT_MISMATCH: "The amounts do not add up.",
+  CONFLICTING: "The records contradict each other.",
+  DUPLICATE_ATTEMPT: "Two different records claim the same attempt.",
+  MISSING_EVIDENCE: "Evidence is missing.",
+  MALFORMED: "The receipt is malformed.",
+};
+
 /**
- * Local consistency check of supplied evidence against an approved binding. It reads no chain.
- * Problems force CONTRADICTORY or UNAVAILABLE, which removes every retry or resend suggestion.
+ * Local consistency check of supplied evidence against an approved binding, using the SDK rules. It reads
+ * no chain. Problems force CONTRADICTORY or UNAVAILABLE, which removes every retry or resend suggestion.
  */
 export function checkReceipt(r: SettlementReceipt, approved: SettlementReceipt["binding"]): { receipt: SettlementReceipt; notes: string[] } {
-  const conflicts: string[] = [];
-  const gaps: string[] = [];
-  const same = (a: string | null, b: string | null) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
-  if (!same(r.binding.beneficiary, approved.beneficiary) || (r.disposition.holder === "BENEFICIARY" && !same(r.disposition.address, approved.beneficiary))) {
-    conflicts.push("The beneficiary differs from the approved one.");
-  }
-  if (!same(r.binding.vault, approved.vault)) conflicts.push("The vault differs from the approved one.");
-  if (!same(r.binding.digest, approved.digest)) conflicts.push("The digest differs from the approved one.");
-
-  const { gross, fee, net, deposited, reclaimed } = r.amounts;
-  if (gross === null || fee === null || net === null || deposited === null || reclaimed === null) {
-    gaps.push("An amount is missing.");
-  } else {
-    if (BigInt(gross) !== BigInt(fee) + BigInt(net)) conflicts.push("Gross is not fee plus net.");
-    if (BigInt(deposited) + BigInt(reclaimed) > BigInt(net)) conflicts.push("Deposit and reclaim together exceed what arrived.");
-    const scale = 10n ** BigInt(r.source.decimals - r.amounts.decimals);
-    if (r.source.amount !== null && BigInt(r.source.amount) !== BigInt(gross) * scale) conflicts.push("The burned amount differs from the gross amount.");
-  }
-  if (r.disposition.holder === "BENEFICIARY" && !r.disposition.txHash) gaps.push("The reclaim transaction is missing.");
-
   const attempts = uniqueAttempts(r.application.attempts);
-  const notes = [...conflicts, ...gaps];
+  const receipt = { ...r, application: { ...r.application, attempts } };
+  let reasons: string[];
+  try {
+    reasons = verifySettlement(parseSettlement(receipt), {
+      digest: approved.digest ?? undefined,
+      vault: approved.vault ?? undefined,
+      target: approved.target ?? undefined,
+      beneficiary: approved.beneficiary ?? undefined,
+    }).reasons;
+  } catch {
+    reasons = ["MALFORMED"];
+  }
+  // Reasons that only restate the receipt's own completeness are not new problems.
+  const found = reasons.filter((code) => code in PROBLEMS);
+  if (r.disposition.holder === "BENEFICIARY" && !r.disposition.txHash && !found.includes("MISSING_EVIDENCE")) found.push("MISSING_EVIDENCE");
+  const notes = found.map((code) => PROBLEMS[code]!);
   if (attempts.length < r.application.attempts.length) notes.push("A repeated log was ignored. Totals are unchanged.");
-  const completeness: Completeness = conflicts.length ? "CONTRADICTORY" : gaps.length ? "UNAVAILABLE" : r.evidence.completeness;
-  return {
-    notes,
-    receipt: {
-      ...r,
-      application: { ...r.application, attempts },
-      evidence: { ...r.evidence, completeness },
-      nextAction: conflicts.length || gaps.length ? "REVIEW_EVIDENCE" : r.nextAction,
-    },
-  };
+  if (!found.length) return { notes, receipt };
+  const completeness: Completeness = found.every((code) => code === "MISSING_EVIDENCE") ? "UNAVAILABLE" : "CONTRADICTORY";
+  return { notes, receipt: { ...receipt, evidence: { ...r.evidence, completeness }, nextAction: "REVIEW_EVIDENCE" } };
 }
 
 const OTHER = `0x${"1".repeat(40)}`;
@@ -218,7 +246,8 @@ export const CHANGES: readonly [string, string, (r: SettlementReceipt) => Settle
 ];
 
 export type CapacityStatus = "FITS" | "EXCEEDS" | "UNCERTAIN";
-export type Capacity = { cap: string | null; netMin: string | null; netMax: string | null; status: CapacityStatus; observedAt: string | null };
+// `cap` is absent when the contract could not be read.
+export type Capacity = { cap?: string | null; netMin: string | null; netMax: string | null; status: CapacityStatus; observedAt: string | null };
 
 export function capacityStatus(cap: string | null, netMin: string | null, netMax: string | null): CapacityStatus {
   if (cap === null || netMin === null || netMax === null) return "UNCERTAIN";
@@ -227,11 +256,11 @@ export function capacityStatus(cap: string | null, netMin: string | null, netMax
 }
 
 /**
- * Why this quote must not reach a signature, or null. A live deposit quote without capacity is unknown,
- * not fine; simulated quotes carry none. The API enforces the same rule at reservation and dispatch.
+ * Why this quote must not reach a signature, or null. A testnet deposit quote without capacity is unknown,
+ * not fine; LOCAL quotes carry none. The mode is fixed by the build, so a dropped backend cannot unlock it. The API enforces the same rule at reservation and dispatch.
  */
-export function depositBlock(action: string, capacity: Capacity | undefined | null, live: boolean): string | null {
-  if (action !== "REFERENCE_DEPOSIT" || capacity?.status === "FITS" || (!capacity && !live)) return null;
+export function depositBlock(action: string, capacity: Capacity | undefined | null, mode: "LOCAL" | "TESTNET"): string | null {
+  if (action !== "REFERENCE_DEPOSIT" || capacity?.status === "FITS" || (!capacity && mode === "LOCAL")) return null;
   return capacity?.status === "EXCEEDS"
     ? "This amount is over the deposit cap. The deposit would be rejected after the burn. Nothing is signed."
     : "The deposit capacity is not confirmed. Request a new quote and review it before signing.";

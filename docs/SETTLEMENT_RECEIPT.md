@@ -32,6 +32,15 @@ Amounts are base-unit integer strings. An unknown value is `null`, never zero. A
 
 A payout to the beneficiary happens on Sepolia. A return to Stellar is a separate transfer. A link to a receipt grants no authority.
 
+## Trust limits
+
+`COMPLETE` means as reported by the configured Horizon, Sepolia RPC and Circle Iris hosts. It is not an independent proof of chain state.
+
+- No quorum. Each Sepolia read comes from one RPC host. A second host is asked only when the first has no data. Answers are not cross-checked.
+- No attestation signature check. The API matches the attestation to the message hash and nonce, then relies on the vault's funding event. It does not verify Circle attester signatures itself.
+
+Any other completeness carries only source and route facts. Destination fields are `null` or `UNKNOWN`. A `PENDING` receipt also says how far delivery got.
+
 ## Deposit preflight
 
 Quotes for `REFERENCE_DEPOSIT` carry `capacity: { cap, netMin, netMax, status, observedAt }` with 6-decimal amounts. `status` is `FITS`, `EXCEEDS` (`netMin > cap`) or `UNCERTAIN` (`netMax > cap >= netMin`). Reservation and dispatch refuse with `DEPOSIT_OVER_CAPACITY` (422, not retryable) or `DEPOSIT_CAPACITY_UNKNOWN` (503, retryable).

@@ -113,7 +113,7 @@ export function TxCheckView() {
             setSettlement({ receipt: RECORDED_REJECTION });
           }}
         >
-          Open the recorded case (snapshot, 24 December 2026)
+          Open the recorded case (snapshot of {RECORDED_REJECTION.evidence.observedAt?.slice(0, 10)})
         </button>
         <p className="small">
           A Sepolia reclaim by the beneficiary, made through the web app with a scripted wallet. It used a separate low-capacity vault, not

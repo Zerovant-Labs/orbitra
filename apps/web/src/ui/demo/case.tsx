@@ -125,7 +125,7 @@ export function RecordedCase() {
               <p>No inconsistency found.</p>
             )}
           </div>
-          <SettlementReceiptView key={change} receipt={checked.receipt} />
+          <SettlementReceiptView key={change} receipt={checked.receipt} edited />
         </>
       ) : null}
     </section>

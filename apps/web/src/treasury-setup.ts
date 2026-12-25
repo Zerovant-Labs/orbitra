@@ -91,19 +91,23 @@ export interface RailStatus {
   balance: bigint;
 }
 
-const vaultOf = (config: Uint8Array) => `0x${Buffer.from(config.subarray(28, 48)).toString("hex")}`;
+/** The vault sits at rail config bytes 28..48 of `CONFIG_LEN` 196 (rail-cctp). */
+function vaultOf(config: Uint8Array): string {
+  if (config.length !== 196) throw new Error("Unexpected rail config length.");
+  return `0x${Buffer.from(config.subarray(28, 48)).toString("hex")}`;
+}
 
 // Simulation-only source: reads need no funded account or signature.
 const NO_SOURCE = StrKey.encodeEd25519PublicKey(Buffer.alloc(32));
 
-/** The Sepolia vault of the treasury's own CCTP rail, the same one the API prepares against. null = none or unreadable. */
+/** The Sepolia vault of the treasury's own CCTP rail, as the API resolves it. null = none; throws when unreadable. */
 export async function treasuryVault(treasury: string): Promise<string | null> {
-  try {
-    const cctp = (scValToNative(await read(NO_SOURCE, treasury, "rails")) as { cctp?: string | null }).cctp;
-    return cctp ? vaultOf(scValToNative(await read(NO_SOURCE, cctp, "config")) as Uint8Array) : null;
-  } catch {
-    return null;
-  }
+  const cctp = (scValToNative(await read(NO_SOURCE, treasury, "rails")) as { cctp?: string | null }).cctp;
+  if (!cctp) return null;
+  const config = scValToNative(await read(NO_SOURCE, cctp, "config")) as Uint8Array;
+  const vault = vaultOf(config);
+  // As `vault_from_config`: a zero vault (28..48) or deposit (48..68) means the rail names none.
+  return config.subarray(28, 48).some(Boolean) && config.subarray(48, 68).some(Boolean) ? vault : null;
 }
 
 /** Whether the vault named in rail config bytes 28..48 answers `sourceTreasury()` with this treasury. */

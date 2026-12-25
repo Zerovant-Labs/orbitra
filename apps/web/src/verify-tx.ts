@@ -63,6 +63,8 @@ async function stellar(base: Chain, get: Fetch): Promise<Chain> {
         const address = Address.fromScVal(xdr.ScVal.fromXDR(target.value, "base64")).toString();
         if (address.startsWith("C")) out.contract = address;
       }
+      // A failed transaction moved nothing, whatever its operations asked for.
+      if (!tx.successful) continue;
       for (const c of op.asset_balance_changes ?? (op.amount ? [op] : [])) {
         out.amounts.push(`${c.type ?? op.type} ${c.amount} ${c.asset_code ?? (c.asset_type === "native" ? "XLM" : "?")}`);
       }
@@ -133,5 +135,11 @@ export async function checkTx(
   };
   // A provider that fails or answers nonsense leaves the outcome UNKNOWN, never success.
   const chain = await (isSepolia ? sepolia : stellar)(base, get).catch(() => base);
-  return { ...chain, evidence: findEvidence(evidenceDir, hash) };
+  let files: string[] | null = null;
+  try {
+    files = findEvidence(evidenceDir, hash);
+  } catch {
+    // unreadable evidence does not fail the chain lookup
+  }
+  return { ...chain, evidence: files };
 }
