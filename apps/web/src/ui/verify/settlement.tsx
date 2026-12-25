@@ -43,7 +43,7 @@ export function SettlementReceiptView({ receipt: r, stepper = false, edited = fa
         <h3>Public transactions</h3>
         <ol className="small">
           {links.map((l, i) => (
-            <li key={l.url} aria-current={stepper && i === at ? "step" : undefined}>
+            <li key={`${i}-${l.url}`} aria-current={stepper && i === at ? "step" : undefined}>
               <a href={l.url} target="_blank" rel="noreferrer">
                 {stepper && i === at ? <strong>{l.label}</strong> : l.label}
               </a>

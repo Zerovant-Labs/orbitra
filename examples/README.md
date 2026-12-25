@@ -80,6 +80,7 @@ Runtime mode behavior:
 | `ORBITRA_TREASURY_ID` | Target treasury identifier. |
 | `ORBITRA_ACCOUNT_ID` | Treasury account identifier. |
 | `ORBITRA_DELEGATION_ID` | Agent delegation used by a live `proposal`. |
+| `ORBITRA_BENEFICIARY` | Sepolia recipient. Required to submit live: the API accepts only a wallet your organization linked by signing in with it. |
 | `ORBITRA_POLICY_ID` | Policy identifier applied to the settlement intent. |
 | `ORBITRA_INTENT_ID` | Settlement intent identifier required by `inspect`. |
 

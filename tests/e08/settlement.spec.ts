@@ -134,3 +134,21 @@ test("Open JSON: a live receipt links the read API, a recorded one the served sn
   assert.equal(jsonHref(recorded), `/recorded/${hash}`);
   assert.equal(jsonHref({ ...recorded, evidence: { ...recorded.evidence, mode: "LIVE" } }), `/api/v1/public/settlements/${hash}`);
 });
+
+test("a failed burn says nothing was sent, never unknown money", () => {
+  const failed = {
+    ...recorded,
+    source: { ...recorded.source, status: "FAILED" as const },
+    delivery: { ...recorded.delivery, state: "UNKNOWN" as const, txHash: null },
+    application: { result: "UNKNOWN" as const, attempts: [] },
+    disposition: { ...recorded.disposition, holder: "UNKNOWN" as const, txHash: null },
+    nextAction: "NONE" as const,
+  };
+  assert.equal(headline(failed), "The burn failed. Nothing was sent.");
+  for (const [, answer] of answers(failed)) assert.doesNotMatch(answer, /unknown/i);
+});
+
+test("a WAIT receipt never invites a retry or reclaim", () => {
+  const waiting = { ...recorded, nextAction: "WAIT" as const, disposition: { ...recorded.disposition, holder: "VAULT" as const } };
+  assert.equal(answers(waiting)[3]![1], "Wait. No beneficiary action is indicated yet.");
+});

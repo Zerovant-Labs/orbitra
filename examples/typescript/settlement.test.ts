@@ -21,3 +21,12 @@ test("incomplete evidence never passes through a retry suggestion", () => {
 test("an unrecorded hash is not substituted", () => {
   assert.throws(() => recorded("0".repeat(64)), /no recorded case/);
 });
+
+test("a failed burn reports that nothing left the source", () => {
+  const r = recorded(drill);
+  r.source.status = "FAILED";
+  r.nextAction = "NONE";
+  const out = summarize(r);
+  assert.match(out, /arrived {3}no, the burn failed/);
+  assert.match(out, /no USDC left the source/);
+});

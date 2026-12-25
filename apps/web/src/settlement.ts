@@ -83,6 +83,7 @@ export function uniqueAttempts(attempts: Attempt[]): Attempt[] {
 
 export function headline(r: SettlementReceipt): string {
   if (r.evidence.completeness !== "COMPLETE") return "Delivery, deposit and reclaim not confirmed";
+  if (r.source.status === "FAILED") return "The burn failed. Nothing was sent.";
   const d = r.amounts.decimals;
   const delivered = r.delivery.state === "FUNDED" ? money(r.amounts.net, d) : "not confirmed";
   const reclaimed = money(r.amounts.reclaimed, d);
@@ -157,10 +158,21 @@ export function answers(r: SettlementReceipt): [string, string][] {
 
   const complete = r.evidence.completeness === "COMPLETE";
   const fact = (text: string) => (complete ? text : `Not confirmed while the evidence is ${r.evidence.completeness}.`);
+  // A failed burn has no delivery or claim to read; "Unknown" would suggest money is out there.
+  if (complete && r.source.status === "FAILED") {
+    return [
+      ["Did the USDC arrive?", "No. The burn failed."],
+      ["Was the deposit completed?", "No. There was nothing to deposit."],
+      ["Who controls the money, where, and how much?", "No USDC left the treasury in this transaction."],
+      ["What can the beneficiary do next?", "Nothing to recover from this transaction."],
+    ];
+  }
   const next =
     !complete
       ? "No action is suggested while the evidence is incomplete."
-      : r.disposition.holder === "VAULT"
+      : r.nextAction === "WAIT"
+        ? "Wait. No beneficiary action is indicated yet."
+        : r.disposition.holder === "VAULT"
         ? `Retry or reclaim through the signed-in app${r.eligibility.reclaimAt ? ` (reclaim from ${r.eligibility.reclaimAt})` : ""}.${rejected.some((a) => a.reasonCode === 15) ? " Code 15 is a fixed cap: the same amount cannot succeed on retry." : ""}`
         : "Nothing further on this claim.";
 

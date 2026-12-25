@@ -644,7 +644,7 @@ export function AppFrame({
         </main>
       </div>
 
-      {state.toast ? <Toast message={state.toast} onDismiss={clearToast} /> : null}
+      {state.toast ? <Toast message={state.toast} tone={toastTone(state.toast)} onDismiss={clearToast} /> : null}
 
       <Dialog open={pickerOpen} onClose={() => setPickerOpen(false)} title="Switch treasury">
         {state.treasuries.length === 0 ? (
@@ -686,3 +686,4 @@ export function AppFrame({
     </div>
   );
 }
+import { toastTone } from "../toast";
