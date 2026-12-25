@@ -22,6 +22,7 @@ use orbitra_rail_cctp::observe::{
 use orbitra_rail_common::RouteId;
 use serde_json::{json, Value};
 use sha3::{Digest, Keccak256};
+use tokio::sync::Semaphore;
 
 use crate::auth::{format_utc_rfc3339, ApiError};
 use crate::ratelimit;
@@ -42,6 +43,8 @@ const RECOVERY_DELAY_SECS: u64 = 86_400;
 const PRIMARY_PAGES: (u64, u64) = (10_000, 20);
 const ARCHIVE_PAGES: (u64, u64) = (100, 60);
 const LOG_PAGES_IN_FLIGHT: usize = 8;
+const MAX_LOOKUPS_IN_FLIGHT: usize = 8;
+const MAX_UPSTREAM_BODY: usize = 2 << 20;
 
 /// Operator-configured upstream hosts.
 pub struct Sources {
@@ -51,6 +54,8 @@ pub struct Sources {
     /// Second Sepolia host for history the primary has pruned.
     pub archive: String,
     http: reqwest::Client,
+    /// Lookups that may run at once, across all callers.
+    slots: Arc<Semaphore>,
 }
 
 impl Sources {
@@ -67,6 +72,7 @@ impl Sources {
             rpc,
             archive,
             http,
+            slots: Arc::new(Semaphore::new(MAX_LOOKUPS_IN_FLIGHT)),
         }
     }
 
@@ -119,6 +125,10 @@ async fn handle(
     ratelimit::check_rate_limit("public-settlement", &client, 20, window, &trace)?;
     // Forwarded-for is spoofable; this one caps the load on the public providers.
     ratelimit::check_rate_limit("public-settlement-all", "all", 120, window, &trace)?;
+    let _slot = sources
+        .slots
+        .try_acquire()
+        .map_err(|_| ApiError::rate_limited(&trace, 2))?;
     let body = receipt(&sources, &hash).await;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }
@@ -167,22 +177,8 @@ pub async fn receipt(sources: &Sources, hash: &str) -> Value {
     let (next, explanation) = match outcome {
         Ok(()) => verdict(&r),
         Err((completeness, why)) => {
-            r["evidence"]["completeness"] = json!(completeness);
+            r = stopped(hash, r, completeness);
             r["evidence"]["missing"] = json!([why]);
-            if completeness == UNSUPPORTED {
-                r["route"] = Value::Null;
-                r["disposition"]["chainId"] = Value::Null;
-            }
-            if completeness == CONTRADICTORY {
-                r["application"]["result"] = json!("UNKNOWN");
-                for key in ["holder", "claimState", "address", "amount", "txHash"] {
-                    r["disposition"][key] = Value::Null;
-                }
-                r["disposition"]["holder"] = json!("UNKNOWN");
-                r["amounts"]["deposited"] = Value::Null;
-                r["amounts"]["reclaimed"] = Value::Null;
-                r["eligibility"]["reclaimAt"] = Value::Null;
-            }
             match completeness {
                 PENDING => ("WAIT", format!("{why} Wait and check again.")),
                 UNSUPPORTED => (
@@ -198,6 +194,24 @@ pub async fn receipt(sources: &Sources, hash: &str) -> Value {
     };
     r["nextAction"] = json!(next);
     r["explanation"] = json!(explanation);
+    r
+}
+
+/// A receipt that stopped early says nothing about the destination: what was read on the way there
+/// was not checked to the end. A pending one keeps how far delivery got.
+fn stopped(hash: &str, mut seen: Value, completeness: &str) -> Value {
+    let mut r = blank(hash);
+    r["source"] = seen["source"].take();
+    r["evidence"]["finalizedBlock"] = seen["evidence"]["finalizedBlock"].take();
+    r["evidence"]["completeness"] = json!(completeness);
+    if completeness == PENDING {
+        r["delivery"]["state"] = seen["delivery"]["state"].take();
+        r["delivery"]["nonce"] = seen["delivery"]["nonce"].take();
+    }
+    if completeness == UNSUPPORTED {
+        r["route"] = Value::Null;
+        r["disposition"]["chainId"] = Value::Null;
+    }
     r
 }
 
@@ -286,6 +300,11 @@ fn quantity(v: &Value) -> Option<u64> {
     u64::from_str_radix(v.as_str()?.strip_prefix("0x")?, 16).ok()
 }
 
+/// An indexed event topic naming `address`.
+fn names(topic: &Value, address: &str) -> bool {
+    same(topic, &format!("0x{:0>64}", &address[2..]))
+}
+
 fn same(v: &Value, want: &str) -> bool {
     v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(want))
 }
@@ -297,12 +316,27 @@ const MISMATCH: Stop = (
     "The chain records do not agree with the Circle message.",
 );
 
+/// The body as JSON, or nothing when it is unreadable or larger than any real answer.
+async fn bounded_json(mut res: reqwest::Response) -> Option<Value> {
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await.ok()? {
+        if body.len() + chunk.len() > MAX_UPSTREAM_BODY {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).ok()
+}
+
 impl Sources {
     async fn get(&self, url: String) -> Result<(u16, Value), ()> {
         let res = self.http.get(url).send().await.map_err(drop)?;
         let status = res.status().as_u16();
-        let body = res.json().await.unwrap_or(Value::Null);
-        Ok((status, body))
+        let body = bounded_json(res).await;
+        if status == 200 && body.is_none() {
+            return Err(());
+        }
+        Ok((status, body.unwrap_or(Value::Null)))
     }
 
     /// Primary first, then the archive host: a pruning node answers null or an error for old data.
@@ -330,7 +364,7 @@ impl Sources {
             if !res.status().is_success() {
                 return Err(RPC_DOWN);
             }
-            let mut body: Value = res.json().await.map_err(|_| RPC_DOWN)?;
+            let mut body = bounded_json(res).await.ok_or(RPC_DOWN)?;
             if !body["error"].is_null() {
                 return Err(RPC_DOWN);
             }
@@ -616,7 +650,7 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
         r["delivery"]["state"] = json!("PENDING");
         return Err((PENDING, "Circle has not published this burn yet."));
     }
-    if status != 200 {
+    if status != 200 || !iris["messages"].is_array() {
         return Err(IRIS_DOWN);
     }
     let (msg, item) = select_message(&iris, &treasury, gross)?;
@@ -768,8 +802,7 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
         let tx = log["transactionHash"].as_str().ok_or(INCOMPLETE)?;
         let topic = &log["topics"][0];
         if same(topic, funded_topic) || same(topic, reclaimed_topic) {
-            let to = log["topics"][2].as_str().unwrap_or_default();
-            if number(0)? != claim_net || !to.ends_with(&beneficiary[2..]) {
+            if number(0)? != claim_net || !names(&log["topics"][2], &beneficiary) {
                 return Err(MISMATCH);
             }
             if same(topic, funded_topic) {
@@ -872,12 +905,8 @@ async fn trace(sources: &Sources, hash: &str, r: &mut Value) -> Result<(), Stop>
             if !rc["logs"].as_array().into_iter().flatten().any(|l| {
                 same(&l["address"], &token)
                     && same(&l["topics"][0], &transfer)
-                    && l["topics"][1]
-                        .as_str()
-                        .is_some_and(|t| t.ends_with(&vault[2..]))
-                    && l["topics"][2]
-                        .as_str()
-                        .is_some_and(|t| t.ends_with(&beneficiary[2..]))
+                    && names(&l["topics"][1], &vault)
+                    && names(&l["topics"][2], &beneficiary)
                     && words(&l["data"]).and_then(|w| w.first().and_then(word_u128))
                         == Some(claim_net)
             }) {
