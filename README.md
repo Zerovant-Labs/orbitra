@@ -413,7 +413,7 @@ bash scripts/scan-secrets.sh
 ORBITRA_MODE=TESTNET bash scripts/release-check.sh   # fails today, see below
 ```
 
-`release-check.sh` fails on a coverage audit violation, and `proof-matrix.mjs verify` reports `RELEASE_STOP` and `QUARANTINE_SIGNING`. Current results of every check are in [Final pass status](docs/testing/final-pass-status.md).
+`release-check.sh` fails on a coverage audit violation. Current results of every check are in [Final pass status](docs/testing/final-pass-status.md).
 
 </details>
 

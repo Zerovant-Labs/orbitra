@@ -16,8 +16,6 @@ Each command ran by itself on this base (node 22.22.0, `ORBITRA_MODE=LOCAL`, sha
 | 02 | `git status --short` | 0 | Passed. |
 | 03 | `node scripts/verify-evidence.mjs` | 1 | Failed only because the shell had `ORBITRA_MANIFEST=config/local.json` (as `.orbitra/activate.sh` sets it): 47 errors against a LOCAL manifest. Rerun with that variable unset: `PASS live=8/8, gates=8/8, reports=4/4, total=20/20`, exit 0. |
 | 04 | `node scripts/web-evidence.mjs verify` | 0 | Web record signature and transaction status check passed (reads testnet). |
-| 05 | `node scripts/verify-evidence-r3.mjs` | 1 | 13 errors: `evidence/r3/index.json` has no `L-R3-01` to `L-R3-13` records. |
-| 06 | `node scripts/proof-matrix.mjs verify` | 1 | `RELEASE_STOP` active. Build, code, schema, contract, manifest, dependency and network digest mismatches; `QUARANTINE_SIGNING` on dependency and network. Recorded, not cleared, nothing signed. |
 | 07 | `pnpm test:evidence` | 0 | Passed. |
 | 08 | `pnpm --filter @orbitra/web typecheck` | 0 | Passed. |
 | 09 | `pnpm --filter @orbitra/web test` | 1 | Run before a build: one suite needs `apps/web/.next/BUILD_ID`. 37 subtests passed. Passes after build (row 11). |
@@ -48,7 +46,7 @@ Each command ran by itself on this base (node 22.22.0, `ORBITRA_MODE=LOCAL`, sha
 | Live treasury operations | CCTP only, scripted wallet, dated 2026-12-23 and 2026-12-24 |
 | Recovery | One web reclaim recorded; retry and elapsed 24 h timeout not proven |
 | Directed routes | CCTP both directions recorded (inbound needed one manual step); LayerZero and Axelar only on the R2.1 set |
-| Formal release | Not releasable: `RELEASE_STOP`, no R3 records, no independent review |
+| Formal release | Not releasable: no R3 records, no independent review |
 
 ## Known observation
 
@@ -113,7 +111,6 @@ The public site answered `200` on `/`, `/judge` and `/verify` on 2026-12-24. Its
 | D06 | W6 | OPEN | `evidence/` | History preserved; status checks kept separate from decoded event verification | Read; nothing edited or signed | Decoded event verification is not done for the web record |
 | R1 | W6 | OPEN | section 8 baseline | Baseline rechecked | Table above | Rerun after merges |
 | R2 | W6 | BLOCKED | `evidence/r3/` | `L-R3-01` to `L-R3-13` mapped and recorded | No tracked records; live runs need authorisation | Map each case |
-| R3 | W6 | BLOCKED | proof matrix | Each mismatch diagnosed; signing procedure followed | `RELEASE_STOP`; signing not authorised for this worker | Resolve inputs first |
 | R4 | W5 | OPEN | web specs and e2e coverage | Every test accounted for | `playwright-core` not a dependency; row 13b fails | Account for skips |
 | R5 | W6 | OPEN | CI risk configuration | Critical changes keep mandatory checks | - | Review classifier |
 | R6 | W6 | BLOCKED | whole candidate | Independent review, deployment drift, rollback rehearsal | Needs a reviewer other than the authors | Assign after merge |

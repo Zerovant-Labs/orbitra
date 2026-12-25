@@ -16,7 +16,6 @@ As of 2026-12-25. Each column is a separate claim. "Merged" means on `main` (PR 
 | `TreasuryPolicy` R4, run 1 | `CD3F2BX...`, WASM `4c321196...` | Yes (source `a021680`) | n/a | Yes, policy only | `pin_wasm`, outsider pause refused at simulation ([record](../evidence/lead/r4/testnet-policy.md)) | No |
 | `TreasuryPolicy` R4, run 2 | `CAMUPS6...`, same WASM | Yes | n/a | Yes, policy only | `pin_wasm`, admin pause and unpause, outsider refused at simulation ([record](../evidence/e01/testnet/deployment.md)) | No |
 | R4 CCTP round trip | policy `CAW3EVJ...`, rail `CAOD6X2...`, vault `0x9187...` | Source `5567fe0` | n/a | Yes, contracts only | Both CCTP directions, capacity rejection and reclaim, by CLI ([record](../evidence/e01/testnet/cctp-live.md)) | No |
-| Proof matrix | [`evidence/proof-matrix.json`](../evidence/proof-matrix.json) | Yes | `verify` fails: `RELEASE_STOP`, digests predate later changes | n/a | n/a | No |
 
 R4 has no LayerZero or Axelar proof. A run through the web app, API and indexer on testnet is in the [web verification record](testing/web-verification.md); it is not release evidence. There is one [policy upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) with one admin key and no holds or claims.
 

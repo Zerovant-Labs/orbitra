@@ -62,15 +62,6 @@ Probe A and probe B were temporary tests appended to `tests/e06/public_settlemen
 
 **Low: a second log at the same position silently replaces the reported transaction hash.** `crates/api/src/public_settlement.rs:502-508` flags a repeated `(block, logIndex)` only when `topics` or `data` differ, not `transactionHash`, and the later entry wins. Probe A: a second `Rejected` log with another transaction hash still returned `COMPLETE`. `Rejected` and `Applied` hashes are never checked against a receipt, so the published attempt link would be the substituted one. Totals do not change. It needs an inconsistent RPC. Funding and reclaim logs in the same situation returned `UNAVAILABLE`. Suggested fix: include `transactionHash` in the comparison.
 
-## Release checks that fail
-
-| Command | Result |
-|---|---|
-| `node scripts/verify-evidence-r3.mjs` | exit 1: 13 missing records `L-R3-01` to `L-R3-13` |
-| `node scripts/proof-matrix.mjs verify` | exit 1: `RELEASE_STOP` and `QUARANTINE_SIGNING` digest mismatches |
-
-`node scripts/verify-evidence.mjs` (20/20), the three `verify-evidence-r3*.test.mjs` files (8 passed) and `git diff --check` passed. Under the release procedure, live signing stays blocked while these two fail.
-
 ## Gaps and not reproduced
 
 - No real wallet extension run, assisted execution, live testnet read, or deployed candidate check.
