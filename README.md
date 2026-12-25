@@ -21,10 +21,11 @@ One treasury. Multiple chains. Verify every outcome.
 
 > **public testnet; unaudited; test assets only** (Stellar Testnet and Ethereum Sepolia, no mainnet). Read [Limitations](docs/LIMITATIONS.md) before relying on any claim below.
 
-**The transfer arrived, but the deposit failed. Who controls the funds now?** The beneficiary of the claim in `OrbitraVault` on Sepolia: they can retry the deposit or reclaim the exact net amount.
+**The transfer arrived, but the deposit failed. Who controls the funds now?** The beneficiary of the claim in `OrbitraVault` on Sepolia: they can retry the deposit or reclaim the exact net amount. A deposit rejected for capacity can only be reclaimed, because the capacity is immutable.
 
 - **No wallet:** open [the simulated walkthrough](https://orbitra.zerovant-labs.tech/judge).
 - **A recorded reclaim:** [`0x2dc8dca3…5785`](https://sepolia.etherscan.io/tx/0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785), from a low-capacity test vault, signed by a scripted wallet ([record](evidence/e01/testnet/cctp-web.md)).
+- **In progress, not yet verified:** a [public settlement receipt and deposit preflight](docs/SETTLEMENT_RECEIPT.md). Prior work is listed in the [disclosure](docs/FULL_ORBIT_DISCLOSURE.md).
 - **Stellar tools used:** Soroban contracts, Stellar CLI, `@stellar/stellar-sdk`, SEP-10 sign-in, Stellar Asset Contracts and Circle CCTP V2 on Stellar.
 
 ---
