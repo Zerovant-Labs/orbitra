@@ -69,6 +69,8 @@ pub enum DataKey {
 
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
 const INSTANCE_TTL_EXTEND: u32 = 518_400;
+/// The treasury ends every deadline by the next UTC midnight, far inside the replay key's TTL.
+const MAX_DEADLINE_WINDOW_SECS: u64 = 86_400;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -248,6 +250,9 @@ pub fn execute_bound_oft_with<P: BoundOftEndpoint>(
         return Err(Error::InvalidBeneficiary);
     }
     if is_all_zero(&intent.nonce) || now_timestamp >= intent.deadline {
+        return Err(Error::ProviderFailed);
+    }
+    if intent.deadline - now_timestamp > MAX_DEADLINE_WINDOW_SECS {
         return Err(Error::ProviderFailed);
     }
     if intent.fee_cap != 0 {
@@ -753,7 +758,7 @@ impl OftRailContract {
         env.storage().persistent().set(&digest_key, &true);
         env.storage().persistent().extend_ttl(
             &digest_key,
-            INSTANCE_TTL_THRESHOLD,
+            INSTANCE_TTL_EXTEND,
             INSTANCE_TTL_EXTEND,
         );
         env.storage()
@@ -1234,7 +1239,7 @@ mod tests {
             native_cap: 2_000_000,
             quote_hash: BytesN::from_array(&env, &[0x04u8; 32]),
             nonce: BytesN::from_array(&env, &[0x05u8; 32]),
-            deadline: 1_800_000_000,
+            deadline: 1_700_003_600,
         };
 
         let mut locked_backing_7 = 0i128;
@@ -1321,6 +1326,9 @@ mod tests {
             _params: MessagingParams,
             _refund_address: Address,
         ) -> MessagingReceipt {
+            if env.storage().instance().has(&1u32) {
+                panic!("endpoint trap");
+            }
             let nonce: u64 = env.storage().instance().get(&0u32).unwrap_or(0) + 1;
             env.storage().instance().set(&0u32, &nonce);
             MessagingReceipt {
@@ -1334,8 +1342,17 @@ mod tests {
         }
     }
 
-    #[test]
-    fn send_oft_refuses_the_same_intent_twice() {
+    struct Sent {
+        env: Env,
+        rail: Address,
+        endpoint: Address,
+        token: Address,
+        treasury: Address,
+        operator: Address,
+        intent: BoundIntent,
+    }
+
+    fn sent_setup() -> Sent {
         use soroban_sdk::testutils::{Address as _, EnvTestConfig};
         use soroban_sdk::token::StellarAssetClient;
 
@@ -1361,7 +1378,7 @@ mod tests {
             OftRailContract,
             (
                 treasury.clone(),
-                endpoint,
+                endpoint.clone(),
                 xlm,
                 token.clone(),
                 left_padded_evm_b32(&env, 0xAB),
@@ -1393,15 +1410,126 @@ mod tests {
             native_cap: 1_000_000,
             quote_hash: BytesN::from_array(&env, &[0x04u8; 32]),
             nonce: BytesN::from_array(&env, &[0x05u8; 32]),
-            deadline: 1_800_000_000,
+            deadline: 3_600,
         };
-        let client = OftRailContractClient::new(&env, &rail);
+        Sent {
+            env,
+            rail,
+            endpoint,
+            token,
+            treasury,
+            operator,
+            intent,
+        }
+    }
 
-        client.send_oft(&treasury, &intent, &operator);
+    fn digest_stored(t: &Sent) -> bool {
+        let key = DataKey::UsedDigest(compute_intent_digest(&t.env, &t.intent).unwrap());
+        t.env
+            .as_contract(&t.rail, || t.env.storage().persistent().has(&key))
+    }
+
+    #[test]
+    fn send_oft_refuses_the_same_intent_twice() {
+        use soroban_sdk::testutils::{storage::Persistent as _, Ledger as _};
+
+        let t = sent_setup();
+        // Testnet's minimum persistent TTL is above INSTANCE_TTL_THRESHOLD.
+        t.env
+            .ledger()
+            .with_mut(|l| l.min_persistent_entry_ttl = 120_960);
+        let client = OftRailContractClient::new(&t.env, &t.rail);
+        client.send_oft(&t.treasury, &t.intent, &t.operator);
         assert_eq!(
-            client.try_send_oft(&treasury, &intent, &operator),
+            client.try_send_oft(&t.treasury, &t.intent, &t.operator),
             Err(Ok(Error::ReplayDetected))
         );
-        assert_eq!(TokenClient::new(&env, &token).balance(&treasury), 1_000_000);
+        assert_eq!(
+            TokenClient::new(&t.env, &t.token).balance(&t.treasury),
+            1_000_000
+        );
+        let key = DataKey::UsedDigest(compute_intent_digest(&t.env, &t.intent).unwrap());
+        let ttl = t
+            .env
+            .as_contract(&t.rail, || t.env.storage().persistent().get_ttl(&key));
+        assert!(ttl >= INSTANCE_TTL_EXTEND, "digest ttl {ttl}");
+    }
+
+    #[test]
+    fn send_oft_bounds_the_deadline() {
+        let t = sent_setup();
+        let client = OftRailContractClient::new(&t.env, &t.rail);
+        let mut far = t.intent.clone();
+        far.deadline = MAX_DEADLINE_WINDOW_SECS + 1;
+        assert_eq!(
+            client.try_send_oft(&t.treasury, &far, &t.operator),
+            Err(Ok(Error::ProviderFailed))
+        );
+        far.deadline = MAX_DEADLINE_WINDOW_SECS;
+        client.send_oft(&t.treasury, &far, &t.operator);
+    }
+
+    #[test]
+    fn trapped_send_leaves_the_digest_unset() {
+        let t = sent_setup();
+        let client = OftRailContractClient::new(&t.env, &t.rail);
+        t.env
+            .as_contract(&t.endpoint, || t.env.storage().instance().set(&1u32, &true));
+        assert!(client
+            .try_send_oft(&t.treasury, &t.intent, &t.operator)
+            .is_err());
+        assert!(!digest_stored(&t));
+        t.env
+            .as_contract(&t.endpoint, || t.env.storage().instance().remove(&1u32));
+        client.send_oft(&t.treasury, &t.intent, &t.operator);
+        assert!(digest_stored(&t));
+        assert_eq!(
+            TokenClient::new(&t.env, &t.token).balance(&t.treasury),
+            1_000_000
+        );
+    }
+
+    /// The expected hex is `orbitra_domain::digest_common_intent` of the same fields.
+    #[test]
+    fn intent_digest_matches_the_domain_golden_vector() {
+        let env = Env::default();
+        let address = |s: &str| Address::from_string(&String::from_str(&env, s));
+        let intent = BoundIntent {
+            epoch: BytesN::from_array(&env, &[0x11u8; 32]),
+            org: BytesN::from_array(&env, &[0x02u8; 16]),
+            treasury: address("CAK6JCTVEZZBEZTURGTC5UCTUUCXWRL456MUB7P3RWP4C5PCCAW6F2CT"),
+            network_hash: env
+                .crypto()
+                .sha256(&Bytes::from_slice(&env, STELLAR_TESTNET_PASSPHRASE))
+                .into(),
+            version: 2,
+            policy_hash: BytesN::from_array(&env, &[0x03u8; 32]),
+            proposer: address("GBRCAVGDBVUWYWS6GWMZP62XZ5UNXB575VYRRJUTY6JYMSSKST6KRA6H"),
+            grant_id: BytesN::from_array(&env, &[0u8; 32]),
+            route: ROUTE_OFT_OUTBOUND,
+            chain_id: SEPOLIA_CHAIN_ID,
+            source_asset: Bytes::from_slice(&env, SOURCE_ASSET_ORBLZ),
+            destination_asset: Bytes::from_slice(&env, DEST_ASSET_ORBLZ),
+            gross: 1_000_000,
+            beneficiary: BytesN::from_array(&env, &[0x22u8; 20]),
+            action: ACTION_TRANSFER,
+            handler: BytesN::from_array(&env, &[0u8; 20]),
+            minimum: 100_000,
+            fee_cap: 0,
+            native_cap: 1_000_000,
+            quote_hash: BytesN::from_array(&env, &[0x04u8; 32]),
+            nonce: BytesN::from_array(&env, &[0x05u8; 32]),
+            deadline: 1_800_000_000,
+        };
+        let got: [u8; 32] = compute_intent_digest(&env, &intent).unwrap().to_array();
+        let mut hex = [0u8; 64];
+        for (i, b) in got.iter().enumerate() {
+            hex[2 * i] = b"0123456789abcdef"[usize::from(b >> 4)];
+            hex[2 * i + 1] = b"0123456789abcdef"[usize::from(b & 15)];
+        }
+        assert_eq!(
+            core::str::from_utf8(&hex).unwrap(),
+            "ed6e2bbf4c1cbdb0cbb5e00febeb08a9d7a3cf16af8a9c2b0f0136a6233de1e6"
+        );
     }
 }
