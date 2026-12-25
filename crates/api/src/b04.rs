@@ -106,7 +106,7 @@ fn verify_sig(key: &str, msg: &str, sig: &str, t: &str) -> Result<(), ApiError> 
 
 // ---- intent facts, always read from the server's own records -----------------------------------
 
-struct Facts {
+pub(crate) struct Facts {
     treasury: String,
     proposer: String,
     digest: String,
@@ -114,7 +114,7 @@ struct Facts {
     asset: String,
     recipient: String,
     action: Action,
-    networks: [NetworkId; 2],
+    pub(crate) networks: [NetworkId; 2],
     /// Quoted gross plus the larger of fee and fee ceiling, in source-asset atoms.
     total: u128,
     /// Not yet authorized for dispatch: no preparation and nothing on chain.
@@ -128,7 +128,7 @@ fn dispatch_prepared(s: &crate::treasury::BackendStore, intent: &str) -> bool {
             .any(|p| p.subject_id == intent && p.phase == Phase::Dispatch)
 }
 
-fn facts(b: &BackendState, org: &str, intent: &str, t: &str) -> Result<Facts, ApiError> {
+pub(crate) fn facts(b: &BackendState, org: &str, intent: &str, t: &str) -> Result<Facts, ApiError> {
     let s = b.store.read().expect("backend read lock");
     let agg = s
         .intents
@@ -139,9 +139,8 @@ fn facts(b: &BackendState, org: &str, intent: &str, t: &str) -> Result<Facts, Ap
         .quotes
         .get(&agg.intent.quote_id)
         .ok_or_else(|| ApiError::dependency_unavailable(t))?;
-    let dest = q.quote.destination_asset.split('/').next().unwrap_or("");
-    let dest: NetworkId =
-        serde_json::from_value(json!(dest)).map_err(|_| ApiError::dependency_unavailable(t))?;
+    // From the route: the OFT and ITS destination asset ids carry no network prefix.
+    let (_, dest) = crate::intents::route_networks(&q.quote.route);
     // From the stored quote: the bound projection of the fee differs after a reload.
     let amount = |raw: &str| parse_canonical_amount(raw).map_err(|_| ApiError::invalid_amount(t));
     let total = amount(&q.quote.gross)?

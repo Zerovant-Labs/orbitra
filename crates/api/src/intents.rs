@@ -111,6 +111,13 @@ fn resolve_route_spec(
     }
 }
 
+/// The treasury refuses a deadline past the next UTC midnight (contract error `Expired`).
+fn intent_deadline(now: u64, policy_end: u64) -> u64 {
+    now.saturating_add(DEFAULT_INTENT_DEADLINE_SECS)
+        .min(policy_end)
+        .min((now / 86_400 + 1) * 86_400)
+}
+
 pub(crate) fn route_networks(route: &RouteId) -> (NetworkId, NetworkId) {
     match route {
         RouteId::CctpSepoliaStellarUsdcV1 => (NetworkId::Eip15511155111, NetworkId::StellarTestnet),
@@ -782,9 +789,7 @@ pub async fn create_intent(
 
         let policy_end = parse_rfc3339_utc_seconds(&pol_row.policy.rules.end)
             .map_err(|_| state_conflict(trace_id))?;
-        let deadline_secs = now
-            .saturating_add(DEFAULT_INTENT_DEADLINE_SECS)
-            .min(policy_end);
+        let deadline_secs = intent_deadline(now, policy_end);
         if deadline_secs <= now {
             return Err(ApiError::policy_denied(trace_id));
         }
@@ -3833,6 +3838,14 @@ mod tests {
         format!("http://{addr}")
     }
 
+    #[test]
+    fn intent_deadline_stops_at_utc_midnight() {
+        let day = 86_400 * 20_000;
+        assert_eq!(super::intent_deadline(day + 60, day * 2), day + 3_660);
+        assert_eq!(super::intent_deadline(day - 600, day * 2), day);
+        assert_eq!(super::intent_deadline(day - 600, day - 60), day - 60);
+    }
+
     #[tokio::test]
     async fn recovery_routes_and_vault_guards_enforce_cctp_outbound_only() {
         let org_id = "00000000-0000-4000-8000-000000000211";
@@ -4036,6 +4049,10 @@ mod tests {
                 );
             }
         }
+
+        // The dispatch gate reads networks from the route: "runtime:ORBLZ:OFT" names no network.
+        let gate = crate::b04::facts(&backend, org_id, int_oft_id, "t").expect("OFT gate facts");
+        assert_eq!(gate.networks[1], NetworkId::Eip15511155111);
 
         let app = router_with_backend(auth.clone(), Some(backend.clone()));
         let base = spawn_api(app).await;
