@@ -63,6 +63,8 @@ Quotes for `REFERENCE_DEPOSIT` carry `capacity: { cap, netMin, netMax, status, o
 - Headless Chromium: `/verify?hash=` and `/judge` "Check live hash" at 1280px, the drill also at 360px. No axe findings, page errors or horizontal overflow. "Open JSON" returned 200.
 - Live reads took 8 to 13 seconds for complete receipts. They depend on free public hosts, so keep the recorded replay as the fallback for a demonstration.
 
-Not checked: the public site, the API in `TESTNET` mode, the 429 limit, a chain reorganization, live `PENDING`, `AMBIGUOUS` or `CONTRADICTORY` cases, Circle Iris unreachable, a real wallet, and the deposit preflight against the deployed contract.
+Against mock providers only (`tests/e06/public_settlement.rs`): the 429 limits, a throttled provider, a reorganized receipt block and Circle Iris unreachable.
+
+Not checked: the public site, the API in `TESTNET` mode, a live chain reorganization, live `PENDING`, `AMBIGUOUS` or `CONTRADICTORY` cases, a real wallet, and the deposit preflight against the deployed contract.
 
 See also: [Recovery](RECOVERY.md), [Limitations](LIMITATIONS.md).

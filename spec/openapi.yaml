@@ -4697,7 +4697,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -4738,7 +4738,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -5407,7 +5407,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -5448,7 +5448,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -5565,7 +5565,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '409':
-          description: The operation changed.
+          description: "The operation changed. SUBMISSION_UNKNOWN: a transaction may already have been sent; do not sign again."
           content:
             application/json:
               schema:
@@ -5589,7 +5589,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -5630,7 +5630,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -6640,7 +6640,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -6681,7 +6681,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -10768,7 +10768,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -10804,7 +10804,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:

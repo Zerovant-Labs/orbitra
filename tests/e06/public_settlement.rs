@@ -73,7 +73,8 @@ fn drill() -> Value {
 
 fn reply(fx: &Value, uri: &str, body: &[u8]) -> (StatusCode, Value) {
     let down = |name: &str| fx["down"] == name;
-    let fail = (StatusCode::INTERNAL_SERVER_ERROR, Value::Null);
+    let status = fx["failStatus"].as_u64().unwrap_or(500) as u16;
+    let fail = (StatusCode::from_u16(status).unwrap(), Value::Null);
     if uri.starts_with("/transactions/") {
         if down("horizon") {
             return fail;
@@ -257,7 +258,6 @@ async fn assert_golden(hash: &str, case: &str) {
     for key in ["mode", "observedAt", "finalizedBlock"] {
         got["evidence"][key] = want["evidence"][key].clone();
     }
-    got["explanation"] = want["explanation"].clone();
     assert_eq!(got, want, "{got:#}");
 }
 
@@ -483,6 +483,37 @@ async fn states_before_and_after_the_drill() {
     let withdrawn = run(fx).await;
     assert_eq!(withdrawn["application"]["result"], "DEPOSITED");
     assert_eq!(withdrawn["disposition"]["holder"], "BENEFICIARY");
+}
+
+/// A provider that throttles us is an outage too.
+#[tokio::test]
+async fn t06_throttled_provider_is_unavailable() {
+    for provider in ["horizon", "iris", "rpc"] {
+        let mut fx = drill();
+        fx["down"] = json!(provider);
+        fx["failStatus"] = json!(429);
+        assert_stopped(&run(fx).await, "UNAVAILABLE");
+    }
+}
+
+/// T06: a receipt whose block is no longer the canonical one (reorg) is not final.
+#[tokio::test]
+async fn t06_reorged_receipt_is_pending() {
+    let fx = drill();
+    for block in fx["blocks"].as_object().unwrap().keys() {
+        let mut reorged = fx.clone();
+        reorged["blocks"][block] = json!(format!("0x{}", word(1)));
+        let got = run(reorged).await;
+        // The rejected attempts' blocks are only read through the log query.
+        if got["evidence"]["completeness"] != "COMPLETE" {
+            assert_stopped(&got, "PENDING");
+        }
+    }
+    let mut all = fx.clone();
+    for hash in all["blocks"].as_object_mut().unwrap().values_mut() {
+        *hash = json!(format!("0x{}", word(1)));
+    }
+    assert_stopped(&run(all).await, "PENDING");
 }
 
 /// An oversized or unreadable upstream answer is an outage, not an empty result.
