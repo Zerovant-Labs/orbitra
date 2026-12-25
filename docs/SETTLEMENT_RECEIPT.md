@@ -1,0 +1,39 @@
+# Public settlement receipt
+
+**Status: contract frozen on 2026-12-25, implementation not verified.** Nothing on this page has run on testnet or on the public site. The source of truth is [CONTRACT.md](../spec/fixtures/public-settlement/CONTRACT.md); the reference case is [recovered-rejection.json](../spec/fixtures/public-settlement/recovered-rejection.json).
+
+Public testnet; unaudited; test assets only.
+
+## Question it answers
+
+A Stellar treasury burned USDC and the deposit on Sepolia failed. Should finance pay again? The receipt reports delivery, deposit outcome and current holder of the funds separately.
+
+## Request
+
+`GET /api/v1/public/settlements/{sourceHash}`
+
+Anonymous and read-only. `sourceHash` is a Stellar testnet transaction hash, 64 lowercase hex. A bad value gets 400 and a rate limit gets 429. Otherwise the answer is 200, including when evidence is incomplete.
+
+Only the outbound CCTP route to `REFERENCE_DEPOSIT` is in scope. Other hashes are `UNSUPPORTED` and keep the single-transaction lookup.
+
+## Reading the answer
+
+| Field | Values |
+| :--- | :--- |
+| `evidence.mode` | `LIVE`, `RECORDED` |
+| `evidence.completeness` | `COMPLETE`, `PENDING`, `UNAVAILABLE`, `AMBIGUOUS`, `CONTRADICTORY`, `UNSUPPORTED` |
+| `source.status` | `BURNED`, `FAILED`, `UNKNOWN` |
+| `delivery.state` | `PENDING`, `ATTESTED`, `FUNDED`, `UNKNOWN` |
+| `application.result` | `NOT_ATTEMPTED`, `DEPOSITED`, `REJECTED`, `UNKNOWN` |
+| `disposition.holder` | `IN_TRANSIT`, `VAULT`, `APPLICATION`, `BENEFICIARY`, `UNKNOWN` |
+| `nextAction` | `NONE`, `WAIT`, `BENEFICIARY_MAY_RETRY_OR_RECLAIM`, `DO_NOT_PAY_AGAIN_REVIEW`, `REVIEW_EVIDENCE` |
+
+Amounts are base-unit integer strings. An unknown value is `null`, never zero. Any completeness other than `COMPLETE` never yields a retry or resend suggestion. Repeated or removed logs never change totals.
+
+A payout to the beneficiary happens on Sepolia. A return to Stellar is a separate transfer. A link to a receipt grants no authority.
+
+## Deposit preflight
+
+Quotes for `REFERENCE_DEPOSIT` carry `capacity: { cap, netMin, netMax, status, observedAt }` with 6-decimal amounts. `status` is `FITS`, `EXCEEDS` (`netMin > cap`) or `UNCERTAIN` (`netMax > cap >= netMin`). Reservation and dispatch refuse with `DEPOSIT_OVER_CAPACITY` (422, not retryable) or `DEPOSIT_CAPACITY_UNKNOWN` (503, retryable).
+
+See also: [Recovery](RECOVERY.md), [Limitations](LIMITATIONS.md).
