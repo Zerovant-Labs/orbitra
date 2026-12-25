@@ -139,7 +139,8 @@ export async function proxyOrbitraApi(req: Request, pathAndQuery: string): Promi
       headers,
       body: hasBody && body && body.byteLength > 0 ? body : undefined,
       redirect: "manual",
-      signal: AbortSignal.timeout(15000),
+      // The public receipt reads public chains and may take the API's full 25 s budget.
+      signal: AbortSignal.timeout(target.pathname.startsWith("/api/v1/public/settlements/") ? 30000 : 15000),
     });
 
     const respHeaders = new Headers();

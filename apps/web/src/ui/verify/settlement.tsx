@@ -38,7 +38,7 @@ export function SettlementReceiptView({ receipt: r, stepper = false, edited = fa
           ))}
         </dl>
         {complete && r.explanation ? <p className="small">{r.explanation}</p> : null}
-        {missing.length ? <p className="small">Missing: {missing.join(", ")}.</p> : null}
+        {missing.length ? <p className="small">Missing: {missing.map((item) => item.replace(/\.$/, "")).join(", ")}.</p> : null}
 
         <h3>Public transactions</h3>
         <ol className="small">

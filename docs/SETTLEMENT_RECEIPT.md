@@ -1,6 +1,6 @@
 # Public settlement receipt
 
-**Status: contract frozen on 2026-12-25, implementation not verified.** Nothing on this page has run on testnet or on the public site. The source of truth is [CONTRACT.md](../spec/fixtures/public-settlement/CONTRACT.md); the reference case is [recovered-rejection.json](../spec/fixtures/public-settlement/recovered-rejection.json).
+**Status: checked locally on 2026-12-25, not on the public site.** See [What was checked](#what-was-checked). The source of truth is [CONTRACT.md](../spec/fixtures/public-settlement/CONTRACT.md); the reference case is [recovered-rejection.json](../spec/fixtures/public-settlement/recovered-rejection.json).
 
 Public testnet; unaudited; test assets only.
 
@@ -43,6 +43,26 @@ Any other completeness carries only source and route facts. Destination fields a
 
 ## Deposit preflight
 
-Quotes for `REFERENCE_DEPOSIT` carry `capacity: { cap, netMin, netMax, status, observedAt }` with 6-decimal amounts. `status` is `FITS`, `EXCEEDS` (`netMin > cap`) or `UNCERTAIN` (`netMax > cap >= netMin`). Reservation and dispatch refuse with `DEPOSIT_OVER_CAPACITY` (422, not retryable) or `DEPOSIT_CAPACITY_UNKNOWN` (503, retryable).
+Quotes for `REFERENCE_DEPOSIT` carry `capacity: { cap, netMin, netMax, status, observedAt }` with 6-decimal amounts. `status` is `FITS`, `EXCEEDS` (`netMin > cap`) or `UNCERTAIN` (`netMax > cap >= netMin`). Intent creation, approval, reservation and dispatch refuse with `DEPOSIT_OVER_CAPACITY` (422, not retryable) or `DEPOSIT_CAPACITY_UNKNOWN` (503, retryable).
+
+## What was checked
+
+2026-12-25, commit `ba611a4`: a local API (`ORBITRA_MODE=LOCAL`, no database) and a local production web build, reading public testnet hosts. No signing or transaction.
+
+| Input | Observed |
+| :--- | :--- |
+| `4b79d7f9...` (drill) | `COMPLETE`, `REJECTED` twice with code 15, `BENEFICIARY`, 1.50 reclaimed |
+| `d468fe5f...` | `COMPLETE`, `DEPOSITED`, `APPLICATION`, 1.00 |
+| `f72160cf...` | `COMPLETE`, `DEPOSITED` (API only, not opened in a browser) |
+| `096402b3...` (inbound) | `UNSUPPORTED`; the page keeps the single-transaction check |
+| all-zero hash with a final `1` | `UNAVAILABLE` |
+| Horizon or Sepolia RPC unreachable | `UNAVAILABLE`, no retry or resend suggestion |
+
+- These responses validate against `PublicSettlement` in `spec/openapi.yaml`. Rust `verify_settlement` and TypeScript `verifySettlement` agree on the outcomes (TypeScript was not run on the Sepolia-unreachable response).
+- The `examples/typescript` consumer gives the same summary live and offline for the drill and `d468fe5f...`.
+- Headless Chromium: `/verify?hash=` and `/judge` "Check live hash" at 1280px, the drill also at 360px. No axe findings, page errors or horizontal overflow. "Open JSON" returned 200.
+- Live reads took 8 to 13 seconds for complete receipts. They depend on free public hosts, so keep the recorded replay as the fallback for a demonstration.
+
+Not checked: the public site, the API in `TESTNET` mode, the 429 limit, a chain reorganization, live `PENDING`, `AMBIGUOUS` or `CONTRADICTORY` cases, Circle Iris unreachable, a real wallet, and the deposit preflight against the deployed contract.
 
 See also: [Recovery](RECOVERY.md), [Limitations](LIMITATIONS.md).
