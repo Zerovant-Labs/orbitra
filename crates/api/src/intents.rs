@@ -519,13 +519,14 @@ pub async fn create_quote(
         && quote.action == Action::ReferenceDeposit
         && crate::rails::is_route_live_enabled(&backend.config, &quote.route)
     {
-        let units = |v: &str| parse_canonical_amount(v).unwrap_or(0);
+        let units =
+            |v: &str| parse_canonical_amount(v).map_err(|_| ApiError::invalid_amount(trace_id));
         quote.capacity = Some(
             crate::rails::quote_capacity(
                 &backend.config,
                 &t_row.treasury.contract,
-                units(&quote.gross),
-                units(&quote.fee_cap),
+                units(&quote.gross)?,
+                units(&quote.fee_cap)?,
                 now_str,
             )
             .await,
@@ -658,7 +659,7 @@ pub async fn create_intent(
             &vault_cfg,
             handler,
             units(&q.gross)?,
-            units(&q.fee)?,
+            units(&q.fee_cap)?,
             trace_id,
         )
         .await?;
@@ -1423,25 +1424,54 @@ fn voidable(agg: &IntentAggregate) -> bool {
         }
 }
 
-/// Re-reads the destination cap for a bound intent before an approval, reservation or dispatch
-/// signature. Holds are released by the existing cancel and void paths.
-async fn require_intent_capacity(
+/// The bound intent and digest when it is an outbound reference deposit.
+fn bound_deposit(
+    backend: &BackendState,
+    org_id: &str,
+    intent_id: &str,
+    trace_id: &str,
+) -> Result<Option<(BoundIntent, String)>, ApiError> {
+    let s = backend.store.read().expect("backend read lock");
+    let agg = check_intent_access(&s, org_id, intent_id, trace_id)?;
+    Ok(
+        (agg.bound.route == route_code(&RouteId::CctpStellarSepoliaUsdcV1)
+            && agg.bound.action == action_code(&Action::ReferenceDeposit))
+        .then(|| (agg.bound.clone(), agg.intent.digest.clone())),
+    )
+}
+
+/// The same check for a claim the vault already holds, on `retry` and `deposit`. It does not
+/// depend on the route being enabled: funded claims stay actionable after dispatch is turned off.
+async fn require_claim_capacity(
     backend: &BackendState,
     org_id: &str,
     intent_id: &str,
     trace_id: &str,
 ) -> Result<(), ApiError> {
-    let bound = {
-        let s = backend.store.read().expect("backend read lock");
-        check_intent_access(&s, org_id, intent_id, trace_id)?
-            .bound
-            .clone()
+    if backend.config.rails.mode != "TESTNET" {
+        return Ok(());
+    }
+    let Some((bound, digest)) = bound_deposit(backend, org_id, intent_id, trace_id)? else {
+        return Ok(());
     };
-    let route = RouteId::CctpStellarSepoliaUsdcV1;
-    if bound.route != route_code(&route)
-        || bound.action != action_code(&Action::ReferenceDeposit)
-        || !crate::rails::is_route_live_enabled(&backend.config, &route)
-    {
+    let cfg = crate::rails::config_for_treasury(&backend.config, &bound.treasury)
+        .await
+        .ok_or_else(|| crate::rails::capacity_unknown(trace_id))?;
+    crate::rails::require_claim_capacity(&cfg, bound.handler, &digest, trace_id).await
+}
+
+/// Re-reads the destination cap for a bound intent before an approval, reservation or dispatch
+/// signature. Holds are released by the existing cancel and void paths.
+pub(crate) async fn require_intent_capacity(
+    backend: &BackendState,
+    org_id: &str,
+    intent_id: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let Some((bound, _)) = bound_deposit(backend, org_id, intent_id, trace_id)? else {
+        return Ok(());
+    };
+    if !crate::rails::is_route_live_enabled(&backend.config, &RouteId::CctpStellarSepoliaUsdcV1) {
         return Ok(());
     }
     let cfg = crate::rails::config_for_treasury(&backend.config, &bound.treasury)
@@ -1491,6 +1521,9 @@ pub async fn prepare_intent(
         let org = &ctx.session.user.org_id;
         crate::b03::gate_prepare(backend, org, intent_id, now, trace_id).await?;
         require_intent_capacity(backend, org, intent_id, trace_id).await?;
+    }
+    if body.phase == Phase::Deposit {
+        require_claim_capacity(backend, &ctx.session.user.org_id, intent_id, trace_id).await?;
     }
     let prep_id = auth.new_uuid();
     let expires_at_secs = now.saturating_add(PREP_TTL_SECS);
@@ -2531,6 +2564,15 @@ pub async fn retry_intent(
     }
     if let Some(cached) = lookup_idem(auth, backend, &ctx, "retry", trace_id)? {
         return Ok(cached);
+    }
+    // Callers who may not retry get their usual refusal below, not a capacity answer.
+    let may_retry = {
+        let s = backend.store.read().expect("backend read lock");
+        let agg = check_intent_access(&s, &ctx.session.user.org_id, intent_id, trace_id)?;
+        recovery_view(&s, agg, &ctx.session.user).0
+    };
+    if may_retry {
+        require_claim_capacity(backend, &ctx.session.user.org_id, intent_id, trace_id).await?;
     }
 
     let treasury_id = {
@@ -4764,6 +4806,8 @@ mod tests {
         assert_eq!(status(10_000_010, 10, cap), S::Uncertain);
         assert_eq!(status(15_000_000, 0, cap), S::Exceeds);
         assert_eq!(status(1_000_000, 0, None), S::Uncertain);
+        let huge = crate::rails::classify_deposit(10, 0, Some(u128::MAX), String::new());
+        assert_eq!((huge.status, huge.cap), (S::Fits, None));
     }
 
     /// T03 and T04 over HTTP: the deposit contract's own capacity gates intent, approval and reserve.
@@ -4786,12 +4830,15 @@ mod tests {
             .to_ascii_lowercase();
         let chain = Arc::new(Mutex::new((1_000_000u128, usdc.clone())));
         let state = chain.clone();
-        let vault = crate::auth::hex_lower(&crate::rails::DEFAULT_LOCAL_VAULT_EVM);
+        let vault = crate::auth::hex_lower(&[0x77; 20]);
+        let claim_net = Arc::new(Mutex::new(1_500_000u128));
+        let net_state = claim_net.clone();
         let sepolia = spawn_api(axum::Router::new().route(
             "/",
             axum::routing::post(move |body: String| {
                 let (cap, token) = state.lock().unwrap().clone();
                 let vault = vault.clone();
+                let net = *net_state.lock().unwrap();
                 async move {
                     let req: serde_json::Value = serde_json::from_str(&body).unwrap();
                     let data = req["params"][0]["data"].as_str().unwrap().to_owned();
@@ -4803,6 +4850,8 @@ mod tests {
                         format!("0x{token:0>64}")
                     } else if data == selector("vault()") {
                         format!("0x{vault:0>64}")
+                    } else if data.starts_with(&selector("claims(bytes32)")) {
+                        format!("0x{:0>128}{net:064x}{:0>192}", "", "")
                     } else {
                         assert_eq!(data, selector("capacity()"));
                         format!("0x{cap:064x}")
@@ -4832,7 +4881,7 @@ mod tests {
         backend.config.rails.routes_enabled = [String::from("cctp-stellar-sepolia-usdc-v1")].into();
         backend.config.rails.soroban_rpc_url = String::new();
         backend.config.rails.sepolia_rpc_url = sepolia;
-        backend.config.rails.vault_evm = crate::rails::DEFAULT_LOCAL_VAULT_EVM;
+        backend.config.rails.vault_evm = [0x77; 20];
         backend.config.reference_deposit_evm = format!("0x{}", "34".repeat(20));
         backend.seed_org(&org_id, "Cap Org", &format_utc_rfc3339(now));
         backend.seed_treasury(
@@ -4958,6 +5007,19 @@ mod tests {
             }
         }
 
+        seed_quote(716, "10000010", "0");
+        backend
+            .store
+            .write()
+            .unwrap()
+            .quotes
+            .get_mut(&id(716))
+            .unwrap()
+            .quote
+            .fee_cap = "20".to_owned();
+        let (status, txt) = propose(716).await;
+        assert_eq!(status, 503, "fee ceiling: {txt}");
+
         // A substituted token leaves the capacity unconfirmed.
         chain.lock().unwrap().1 = "99".repeat(20);
         seed_quote(706, "1000000", "0");
@@ -4987,6 +5049,43 @@ mod tests {
         }
         assert!(backend.store.read().unwrap().preparations.is_empty());
 
+        // A burn prepared while it still fit is not broadcast once it no longer does.
+        let prep_id = id(717);
+        backend.store.write().unwrap().preparations.insert(
+            prep_id.clone(),
+            crate::treasury::PreparationRecord {
+                id: prep_id.clone(),
+                org_id: org_id.clone(),
+                subject_id: int_id.clone(),
+                treasury_id: tr_id.clone(),
+                phase: Phase::Dispatch,
+                signer: admin_g.clone(),
+                network: NetworkId::StellarTestnet,
+                nonce: "n".to_owned(),
+                digest: digest.clone(),
+                unsigned_b64: "AAAA".to_owned(),
+                expires_at: format_utc_rfc3339(now + 120),
+                expires_at_secs: now + 120,
+                tx_hash: None,
+                closed: false,
+                projection_state: "UNAPPLIED".to_owned(),
+                verified_observation_id: None,
+                quarantine_reason: None,
+                reserved_subject_id: None,
+                action: crate::treasury::GovernanceAction::IntentPhase {
+                    intent_id: int_id.clone(),
+                    phase: Phase::Dispatch,
+                    digest: digest.clone(),
+                },
+            },
+        );
+        auth.seed_preparation(&org_id, &int_id, &prep_id);
+        let body = r#"{"network":"stellar:testnet","signedTxXdr":"AAAA"}"#.to_owned();
+        let (status, txt) = post(format!("preparations/{prep_id}/broadcast"), 718, body).await;
+        assert_eq!(status, 422, "broadcast: {txt}");
+        assert!(txt.contains("DEPOSIT_OVER_CAPACITY"), "broadcast: {txt}");
+        backend.store.write().unwrap().preparations.remove(&prep_id);
+
         // The treasury's deposit contract changing under a bound intent is a conflict.
         chain.lock().unwrap().0 = 1_000_000;
         backend
@@ -5001,5 +5100,66 @@ mod tests {
         let body = format!(r#"{{"digest":"{digest}","phase":"RESERVE"}}"#);
         let (status, txt) = post(format!("intents/{int_id}/prepare"), 710, body).await;
         assert_eq!(status, 409, "handler: {txt}");
+
+        // A funded claim above the cap: no retry, no deposit, reclaim stays open.
+        backend.seed_account(orbitra_rail_common::AccountBinding {
+            id: id(606),
+            org_id: org_id.clone(),
+            treasury_id: tr_id.clone(),
+            network: NetworkId::Eip15511155111,
+            address: beneficiary.to_owned(),
+            verified_at: format_utc_rfc3339(now),
+            enabled: true,
+        });
+        {
+            let mut s = backend.store.write().unwrap();
+            s.accounts.get_mut(&id(606)).unwrap().linked_by = Some(user_id.clone());
+            let agg = s.intents.get_mut(&int_id).unwrap();
+            agg.bound.handler = [0x34; 20];
+            agg.intent.status = Status::ActionFailed;
+            agg.recovery_claims.push(RecoveryClaim {
+                id: id(607),
+                org_id: org_id.clone(),
+                receipt_id: id(608),
+                beneficiary: beneficiary.to_owned(),
+                asset: SEPOLIA_USDC_ASSET_ID.to_owned(),
+                funded: "1500000".to_owned(),
+                remaining: "1500000".to_owned(),
+                state: ClaimState::Recoverable,
+            });
+        }
+        let confirm = format!(r#"{{"digest":"{digest}"}}"#);
+        let (status, txt) = post(format!("intents/{int_id}/retry"), 711, confirm.clone()).await;
+        assert_eq!(status, 422, "retry: {txt}");
+        assert!(txt.contains("DEPOSIT_OVER_CAPACITY"), "retry: {txt}");
+        assert!(txt.contains("Reclaim the funded claim"), "retry: {txt}");
+        chain.lock().unwrap().1 = "99".repeat(20);
+        let (status, txt) = post(format!("intents/{int_id}/retry"), 712, confirm.clone()).await;
+        assert_eq!(status, 503, "retry unread: {txt}");
+        assert!(
+            txt.contains("DEPOSIT_CAPACITY_UNKNOWN"),
+            "retry unread: {txt}"
+        );
+        let (status, txt) = post(format!("intents/{int_id}/reclaim"), 713, confirm.clone()).await;
+        assert_eq!(status, 200, "reclaim: {txt}");
+        chain.lock().unwrap().1 = usdc.clone();
+        *claim_net.lock().unwrap() = 1_000_000;
+        let (status, txt) = post(format!("intents/{int_id}/retry"), 714, confirm).await;
+        assert_eq!(status, 200, "retry at cap: {txt}");
+
+        *claim_net.lock().unwrap() = 1_000_001;
+        backend
+            .store
+            .write()
+            .unwrap()
+            .intents
+            .get_mut(&int_id)
+            .unwrap()
+            .intent
+            .status = Status::Received;
+        let body = format!(r#"{{"digest":"{digest}","phase":"DEPOSIT"}}"#);
+        let (status, txt) = post(format!("intents/{int_id}/prepare"), 715, body).await;
+        assert_eq!(status, 422, "deposit: {txt}");
+        assert!(txt.contains("DEPOSIT_OVER_CAPACITY"), "deposit: {txt}");
     }
 }

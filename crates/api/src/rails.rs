@@ -321,8 +321,45 @@ pub async fn vault_last_attempt(cfg: &BackendConfig, digest: &str) -> Option<u32
 
 /// Fifth word of (beneficiary, token, net, fundedAt, lastAttempt, state).
 fn parse_last_attempt(result: &str) -> Option<u32> {
+    u32::from_str_radix(claim_word(result, 4)?, 16).ok()
+}
+
+fn claim_word(result: &str, index: usize) -> Option<&str> {
     let words = result.strip_prefix("0x").filter(|r| r.len() == 6 * 64)?;
-    u32::from_str_radix(words.get(4 * 64..5 * 64)?, 16).ok()
+    words.get(index * 64..(index + 1) * 64)
+}
+
+/// Refuses a `retry` or `deposit` of a funded claim whose `claims(digest).net` the deposit contract
+/// cannot be shown to accept: every `execute` of an over-cap claim reverts. Never used for reclaim.
+pub async fn require_claim_capacity(
+    cfg: &BackendConfig,
+    handler: [u8; 20],
+    digest: &str,
+    trace_id: &str,
+) -> Result<(), ApiError> {
+    let mut data = vec![0xef, 0xf0, 0xf5, 0x92]; // claims(bytes32)
+    data.extend_from_slice(
+        &crate::treasury::parse_hex32(digest).ok_or_else(|| capacity_unknown(trace_id))?,
+    );
+    let net = vault_call(cfg, &data)
+        .await
+        .and_then(|r| u128::from_str_radix(claim_word(&r, 2)?, 16).ok());
+    let checked = match net {
+        // In 7-decimal source units with no fee the range is exactly `net`.
+        Some(net) => {
+            require_deposit_capacity(cfg, handler, net.saturating_mul(10), 0, trace_id).await
+        }
+        None => Err(capacity_unknown(trace_id)),
+    };
+    checked.map_err(|mut err| {
+        if matches!(
+            err.body.code,
+            ErrorCode::DepositOverCapacity | ErrorCode::DepositCapacityUnknown
+        ) {
+            err.body.next_step = "Reclaim the funded claim, or check the deposit limit.".to_owned();
+        }
+        err
+    })
 }
 
 async fn vault_call(cfg: &BackendConfig, data: &[u8]) -> Option<String> {
@@ -401,7 +438,8 @@ pub fn classify_deposit(
         _ => CapacityStatus::Uncertain,
     };
     DepositCapacity {
-        cap: cap.map(|c| c.to_string()),
+        // `u128::MAX` stands for a cap too wide to hold: it fits, and is not shown as a number.
+        cap: cap.filter(|c| *c != u128::MAX).map(|c| c.to_string()),
         net_min: net_min.to_string(),
         net_max: net_max.to_string(),
         status,
