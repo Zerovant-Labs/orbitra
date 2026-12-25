@@ -3,6 +3,7 @@ pub mod poll;
 pub mod proposer;
 pub mod r3;
 pub mod services;
+pub mod settlement;
 
 use std::collections::BTreeMap;
 use std::fmt;
