@@ -41,6 +41,7 @@ fn sample_ref_deposit() -> [u8; 20] {
 
 fn sample_inbound_quote() -> Quote {
     Quote {
+        capacity: None,
         id: "00000000-0000-4000-8000-000000000001".to_string(),
         org_id: "00000000-0000-4000-8000-000000000001".to_string(),
         treasury_id: "00000000-0000-4000-8000-000000000001".to_string(),

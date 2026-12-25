@@ -849,6 +849,7 @@ mod a62 {
 
     fn quote() -> Quote {
         Quote {
+            capacity: None,
             id: QUOTE.to_owned(),
             org_id: ORG_A.to_owned(),
             treasury_id: TREASURY_A.to_owned(),

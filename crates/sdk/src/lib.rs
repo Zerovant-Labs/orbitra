@@ -2541,6 +2541,8 @@ pub mod json {
             "RATE_LIMITED" => Ok(ErrorCode::RateLimited),
             "INTERNAL" => Ok(ErrorCode::Internal),
             "DEPENDENCY_UNAVAILABLE" => Ok(ErrorCode::DependencyUnavailable),
+            "DEPOSIT_OVER_CAPACITY" => Ok(ErrorCode::DepositOverCapacity),
+            "DEPOSIT_CAPACITY_UNKNOWN" => Ok(ErrorCode::DepositCapacityUnknown),
             other => Err(OrbitraError::invalid_request(format!(
                 "Invalid ErrorCode: {other}"
             ))),
@@ -2981,6 +2983,32 @@ pub mod json {
         })
     }
 
+    fn decode_deposit_capacity(v: Value) -> Result<DepositCapacity, OrbitraError> {
+        let mut obj = Obj::from_value("DepositCapacity", v)?;
+        let cap = obj.take_opt("cap").map(|v| as_str(v, "cap")).transpose()?;
+        let net_min = as_str(obj.take("netMin")?, "netMin")?;
+        let net_max = as_str(obj.take("netMax")?, "netMax")?;
+        let status = match as_str(obj.take("status")?, "status")?.as_str() {
+            "FITS" => CapacityStatus::Fits,
+            "EXCEEDS" => CapacityStatus::Exceeds,
+            "UNCERTAIN" => CapacityStatus::Uncertain,
+            other => {
+                return Err(OrbitraError::invalid_request(format!(
+                    "Invalid CapacityStatus: {other}"
+                )))
+            }
+        };
+        let observed_at = as_str(obj.take("observedAt")?, "observedAt")?;
+        obj.finish()?;
+        Ok(DepositCapacity {
+            cap,
+            net_min,
+            net_max,
+            status,
+            observed_at,
+        })
+    }
+
     pub fn decode_quote(raw: &str) -> Result<Quote, OrbitraError> {
         let mut obj = Obj::from_value("Quote", parse(raw)?)?;
         let id = as_str(obj.take("id")?, "id")?;
@@ -3000,8 +3028,13 @@ pub mod json {
         let minimum = as_str(obj.take("minimum")?, "minimum")?;
         let expires_at = as_str(obj.take("expiresAt")?, "expiresAt")?;
         let snapshot = as_str(obj.take("snapshot")?, "snapshot")?;
+        let capacity = obj
+            .take_opt("capacity")
+            .map(decode_deposit_capacity)
+            .transpose()?;
         obj.finish()?;
         Ok(Quote {
+            capacity,
             id,
             org_id,
             treasury_id,

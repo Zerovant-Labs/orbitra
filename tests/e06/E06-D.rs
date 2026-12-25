@@ -1704,6 +1704,7 @@ mod a66 {
 
     fn quote(id: &str, account: &str) -> Quote {
         Quote {
+            capacity: None,
             id: id.to_owned(),
             org_id: ORG.to_owned(),
             treasury_id: TRE.to_owned(),

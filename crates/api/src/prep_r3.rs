@@ -1795,6 +1795,7 @@ mod tests {
                 crate::treasury::QuoteRow {
                     row_no: q_row_no,
                     quote: orbitra_rail_common::Quote {
+                        capacity: None,
                         id: q_id.to_owned(),
                         org_id: org_id.to_owned(),
                         treasury_id: tr_id.to_owned(),

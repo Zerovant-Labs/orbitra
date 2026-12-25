@@ -496,6 +496,7 @@ fn circle_rail_local_capabilities_and_disabled_stubs() {
     ));
 
     let dummy_quote = Quote {
+        capacity: None,
         id: "00000000-0000-4000-8000-000000000001".to_string(),
         org_id: "00000000-0000-4000-8000-000000000001".to_string(),
         treasury_id: "00000000-0000-4000-8000-000000000001".to_string(),

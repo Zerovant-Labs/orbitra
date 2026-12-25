@@ -102,6 +102,13 @@ fields:
     minimum: Amount
     expiresAt: Time
     snapshot: Hash
+    capacity?: DepositCapacity
+  DepositCapacity:
+    cap?: Amount
+    netMin: Amount
+    netMax: Amount
+    status: CapacityStatus
+    observedAt: Time
   Intent:
     id: Id
     orgId: Id
@@ -949,6 +956,14 @@ scalars:
     - AMOUNT_UNREPRESENTABLE
     - IDEMPOTENCY_CONFLICT
     - SIMULATION_UNAVAILABLE
+    - DEPOSIT_OVER_CAPACITY
+    - DEPOSIT_CAPACITY_UNKNOWN
+  CapacityStatus:
+    type: string
+    enum:
+    - FITS
+    - EXCEEDS
+    - UNCERTAIN
   SupplierStatus:
     type: string
     enum:
