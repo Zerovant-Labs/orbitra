@@ -490,7 +490,7 @@ export function Brand({ href = "/" }: { href?: string }) {
     <Link href={href} className="brand">
       <span className="mark" aria-hidden="true" />
       <span>
-        orbitra<span className="accent">.</span>
+        tallyrail<span className="accent">.</span>
       </span>
     </Link>
   );
