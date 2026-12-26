@@ -248,7 +248,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
               <Pill tone="brand">{testnet ? "TESTNET" : "LOCAL FIXTURE"}</Pill>
               <Link href="/status">Service status</Link>
               <Link href="/verify">Verify a transaction</Link>
-              <a href="https://github.com/Zerovant-Labs/orbitra" target="_blank" rel="noopener noreferrer">
+              <a href="https://github.com/Zerovant-Labs/tallyrail" target="_blank" rel="noopener noreferrer">
                 GitHub {"\u2197"}
               </a>
             </span>
