@@ -103,7 +103,7 @@ export async function runSuite({ browser, stack, data, shots }) {
           h1: document.querySelectorAll("h1").length,
           mains: document.querySelectorAll("main").length,
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          brand: /orbitra/i.test(document.title),
+          brand: /tallyrail/i.test(document.title),
           dead: [...document.querySelectorAll("a")].filter((a) => ["", "#", null].includes(a.getAttribute("href"))).map((a) => a.textContent.trim()),
           links: [...document.querySelectorAll("a[href]")].map((a) => a.href),
           ids: [...document.querySelectorAll("[id]")].map((e) => e.id),
