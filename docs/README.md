@@ -6,21 +6,16 @@ Tallyrail is policy-controlled, recoverable cross-chain treasury settlement on S
 
 ## Product demo preview
 
-Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), the signed-in workspace, then recorded testnet transfers, a reclaim, and the explorers.
+Demo (`2:47`, 1080p, light theme, machine voice, burned-in and `.srt` captions), recorded 2026-12-26 on local testnet instances. Signed-in screens show real testnet records, signed in with a scripted wallet; the policy walkthrough is simulated; the settlement case is a recorded replay.
 
 <p align="center">
-<a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="assets/demo/orbitra-demo-preview.gif" alt="Tallyrail product demo animated preview" width="100%">
+<a href="assets/demo/Tallyrail-Demo.mp4" title="Open the narrated demo video">
+  <img src="assets/demo/tallyrail-demo-preview.gif" alt="Tallyrail demo animated preview" width="100%">
 </a>
 </p>
 
-- **Video file:** [Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
-- **Subtitles:** [Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
-
-Full Orbit demo (`2:46`, 1080p, dark theme, machine voice, burned-in and `.srt` captions), recorded 2026-12-26 on local testnet instances. Signed-in screens show real testnet records, signed in with a scripted wallet; the policy walkthrough is simulated; the settlement case is a recorded replay.
-
-- **Full Orbit MP4:** [assets/demo/Orbitra-Full-Orbit-Demo.mp4](assets/demo/Orbitra-Full-Orbit-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4))
-- **Subtitles (`.srt`):** [assets/demo/Orbitra-Full-Orbit-Demo.srt](assets/demo/Orbitra-Full-Orbit-Demo.srt)
+- **Video (MP4):** [assets/demo/Tallyrail-Demo.mp4](assets/demo/Tallyrail-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Tallyrail-Demo.mp4))
+- **Subtitles (`.srt`):** [assets/demo/Tallyrail-Demo.srt](assets/demo/Tallyrail-Demo.srt)
 
 ## Reading order
 

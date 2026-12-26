@@ -14,8 +14,7 @@ One treasury. Multiple chains. Verify every outcome.
 [**Launch testnet app**](https://orbitra.zerovant-labs.tech/app) &nbsp;|&nbsp;
 [**Documentation**](docs/README.md) &nbsp;|&nbsp;
 [**Demo guide**](docs/DEMO.md) &nbsp;|&nbsp;
-[**Demo video**](docs/assets/demo/Orbitra-Product-Demo.mp4) &nbsp;|&nbsp;
-[**Full Orbit video**](docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4) &nbsp;|&nbsp;
+[**Demo video**](docs/assets/demo/Tallyrail-Demo.mp4) &nbsp;|&nbsp;
 [**On-chain evidence**](#on-chain-verification-evidence)
 
 <sub>Testnet &nbsp;|&nbsp; Not audited &nbsp;|&nbsp; Stellar Testnet + Ethereum Sepolia &nbsp;|&nbsp; Test assets only &nbsp;|&nbsp; [License](LICENSE)</sub>
@@ -216,27 +215,22 @@ Recovery applies **only** to funds that reached `OrbitraVault` on the outbound C
 
 ### Demo video preview
 
-Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), the signed-in workspace, then recorded testnet transfers, a reclaim, and the explorers.
+Demo (`2:47`, 1080p, light theme, machine voice, burned-in and `.srt` captions), recorded 2026-12-26 on local testnet instances. Signed-in screens show real testnet records, signed in with a scripted wallet; the policy walkthrough is simulated; the settlement case is a recorded replay.
 
 <p align="center">
-<a href="docs/assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="docs/assets/demo/orbitra-demo-preview.gif" alt="Tallyrail product demo animated preview: policy preview, recorded transactions and explorer proof." width="100%">
+<a href="docs/assets/demo/Tallyrail-Demo.mp4" title="Open the narrated demo video">
+  <img src="docs/assets/demo/tallyrail-demo-preview.gif" alt="Tallyrail demo animated preview" width="100%">
 </a>
 </p>
 
-- **Full narrated MP4 (`2:45`, 1080p):** [docs/assets/demo/Orbitra-Product-Demo.mp4](docs/assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
-- **English subtitles (`.srt`):** [docs/assets/demo/Orbitra-Product-Demo.srt](docs/assets/demo/Orbitra-Product-Demo.srt)
-
-Full Orbit demo (`2:46`, 1080p, dark theme, machine voice, burned-in and `.srt` captions), recorded 2026-12-26 on local testnet instances. Signed-in screens show real testnet records, signed in with a scripted wallet; the policy walkthrough is simulated; the settlement case is a recorded replay.
-
-- **Full Orbit MP4:** [docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4](docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4))
-- **Subtitles (`.srt`):** [docs/assets/demo/Orbitra-Full-Orbit-Demo.srt](docs/assets/demo/Orbitra-Full-Orbit-Demo.srt)
+- **Video (MP4):** [docs/assets/demo/Tallyrail-Demo.mp4](docs/assets/demo/Tallyrail-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Tallyrail-Demo.mp4))
+- **Subtitles (`.srt`):** [docs/assets/demo/Tallyrail-Demo.srt](docs/assets/demo/Tallyrail-Demo.srt)
 
 ### Web app
 
 - **Live deployment:** [https://orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`).
 - **Landing page:** the headline "One treasury. Multiple chains. Verify every outcome." beside a clickable settlement trace with a tab per rail (CCTP V2, LayerZero OFT V2, Axelar ITS), from Stellar Testnet to Ethereum Sepolia. Base, Arbitrum and Optimism appear dimmed and labelled **not supported**.
-- **Navigation and themes:** the flat, neutral Porcelain design with one blue accent, a top testnet notice bar, search (`Cmd/Ctrl+K`), and one button that switches between dark (default) and light. The app sidebar groups pages by task.
+- **Navigation and themes:** the flat, neutral Porcelain design with one blue accent, a top testnet notice bar, search (`Cmd/Ctrl+K`), and one button that switches between light (default) and dark. The app sidebar groups pages by task.
 - **Wallet setup inside `/app`:** a top-bar button opens one popup to choose a wallet, check the network, sign and link the account. It lists only detected wallets: Stellar (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, Stellar WalletConnect when configured) and EVM via EIP-6963 (`MetaMask`, `Rabby`, `Coinbase Wallet`).
 - **Self-hosted typography:** Space Grotesk and DM Sans under the SIL Open Font License 1.1 ([notice](apps/web/public/fonts/NOTICE.txt)).
 

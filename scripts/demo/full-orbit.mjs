@@ -24,7 +24,7 @@ const RAILS = {
 };
 const PUBLIC = RAILS.origin;
 const OUT = path.resolve(process.env.ORBITRA_DEMO_OUT ?? path.join(repoRoot, ".orbitra/video/full-orbit"));
-const NAME = "orbitra-full-orbit-final";
+const NAME = "tallyrail-full-orbit-final";
 const ONLY = process.env.ORBITRA_DEMO_SHOTS?.split(",").map(Number); // retake or preview some shots
 const VOICE = process.env.ORBITRA_DEMO_VOICE ?? "Samantha";
 const RATE = process.env.ORBITRA_DEMO_RATE ?? "180";
@@ -67,9 +67,9 @@ const decorate = (page, caption, chips) =>
         root.style.cssText = `zoom:${1 / zoom};position:fixed;inset:0;pointer-events:none;z-index:2147483647;font-family:system-ui,sans-serif`;
         root.innerHTML =
           '<div data-k="chips" style="position:absolute;left:24px;bottom:150px;display:flex;gap:10px"></div>' +
-          '<div style="position:absolute;left:0;right:0;bottom:0;height:136px;background:#0b0f17;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 60px;text-align:center">' +
+          '<div style="position:absolute;left:0;right:0;bottom:0;height:136px;background:#ffffff;color:#14110f;border-top:1px solid #d8d8d9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 60px;text-align:center">' +
           '<div data-k="caption" style="font:600 34px/1.3 system-ui,sans-serif"></div>' +
-          '<div data-k="note" style="font:600 21px system-ui,sans-serif;color:#ffd166"></div></div>';
+          '<div data-k="note" style="font:600 21px system-ui,sans-serif;color:#1769aa"></div></div>';
         document.documentElement.append(root);
         document.body.style.paddingBottom = "260px";
       }
@@ -79,7 +79,7 @@ const decorate = (page, caption, chips) =>
         ...chips.map((text) => {
           const chip = document.createElement("span");
           chip.textContent = text;
-          chip.style.cssText = "background:#ffd166;color:#111;border-radius:6px;padding:6px 14px;font:700 20px system-ui,sans-serif;box-shadow:0 2px 10px #0006";
+          chip.style.cssText = "background:#1769aa;color:#fff;border-radius:6px;padding:6px 14px;font:700 20px system-ui,sans-serif;box-shadow:0 2px 10px #0006";
           return chip;
         }),
       );
@@ -99,13 +99,13 @@ async function spot(page, target, callout = "") {
       root.querySelectorAll("[data-spot]").forEach((e) => e.remove());
       const ring = document.createElement("div");
       ring.dataset.spot = "1";
-      ring.style.cssText = `position:absolute;left:${b.x - 10}px;top:${b.y - 8}px;width:${b.width + 20}px;height:${b.height + 16}px;border:4px solid #ffb703;border-radius:10px;box-shadow:0 0 0 9999px rgba(8,12,20,.28)`;
+      ring.style.cssText = `position:absolute;left:${b.x - 10}px;top:${b.y - 8}px;width:${b.width + 20}px;height:${b.height + 16}px;border:4px solid #1769aa;border-radius:10px;box-shadow:0 0 0 9999px rgba(8,12,20,.14)`;
       root.prepend(ring);
       if (!callout) return;
       const card = document.createElement("div");
       card.dataset.spot = "1";
       card.textContent = callout;
-      card.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);top:96px;white-space:nowrap;background:#0b0f17;color:#fff;border:4px solid #ffb703;border-radius:14px;padding:20px 36px;font:800 54px system-ui,sans-serif;box-shadow:0 12px 40px #0008";
+      card.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);top:96px;white-space:nowrap;background:#ffffff;color:#14110f;border:4px solid #1769aa;border-radius:14px;padding:20px 36px;font:800 54px system-ui,sans-serif;box-shadow:0 12px 40px #0008";
       root.append(card);
     },
     [box, callout],
@@ -115,7 +115,7 @@ const unspot = (page) => page.evaluate(() => document.querySelectorAll("[data-sp
 const see = (page, text) => page.getByText(text).first().waitFor();
 const zoomTo = (page, z) => page.evaluate((z) => void (document.documentElement.style.zoom = String(z)), z);
 const card = (title, body) =>
-  `<body style="margin:0;height:100vh;background:#0b0f17;color:#fff;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-bottom:140px;box-sizing:border-box">
+  `<body style="margin:0;height:100vh;background:#f7f7f7;color:#2c2c2e;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-bottom:140px;box-sizing:border-box">
    <h1 style="font-size:84px;max-width:1600px;margin:0 0 36px;line-height:1.15">${title}</h1>${body}</body>`;
 
 // ---- shots: one per screen. `setup` is not filmed (loads, sign-in waits); each line is filmed while it is spoken. ----
@@ -170,8 +170,8 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
       setup: () =>
         pub.setContent(
           card(
-            "Five successful transactions.<br>Zero deposited.<br><span style='color:#ffb703'>Should finance pay again?</span>",
-            "<p style='font-size:32px;color:#c9d1d9'>Tallyrail · policy-controlled treasury payments, Stellar Testnet to Ethereum Sepolia</p>",
+            "Five successful transactions.<br>Zero deposited.<br><span style='color:#1769aa'>Should finance pay again?</span>",
+            "<p style='font-size:32px;color:#616165'>Tallyrail · policy-controlled treasury payments, Stellar Testnet to Ethereum Sepolia</p>",
           ),
         ),
       lines: [["Five successful transactions. Zero deposited. Should finance pay again?"]],
@@ -349,10 +349,10 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
           const receipt = JSON.parse(document.body.innerText);
           const pre = document.createElement("pre");
           pre.textContent = JSON.stringify(receipt, null, 2);
-          pre.innerHTML = pre.innerHTML.replace(/^.*"(state|result|reasonCode|nextAction|holder)".*$/gm, '<span style="color:#ffb703;font-weight:700">$&</span>');
-          pre.style.cssText = "font:28px/1.45 ui-monospace,Menlo,monospace;margin:40px 100px;white-space:pre-wrap;overflow-wrap:anywhere;color:#e6edf3";
+          pre.innerHTML = pre.innerHTML.replace(/^.*"(state|result|reasonCode|nextAction|holder)".*$/gm, '<span style="color:#1769aa;font-weight:700">$&</span>');
+          pre.style.cssText = "font:28px/1.45 ui-monospace,Menlo,monospace;margin:40px 100px;white-space:pre-wrap;overflow-wrap:anywhere;color:#2c2c2e";
           document.body.replaceChildren(pre);
-          document.body.style.background = "#0b0f17";
+          document.body.style.background = "#f7f7f7";
           return receipt.evidence.mode;
         });
         assert.equal(mode, "RECORDED");
@@ -369,9 +369,9 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
       page: pub,
       chips: ["RECORDED RESULTS · docs/testing/full-orbit-status.md · not rerun for this video"],
       setup: () =>
-        pub.setContent(`<body style="margin:0;background:#0b0f17;color:#e6edf3;font:30px/1.5 system-ui,sans-serif;padding:60px 110px">
+        pub.setContent(`<body style="margin:0;background:#f7f7f7;color:#2c2c2e;font:30px/1.5 system-ui,sans-serif;padding:60px 110px">
           <h1 style="font-size:40px">${esc(tests.heading)}</h1><table style="border-collapse:collapse;width:100%">${tests.rows
-            .map(([check, result]) => `<tr style="border-bottom:1px solid #30363d"><td style="padding:12px 30px 12px 0;font-family:ui-monospace,Menlo,monospace;font-size:26px">${esc(check)}</td><td>${esc(result)}</td></tr>`)
+            .map(([check, result]) => `<tr style="border-bottom:1px solid #e4e4e4"><td style="padding:12px 30px 12px 0;font-family:ui-monospace,Menlo,monospace;font-size:26px">${esc(check)}</td><td>${esc(result)}</td></tr>`)
             .join("")}</table></body>`),
       lines: [[tests.say]],
     },
@@ -381,8 +381,8 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
       setup: () =>
         pub.setContent(
           card(
-            "Policy before payment.<br>Proof after it.<br><span style='color:#ffb703'>A way back when a deposit fails.</span>",
-            "<p style='font-size:34px;color:#c9d1d9;max-width:1500px;line-height:1.5'>Limits: testnet only · test assets · not audited · not released · no mainnet<br>browser wallet extensions not tested · LayerZero and Axelar: test tokens, no recovery path</p>",
+            "Policy before payment.<br>Proof after it.<br><span style='color:#1769aa'>A way back when a deposit fails.</span>",
+            "<p style='font-size:34px;color:#616165;max-width:1500px;line-height:1.5'>Limits: testnet only · test assets · not audited · not released · no mainnet<br>browser wallet extensions not tested · LayerZero and Axelar: test tokens, no recovery path</p>",
           ),
         ),
       lines: [
@@ -395,8 +395,8 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 function terminal(blocks) {
-  return `<body style="margin:0;background:#0b0f17;color:#e6edf3;font:28px/1.6 ui-monospace,Menlo,monospace;padding:80px 90px">
-    ${blocks.map((b) => `<div style="color:#7ee787;margin-top:28px">$ ${esc(b.title)}</div><pre style="font:inherit;white-space:pre-wrap;margin:12px 0">${b.lines.map(esc).join("\n")}</pre>`).join("")}</body>`;
+  return `<body style="margin:0;background:#f7f7f7;color:#2c2c2e;font:28px/1.6 ui-monospace,Menlo,monospace;padding:80px 90px">
+    ${blocks.map((b) => `<div style="color:#1769aa;margin-top:28px">$ ${esc(b.title)}</div><pre style="font:inherit;white-space:pre-wrap;margin:12px 0">${b.lines.map(esc).join("\n")}</pre>`).join("")}</body>`;
 }
 
 // ---- recording: CDP screencast frames carry wall-clock times, so picture and narration share one timeline. ----
