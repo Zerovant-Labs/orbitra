@@ -15,7 +15,7 @@ import { AlertBox, Asset, Card, Icon, Pill, Table } from "../../src/ui/primitive
 import { RecoveryGraphic } from "../../src/ui/home/sections";
 
 export const metadata: Metadata = {
-  title: "Inspect a testnet settlement | Orbitra",
+  title: "Inspect a testnet settlement | Tallyrail",
   description: "Follow a recorded transaction from approval through final receipt.",
   alternates: {
     canonical: getCanonicalUrl("/demo"),
@@ -90,12 +90,12 @@ export default function DemoPage() {
           <h2 id="demo-env-h">Environment</h2>
           {isTestnet ? (
             <AlertBox title="Testnet mode" tone="success">
-              Orbitra is running with ORBITRA_MODE={mode} against Stellar Testnet (stellar:testnet) and Ethereum Sepolia
+              Tallyrail is running with ORBITRA_MODE={mode} against Stellar Testnet (stellar:testnet) and Ethereum Sepolia
               (eip155:11155111). Historical testnet proof L01-L08 covers CCTP V2, OFT V2 and Axelar ITS. See Service status for current health.
             </AlertBox>
           ) : (
             <AlertBox title="Sample data preview" tone="warn">
-              Orbitra is running with ORBITRA_MODE={mode}, so the replay below is a deterministic local fixture.{" "}
+              Tallyrail is running with ORBITRA_MODE={mode}, so the replay below is a deterministic local fixture.{" "}
               {CCTP_VERIFIED_NOTE} Those transactions are listed below.
             </AlertBox>
           )}

@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { TransfersView } from "../../../src/ui/views/transfers";
 
 export const metadata: Metadata = {
-  title: "Transfers | Orbitra",
+  title: "Transfers | Tallyrail",
   description: "Find an intent by ID or filter by status.",
   robots: { index: false, follow: false },
 };

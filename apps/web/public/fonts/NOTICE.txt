@@ -1,4 +1,4 @@
-Orbitra serves three bundled font files from /fonts/. Orbitra has not modified them. No Reserved Font Name is claimed by Orbitra.
+Tallyrail serves three bundled font files from /fonts/. Tallyrail has not modified them. No Reserved Font Name is claimed by Tallyrail.
 
 body-1.ttf, body-2.ttf  DM Sans. Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
 display-0.ttf           Space Grotesk. Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)

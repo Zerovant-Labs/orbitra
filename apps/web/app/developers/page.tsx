@@ -15,7 +15,7 @@ import {
 } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "Build with Orbitra | Orbitra",
+  title: "Build with Tallyrail | Tallyrail",
   description: "Request a quote, prepare a transfer and inspect its receipt with the SDK.",
   alternates: {
     canonical: getCanonicalUrl("/developers"),
@@ -51,7 +51,7 @@ export default function DevelopersPage() {
             <LiveBadge mode={mode} />
           </>
         }
-        title="Build with Orbitra"
+        title="Build with Tallyrail"
         desc="Request a quote, prepare a transfer and inspect its receipt with the SDK. The typed API and clients share one schema."
         actions={
           <>

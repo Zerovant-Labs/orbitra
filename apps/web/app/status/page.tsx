@@ -4,7 +4,7 @@ import { BtnLink, PubSub } from "../../src/ui/marketing/kit";
 import { StatusConsole } from "../../src/ui/marketing/status-console";
 
 export const metadata: Metadata = {
-  title: "Service status | Orbitra",
+  title: "Service status | Tallyrail",
   description: "Each result includes its last observation. Unknown means we lack recent evidence.",
   alternates: {
     canonical: getCanonicalUrl("/status"),

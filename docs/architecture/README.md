@@ -1,8 +1,8 @@
-# Orbitra Architecture
+# Tallyrail Architecture
 
 > **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). No mainnet deployment, real customer funds, or third-party security audit exists.
 
-This directory documents Orbitra's system architecture, trust boundaries, cross-chain settlement sequences, PostgreSQL schema, Soroban contract interface, and R3 architectural decisions.
+This directory documents Tallyrail's system architecture, trust boundaries, cross-chain settlement sequences, PostgreSQL schema, Soroban contract interface, and R3 architectural decisions.
 
 All facts trace directly to the canonical repository sources:
 - [testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json) (R2.1 testnet addresses and runtime endpoints)

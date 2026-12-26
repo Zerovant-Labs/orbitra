@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Orbitra R3 Isolated Treasury & Rail Adapter Deployer
+# Tallyrail R3 Isolated Treasury & Rail Adapter Deployer
 # - Dry-run by default (pass --execute to broadcast Soroban transactions and write R3 manifest)
 # - Supports deterministic precomputation (--precompute-only) for cross-chain Sepolia pairing
 # - Deploys isolated TreasuryPolicy + optional isolated rail-cctp / rail-layerzero / rail-axelar

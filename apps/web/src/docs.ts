@@ -109,7 +109,7 @@ export const FOOTER_GROUPS: readonly FooterGroup[] = [
   {
     title: "Zerovant Labs",
     links: [
-      { label: "About Orbitra", href: "/about" },
+      { label: "About Tallyrail", href: "/about" },
       { label: "Privacy", href: "/privacy" },
       { label: "Testnet terms", href: "/terms" },
     ],
@@ -662,7 +662,7 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "href": "/docs",
     "sourceFile": "docs/index.md",
     "section": "Overview",
-    "title": "Orbitra documentation",
+    "title": "Tallyrail documentation",
     "description": "Learn how authorization, delivery and recovery work on testnet.",
     "authority": "reviewed planning specification"
   },
@@ -676,7 +676,7 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "sourceFile": "docs/getting-started/overview.md",
     "section": "Getting started",
     "title": "Architecture overview",
-    "description": "How Orbitra separates policy enforcement, cross-chain delivery, vault escrow, and reconciliation.",
+    "description": "How Tallyrail separates policy enforcement, cross-chain delivery, vault escrow, and reconciliation.",
     "authority": "reviewed planning specification"
   },
   {
@@ -988,7 +988,7 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "sourceFile": "docs/reference/contract-addresses.md",
     "section": "Reference",
     "title": "Contract addresses",
-    "description": "Pinned upstream provider addresses and Orbitra deployment manifest status.",
+    "description": "Pinned upstream provider addresses and Tallyrail deployment manifest status.",
     "authority": "approved evidence manifest"
   },
   {
@@ -1035,7 +1035,7 @@ export const DOC_ENTRIES: readonly DocSpec[] = [
     "href": "/docs/architecture/overview",
     "sourceFile": "docs/architecture/README.md",
     "section": "Architecture",
-    "title": "Orbitra architecture",
+    "title": "Tallyrail architecture",
     "description": "System architecture index across topology, contracts, schema, sequences, trust boundaries, and decisions.",
     "authority": "repository architecture docs"
   },

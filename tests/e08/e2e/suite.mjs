@@ -113,7 +113,7 @@ export async function runSuite({ browser, stack, data, shots }) {
         assert(facts.h1 === 1, `${facts.h1} h1 elements`);
         assert(facts.mains === 1, `${facts.mains} main landmarks`);
         assert(facts.overflow <= 1, `horizontal overflow ${facts.overflow}px`);
-        assert(facts.brand, "title lacks Orbitra");
+        assert(facts.brand, "title lacks Tallyrail");
         assert(facts.dead.length === 0, `links without a destination: ${facts.dead.join(", ")}`);
         // This stack runs no indexer, so /status correctly observes a 503 from /readyz.
         const errors = anon.errors.filter((e) => !(route === "/status" && /status of 503 .*\/readyz$/.test(e)));

@@ -1,6 +1,6 @@
 # Agent Delegation
 
-Orbitra agents **propose**; humans **authorize**. There is no autonomous spending anywhere in the current release. An agent grant lets a named Stellar address appear as the proposer of intents within bounds, and every such intent still needs the policy's threshold of distinct admin approvals over its exact digest before an operator can reserve and dispatch it.
+Tallyrail agents **propose**; humans **authorize**. There is no autonomous spending anywhere in the current release. An agent grant lets a named Stellar address appear as the proposer of intents within bounds, and every such intent still needs the policy's threshold of distinct admin approvals over its exact digest before an operator can reserve and dispatch it.
 
 Sources: `contracts/stellar/treasury-policy/src/{lib,dispatch,storage}.rs` (grants), `crates/agent/src/lib.rs` and `grants.rs` (planner), `spec/openapi.yaml` (`/agent-proposals`, `/delegations`).
 
@@ -31,7 +31,7 @@ Important boundaries:
 | List | n/a | `GET .../delegations` | `delegations` | `/app/agents` |
 | Revoke | `remove(admin, grant_id)` | `POST .../delegations/{delegationId}/revoke` | `revokeDelegation` | `/app/agents` |
 
-Revocation marks the grant `revoked`. A revoked or expired grant makes later `approve` and `reserve` calls fail (`Approval` or `Expired`). An intent already dispatched is not recalled. No Orbitra CLI exists; direct invocation uses the `stellar` CLI.
+Revocation marks the grant `revoked`. A revoked or expired grant makes later `approve` and `reserve` calls fail (`Approval` or `Expired`). An intent already dispatched is not recalled. No Tallyrail CLI exists; direct invocation uses the `stellar` CLI.
 
 ## What the agent does
 
@@ -70,7 +70,7 @@ The planner runs as a library invoked through the API (`POST /api/v1/treasuries/
 ## What an agent cannot do
 
 - Approve or reserve its own proposal (it is neither admin nor operator).
-- Hold or use an unrestricted signing key; Orbitra stores no seed phrases or private keys for agents.
+- Hold or use an unrestricted signing key; Tallyrail stores no seed phrases or private keys for agents.
 - Spend without the policy's threshold of admin approvals.
 - Exceed `cap`, the policy's per-intent, daily or exposure limits, or use a route, asset, beneficiary or action outside the policy.
 - Act on inbound funding, which is not policy-controlled.

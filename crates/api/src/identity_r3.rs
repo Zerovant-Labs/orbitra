@@ -787,7 +787,7 @@ mod tests {
         let msg = format_siwe_message(&SiweMessageParams {
             domain: "orbitra.79-137-204-191.nip.io",
             address: &addr_hex,
-            statement: "Link this Ethereum Sepolia EOA to your Orbitra treasury.",
+            statement: "Link this Ethereum Sepolia EOA to your Tallyrail treasury.",
             uri: "https://orbitra.79-137-204-191.nip.io",
             chain_id: SEPOLIA_CHAIN_ID,
             nonce: "abcdef1234567890",

@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 cd "$ROOT_DIR"
 
-echo "== Orbitra Testnet Preflight =="
+echo "== Tallyrail Testnet Preflight =="
 
 for wasm in \
   target/wasm32v1-none/release/orbitra_treasury_policy.wasm \

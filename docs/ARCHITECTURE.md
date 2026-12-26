@@ -1,8 +1,8 @@
 # Architecture
 
-This page describes how Orbitra is built and where each trust boundary sits. Every component named here exists in the repository. Canonical specifications are linked, not copied: [spec/openapi.yaml](../spec/openapi.yaml), [spec/transitions.yaml](../spec/transitions.yaml), [spec/route-matrix.yaml](../spec/route-matrix.yaml), [spec/domain-types.yaml](../spec/domain-types.yaml).
+This page describes how Tallyrail is built and where each trust boundary sits. Every component named here exists in the repository. Canonical specifications are linked, not copied: [spec/openapi.yaml](../spec/openapi.yaml), [spec/transitions.yaml](../spec/transitions.yaml), [spec/route-matrix.yaml](../spec/route-matrix.yaml), [spec/domain-types.yaml](../spec/domain-types.yaml).
 
-Orbitra is a testnet release, not audited, on Stellar Testnet and Ethereum Sepolia. See [LIMITATIONS.md](LIMITATIONS.md) and [SECURITY.md](SECURITY.md).
+Tallyrail is a testnet release, not audited, on Stellar Testnet and Ethereum Sepolia. See [LIMITATIONS.md](LIMITATIONS.md) and [SECURITY.md](SECURITY.md).
 
 ## Components
 
@@ -35,7 +35,7 @@ flowchart LR
   subgraph Agent["Delegated agent (no spend authority)"]
     P[orbitra-agent planner]
   end
-  subgraph Offchain["Orbitra services (non-authoritative)"]
+  subgraph Offchain["Tallyrail services (non-authoritative)"]
     W[apps/web]
     API[orbitra-api]
     IDX[orbitra-indexer]
@@ -83,7 +83,7 @@ Boundaries that matter:
 
 - Spend authority exists only in `TreasuryPolicy` and in wallets that sign for it. The API, indexer, database and agent cannot move funds.
 - The database is a projection and record store. It never authorizes token movement.
-- Providers are trusted for message delivery and attestation. Orbitra verifies amounts and digests on the destination (`OrbitraVault` checks the CCTP message, hook and balance delta).
+- Providers are trusted for message delivery and attestation. Tallyrail verifies amounts and digests on the destination (`OrbitraVault` checks the CCTP message, hook and balance delta).
 
 ## 2. Treasury creation and policy activation
 

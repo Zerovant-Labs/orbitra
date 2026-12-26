@@ -1,6 +1,6 @@
 # Known Limitations and Verification Boundaries
 
-Orbitra is built for cross-chain treasury workflows between Stellar Testnet and Ethereum Sepolia. Test assets only, not audited.
+Tallyrail is built for cross-chain treasury workflows between Stellar Testnet and Ethereum Sepolia. Test assets only, not audited.
 
 ## 1. Live Testnet Deployment and Verification Boundary (`TESTNET` vs `LOCAL`)
 
@@ -68,7 +68,7 @@ Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
 - No example has run on a clean host. Sandbox isolation is not verified.
 - The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event moves the intent to `COMPLETED` when the amount matches (`55440ee`); a finalized `Reclaimed` event moves it to `RECLAIMED` (`613e756`). Rejection, web reclaim and one retry ran live; the 24h timeout did not.
 - The indexer writes balance observations for enabled bound accounts about every 30 seconds, USDC only. Rows are never pruned; the API loads only the newest per account and asset. The Stellar balance is read at the latest ledger.
-- CCTP burn observation cannot see outflows made by signers outside Orbitra preparations. Without a pre-burn snapshot it stays pending.
+- CCTP burn observation cannot see outflows made by signers outside Tallyrail preparations. Without a pre-burn snapshot it stays pending.
 - Webhooks are delivered at least once to verified HTTPS endpoints, one request at a time, only when `ORBITRA_WEBHOOK_SECRET_KEY` is set. Tested against a local test double only; no external endpoint has received one.
 - Migration `0029` erases plaintext webhook secrets and disables those endpoints. Register them again.
 

@@ -25,7 +25,7 @@ Every deployed address and transaction hash below comes directly from [config/te
 - `configDigest`: `a9c250ca46b956b353fd8f6f9f1b8a12be839a6547a95a9fa9185428bd69441c`
 - `operatorApproval`: `TESTNET_FOUNDER_AUTHORIZED`
 
-## Deployed Orbitra Contracts (`R2.1`)
+## Deployed Tallyrail Contracts (`R2.1`)
 
 | Component | Network | Address | WASM Hash (Soroban only) |
 |---|---|---|---|

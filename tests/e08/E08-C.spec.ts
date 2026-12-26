@@ -632,7 +632,7 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
             JSON.stringify({
               challengeId: "ch-001",
               nonce: "nonce-001",
-              message: "Orbitra Session Auth",
+              message: "Tallyrail Session Auth",
               expiresAt: new Date(Date.now() + 60_000).toISOString(),
             }),
             { status: 200, headers: { "content-type": "application/json" } },

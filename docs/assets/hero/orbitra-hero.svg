@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-labelledby="t d">
 <title id="t">Orbitra: One treasury. Multiple chains.</title>
-<desc id="d">Orbitra banner. Policy-controlled, recoverable cross-chain treasury settlement. A Stellar Testnet node at the center of orbit rings connects to Ethereum Sepolia over three provider paths: Circle CCTP, LayerZero and Axelar.</desc>
+<desc id="d">Tallyrail banner. Policy-controlled, recoverable cross-chain treasury settlement. A Stellar Testnet node at the center of orbit rings connects to Ethereum Sepolia over three provider paths: Circle CCTP, LayerZero and Axelar.</desc>
 <style>
 .bg{fill:#f7f7f7}.surface{fill:#fefefe}.t{fill:#2c2c2e}.m{fill:#616165}.line{stroke:#c6c6c8}.acc{stroke:#1769aa}.accfill{fill:#1769aa}.onacc{fill:#ffffff}
 .sans{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}

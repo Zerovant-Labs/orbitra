@@ -280,7 +280,7 @@ impl OrbitraError {
 impl From<DomainError> for OrbitraError {
     fn from(err: DomainError) -> Self {
         match err {
-            DomainError::Unavailable => Self::unavailable("Orbitra dependency is unavailable."),
+            DomainError::Unavailable => Self::unavailable("Tallyrail dependency is unavailable."),
         }
     }
 }
@@ -940,7 +940,7 @@ impl<T: Transport> Client<T> {
             }
         }
 
-        Err(OrbitraError::unavailable("Exhausted Orbitra SDK retries."))
+        Err(OrbitraError::unavailable("Exhausted Tallyrail SDK retries."))
     }
 
     fn page_query_pairs(query: &PageQuery) -> Vec<(&'static str, String)> {

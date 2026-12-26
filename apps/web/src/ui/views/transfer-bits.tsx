@@ -217,7 +217,7 @@ export function RefTimeline({ transitions, mode }: { transitions: readonly Trans
               <p>
                 {mode === "LOCAL"
                   ? "Local fixture evidence · External explorer proof link omitted until testnet verification."
-                  : "Recorded by the Orbitra service. Compare the evidence hash with the chain before relying on it."}
+                  : "Recorded by the Tallyrail service. Compare the evidence hash with the chain before relying on it."}
               </p>
             </div>
             <time>{item.observedAt}</time>

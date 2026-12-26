@@ -1,6 +1,6 @@
 # Wallets and signing
 
-Orbitra uses single-key Stellar G accounts for primary authentication and EIP-1193 Sepolia EOAs for destination actions and assisted inbound funding.
+Tallyrail uses single-key Stellar G accounts for primary authentication and EIP-1193 Sepolia EOAs for destination actions and assisted inbound funding.
 
 ## Prerequisites
 

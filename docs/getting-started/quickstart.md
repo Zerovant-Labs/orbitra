@@ -1,6 +1,6 @@
 # Quickstart
 
-Run Orbitra in `ORBITRA_MODE=LOCAL` using frozen schemas and deterministic fixtures.
+Run Tallyrail in `ORBITRA_MODE=LOCAL` using frozen schemas and deterministic fixtures.
 
 ## Prerequisites
 

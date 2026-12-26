@@ -275,7 +275,7 @@ pub fn network_hash(passphrase: &str) -> B32 {
     sha256(passphrase.as_bytes())
 }
 
-/// Canonical Stellar StrKey kind supported by Orbitra H.
+/// Canonical Stellar StrKey kind supported by Tallyrail H.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StrKeyKind {
     Account,

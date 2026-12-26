@@ -847,7 +847,7 @@ pub async fn payee_challenge(
             &crate::identity_r3::SiweMessageParams {
                 domain: auth.origin_domain(),
                 address: &p.payee.address,
-                statement: "Prove control of this supplier payout destination for Orbitra.",
+                statement: "Prove control of this supplier payout destination for Tallyrail.",
                 uri: &auth.allowed_origin,
                 chain_id: crate::identity_r3::SEPOLIA_CHAIN_ID,
                 nonce: &nonce,

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 684" width="800" height="684" role="img" aria-labelledby="t d">
-<title id="t">Orbitra security and authorization boundaries</title>
+<title id="t">Tallyrail security and authorization boundaries</title>
 <desc id="d">Who can and cannot act: admins and approvers, operator, agent, beneficiary, API indexer and database, and providers. Replay protection, trust assumptions and the testnet unaudited status are shown below.</desc>
 <style>
   .bg{fill:#f7f7f7} .surface{fill:#fefefe} .t{fill:#2c2c2e} .m{fill:#616165}

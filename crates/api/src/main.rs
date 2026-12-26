@@ -3125,7 +3125,7 @@ pub fn seed_local_demo_state(backend: &BackendState) {
     let admin_id = "00000000-0000-4000-8000-000000000002";
     let treasury_id = "00000000-0000-4000-8000-000000000001";
 
-    backend.seed_org(org_id, "Orbitra Local Demo", "2026-12-17T00:00:00Z");
+    backend.seed_org(org_id, "Tallyrail Local Demo", "2026-12-17T00:00:00Z");
     backend.seed_user(User {
         id: op_id.to_owned(),
         org_id: org_id.to_owned(),
@@ -3144,7 +3144,7 @@ pub fn seed_local_demo_state(backend: &BackendState) {
         Treasury {
             id: treasury_id.to_owned(),
             org_id: org_id.to_owned(),
-            name: "Orbitra Demo Treasury".to_owned(),
+            name: "Tallyrail Demo Treasury".to_owned(),
             contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
             epoch: treasury::DEFAULT_EPOCH_HEX.to_owned(),
             paused: false,

@@ -433,7 +433,7 @@ export class OrbitraR3Client {
     } catch (err) {
       clearTimeout(timer);
       throw new OrbitraUnavailableError(
-        err instanceof Error ? err.message : "Orbitra R3 request failed."
+        err instanceof Error ? err.message : "Tallyrail R3 request failed."
       );
     }
     clearTimeout(timer);
@@ -448,7 +448,7 @@ export class OrbitraR3Client {
     } catch {
       throw new OrbitraError(response.status, {
         code: response.status === 503 ? "DEPENDENCY_UNAVAILABLE" : "INTERNAL",
-        message: "Invalid JSON response from Orbitra API.",
+        message: "Invalid JSON response from Tallyrail API.",
         nextStep: "Inspect /status before repeating.",
         retryable: response.status >= 500,
         traceId: ZERO_TRACE,
@@ -471,7 +471,7 @@ export class OrbitraR3Client {
       }
       throw new OrbitraError(response.status, {
         code: response.status === 503 ? "DEPENDENCY_UNAVAILABLE" : "INTERNAL",
-        message: `HTTP ${response.status} from Orbitra API.`,
+        message: `HTTP ${response.status} from Tallyrail API.`,
         nextStep: "Inspect request state before retrying.",
         retryable: response.status >= 500,
         traceId: ZERO_TRACE,

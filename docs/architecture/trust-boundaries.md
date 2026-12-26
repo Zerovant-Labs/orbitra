@@ -2,7 +2,7 @@
 
 > **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). No external security audit has been performed.
 
-Orbitra assumes the browser, API process, indexer, and external relayers are distinct failure and trust zones. On-chain authority lives in Soroban and Sepolia contracts, not in API session state or frontend role gating.
+Tallyrail assumes the browser, API process, indexer, and external relayers are distinct failure and trust zones. On-chain authority lives in Soroban and Sepolia contracts, not in API session state or frontend role gating.
 
 ## Boundary Diagram
 
@@ -107,7 +107,7 @@ All 34 tables in [0001_foundation.sql](../../migrations/0001_foundation.sql) ena
 - **Nonce and digest replay:** `TreasuryPolicy` records `nonce` and `outcome` on-chain; `orb_intent` enforces `UNIQUE (org_id, digest)`, `UNIQUE (org_id, quote_id)`, and `UNIQUE (org_id, treasury_id, nonce)`; `orb_preparation` enforces `UNIQUE (network, signer, nonce) WHERE NOT closed`; `orb_provider_message` enforces `UNIQUE (route, message_key)`.
 - **Precision boundaries:** `USDC` (`7` -> `6` or `6` -> `7`) and `ORBLZ` (`7` -> `6`) reject seventh-digit dust instead of rounding silently. `ORBAX` uses `6` -> `6` exact. Web UI enforcement across all assets is pending `ADR-R3-06`.
 - **Finality criteria:** Stellar requires a successful closed ledger. Sepolia requires a canonical finalized block. CCTP V2 requires Circle Standard finality (`>= 2000`).
-- **No automatic fallback:** Once a source transaction is dispatched on a rail, Orbitra does not retry on another provider automatically. Remediation is operator-initiated on the same message only.
+- **No automatic fallback:** Once a source transaction is dispatched on a rail, Tallyrail does not retry on another provider automatically. Remediation is operator-initiated on the same message only.
 
 ## External Provider Trust Assumptions
 

@@ -1,10 +1,10 @@
 # User Guide
 
-How a treasury team uses Orbitra on testnet today. For field-level policy semantics see [TREASURY_POLICIES](TREASURY_POLICIES.md); for recovery see [RECOVERY](RECOVERY.md).
+How a treasury team uses Tallyrail on testnet today. For field-level policy semantics see [TREASURY_POLICIES](TREASURY_POLICIES.md); for recovery see [RECOVERY](RECOVERY.md).
 
 ## Where each operation is available
 
-There is no Orbitra CLI in this repository. "Contract" means calling Soroban or Sepolia contracts directly with the `stellar` CLI or Foundry (`cast`/`forge`), as the scripts in `scripts/testnet/` do.
+There is no Tallyrail CLI in this repository. "Contract" means calling Soroban or Sepolia contracts directly with the `stellar` CLI or Foundry (`cast`/`forge`), as the scripts in `scripts/testnet/` do.
 
 | Operation | Web app | REST API | SDK | Contract |
 | :--- | :--- | :--- | :--- | :--- |

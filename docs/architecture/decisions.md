@@ -48,7 +48,7 @@
 ## `ADR-R3-04`: Multi-Wallet Stack Pinned to Verified npm Releases
 
 - **Status:** `accepted_with_scope_exception`
-- **Context:** Orbitra needs real non-custodial signing for Stellar Testnet and Sepolia without unverified dependencies.
+- **Context:** Tallyrail needs real non-custodial signing for Stellar Testnet and Sepolia without unverified dependencies.
 - **Decision:**
   - Pin `@creit.tech/stellar-wallets-kit` `2.8.0` (Freighter, xBull, Hana/Albedo modules on `WalletNetwork.TESTNET`, `"Test SDF Network ; September 2015"`). Note: `next` (`3.0.0-beta.1`) is excluded.
   - Pin `@stellar/stellar-sdk` `17.5.0`.

@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { FundingView } from "../../../src/ui/views/c05";
 
 export const metadata: Metadata = {
-  title: "Funding pools | Orbitra",
+  title: "Funding pools | Tallyrail",
   description: "Contributor mandates, funding pools and reserve floors.",
   robots: { index: false, follow: false },
 };

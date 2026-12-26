@@ -1,8 +1,8 @@
-# Orbitra documentation
+# Tallyrail documentation
 
-Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Stellar Testnet and Ethereum Sepolia. It runs on testnet and is not audited; see [Limitations](LIMITATIONS.md).
+Tallyrail is policy-controlled, recoverable cross-chain treasury settlement on Stellar Testnet and Ethereum Sepolia. It runs on testnet and is not audited; see [Limitations](LIMITATIONS.md).
 
-![Orbitra](assets/hero/orbitra-hero.svg)
+![Tallyrail](assets/hero/orbitra-hero.svg)
 
 ## Product demo preview
 
@@ -10,7 +10,7 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 
 <p align="center">
 <a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview" width="100%">
+  <img src="assets/demo/orbitra-demo-preview.gif" alt="Tallyrail product demo animated preview" width="100%">
 </a>
 </p>
 
@@ -25,7 +25,7 @@ Full Orbit demo (`2:46`, 1080p, dark theme, machine voice, burned-in and `.srt` 
 ## Reading order
 
 1. [Interactive demo](https://orbitra.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.
-2. [Product overview](PRODUCT.md) and [use cases](USE_CASES.md) - what Orbitra is, who it is for and what has been validated.
+2. [Product overview](PRODUCT.md) and [use cases](USE_CASES.md) - what Tallyrail is, who it is for and what has been validated.
 3. [Built with Stellar](../README.md#built-with-stellar) - concrete technologies and implementation paths.
 4. [Architecture](ARCHITECTURE.md) - components and trust boundaries.
 5. [Treasury policies](TREASURY_POLICIES.md) and [Agent delegation](AGENT_DELEGATION.md) - how movement is controlled.
@@ -37,7 +37,7 @@ Full Orbit demo (`2:46`, 1080p, dark theme, machine voice, burned-in and `.srt` 
 
 | Page | Description |
 | :--- | :--- |
-| [Introduction](getting-started/overview.md) | Short overview of Orbitra. |
+| [Introduction](getting-started/overview.md) | Short overview of Tallyrail. |
 | [Quickstart](getting-started/quickstart.md) | First API calls against a local or testnet stack. |
 | [Testnet setup](getting-started/testnet-setup.md) | Accounts, assets and configuration for testnet. |
 | [User guide](USER_GUIDE.md) | Step-by-step workflow and which surface (UI, API, SDK, contract) does what. |

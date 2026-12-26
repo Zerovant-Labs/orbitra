@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { InvoicesView } from "../../../src/ui/views/invoices";
 
 export const metadata: Metadata = {
-  title: "Invoices | Orbitra",
+  title: "Invoices | Tallyrail",
   description: "Typed supplier and invoice workflows with independent verification.",
   robots: { index: false, follow: false },
 };

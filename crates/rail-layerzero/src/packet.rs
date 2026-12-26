@@ -627,7 +627,7 @@ pub fn encode_type3_lz_receive_options(gas: u128, value: u128) -> Result<Vec<u8>
 
 pub fn default_orbitra_lz_receive_options() -> Vec<u8> {
     encode_type3_lz_receive_options(DEFAULT_LZRECEIVE_GAS, DEFAULT_LZRECEIVE_VALUE)
-        .expect("default Orbitra Type 3 lzReceive options must encode")
+        .expect("default Tallyrail Type 3 lzReceive options must encode")
 }
 
 pub fn decode_type3_lz_receive_options(raw: &[u8]) -> Result<LzReceiveOption, LayerZeroError> {
@@ -684,18 +684,18 @@ pub fn decode_type3_lz_receive_options(raw: &[u8]) -> Result<LzReceiveOption, La
 pub fn validate_orbitra_lz_receive_options(raw: &[u8]) -> Result<LzReceiveOption, LayerZeroError> {
     if raw.len() != ORBITRA_LZRECEIVE_OPTIONS_LEN {
         return Err(LayerZeroError::InvalidOptions(
-            "Orbitra Type 3 options must be exact 22-byte lzReceive(800000, 0)",
+            "Tallyrail Type 3 options must be exact 22-byte lzReceive(800000, 0)",
         ));
     }
     let parsed = decode_type3_lz_receive_options(raw)?;
     if parsed.gas != DEFAULT_LZRECEIVE_GAS {
         return Err(LayerZeroError::InvalidOptions(
-            "Orbitra Type 3 lzReceive gas must equal 800000",
+            "Tallyrail Type 3 lzReceive gas must equal 800000",
         ));
     }
     if parsed.value != DEFAULT_LZRECEIVE_VALUE {
         return Err(LayerZeroError::InvalidOptions(
-            "Orbitra Type 3 lzReceive value must equal 0",
+            "Tallyrail Type 3 lzReceive value must equal 0",
         ));
     }
     Ok(parsed)

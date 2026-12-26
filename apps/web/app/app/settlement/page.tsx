@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { SettlementScreen } from "../../../src/ui/views/b06";
 
 export const metadata: Metadata = {
-  title: "Segregated settlement | Orbitra",
+  title: "Segregated settlement | Tallyrail",
   description: "Multi-leg settlement plans.",
   robots: { index: false, follow: false },
 };

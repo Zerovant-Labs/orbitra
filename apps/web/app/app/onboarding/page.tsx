@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/ui/app-shell";
 import { OnboardingView } from "../../../src/ui/views/onboarding";
 
 export const metadata: Metadata = {
-  title: "Set up your treasury | Orbitra",
+  title: "Set up your treasury | Tallyrail",
   description: "Connect a testnet wallet and verify its permissions.",
   robots: { index: false, follow: false },
 };

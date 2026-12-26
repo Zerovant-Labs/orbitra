@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { InboundScreen } from "../../../src/ui/views/b05";
 
 export const metadata: Metadata = {
-  title: "Inbound attribution | Orbitra",
+  title: "Inbound attribution | Tallyrail",
   description: "Inbound receivers and observed burns.",
   robots: { index: false, follow: false },
 };

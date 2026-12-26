@@ -4,7 +4,7 @@ import { TxCheckView } from "../../src/ui/verify/tx";
 import { BundleUploadView } from "../../src/ui/verify/upload";
 
 export const metadata: Metadata = {
-  title: "Verify a transaction | Orbitra",
+  title: "Verify a transaction | Tallyrail",
   description: "Verify a testnet transaction hash, or check a receipt bundle offline.",
 };
 

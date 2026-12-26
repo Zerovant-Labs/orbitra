@@ -1,6 +1,6 @@
 # Contract addresses
 
-Upstream provider addresses are pinned from official registries, and Orbitra treasury, rail, token, and vault deployments are live on Stellar Testnet and Ethereum Sepolia.
+Upstream provider addresses are pinned from official registries, and Tallyrail treasury, rail, token, and vault deployments are live on Stellar Testnet and Ethereum Sepolia.
 
 ## Current manifest (2026-12-24)
 
@@ -77,7 +77,7 @@ One smallest transfer (1 atomic unit): dispatch [`6fdfd562…05108d`](https://st
 - **Circle CCTP V2 Sepolia**: Messenger `0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA`, Transmitter `0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275`.
 - **LayerZero V2 Stellar Testnet Endpoint**: `CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV` (Sepolia `0x6edce65403992e310a62460808c4b910d972f10f`).
 - **Axelar ITS Stellar Testnet**: ITS `CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP`, Gateway `CB2JYOOZPHO43R57TC5PXV22QICKIDC5NKRF62BZG2J6JYFUIQPIAYY3`.
-- **Orbitra Stellar Testnet (Soroban)**:
+- **Tallyrail Stellar Testnet (Soroban)**:
   - `TreasuryPolicy` (shared across CCTP, LayerZero `L06`, and Axelar `L07`): `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`
     - `pin_wasm`: `3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f`
     - `upgrade`: `f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2`
@@ -85,7 +85,7 @@ One smallest transfer (1 atomic unit): dispatch [`6fdfd562…05108d`](https://st
   - `RailCctp`: `CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`
   - `RailLayerzero`: `CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR` (`ORBLZ` SAC `CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO`)
   - `RailAxelar`: `CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE` (`ORBAX` ITS `CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4`, `tokenId` `0x665fee1f4ee6f3ddfe9ac78dd75886d1e4b48b066698602295e10dfbfe5e144c`)
-- **Orbitra Ethereum Sepolia**:
+- **Tallyrail Ethereum Sepolia**:
   - `OrbitraVault`: `0x1324eE360C5e0B18fc793DE9712F3266447Da7BA`
   - `ReferenceDeposit`: `0x2A4951dec50691aCe423b828eDeA7bb190838F7d`
   - `OrbitraTestOFT`: `0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342`

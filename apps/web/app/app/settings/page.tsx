@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/ui/app-shell";
 import { SettingsView } from "../../../src/ui/views/settings";
 
 export const metadata: Metadata = {
-  title: "Settings | Orbitra",
+  title: "Settings | Tallyrail",
   description: "Review session security and treasury controls.",
   robots: { index: false, follow: false },
 };

@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { ExposureView } from "../../../src/ui/views/c02";
 
 export const metadata: Metadata = {
-  title: "Valuation and stress | Orbitra",
+  title: "Valuation and stress | Tallyrail",
   description: "Liabilities, concentration and stress shortfalls.",
   robots: { index: false, follow: false },
 };

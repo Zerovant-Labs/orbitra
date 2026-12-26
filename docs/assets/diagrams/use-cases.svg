@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 676" width="800" height="676" role="img" aria-labelledby="t d">
-<title id="t">Orbitra treasury use cases</title>
+<title id="t">Tallyrail treasury use cases</title>
 <desc id="d">Seven treasury use cases and their status: cross-chain rebalancing is live on testnet, bounded agent operations are partial, embedded API and SDK settlement is implemented, supplier payments, DAO governance, fintech liquidity and DeFi treasury operations are illustrative.</desc>
 <style>
   .bg{fill:#f7f7f7} .surface{fill:#fefefe} .t{fill:#2c2c2e} .m{fill:#616165}

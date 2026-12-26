@@ -755,7 +755,7 @@ use crate::treasury::{
 pub const SHARE_MAX_TTL_SECS: u64 = 30 * 24 * 3600;
 const SHARE_DOMAIN: &[u8] = b"ORBITRA/SHARE_TOKEN/1";
 const SHARE_DISCLOSURE: &str =
-    "The underlying transfer stays visible on its public chain; this view only withholds Orbitra records.";
+    "The underlying transfer stays visible on its public chain; this view only withholds Tallyrail records.";
 
 #[derive(Clone, Debug)]
 pub struct ShareRec {

@@ -1,6 +1,6 @@
-# Orbitra documentation
+# Tallyrail documentation
 
-Orbitra is the policy-controlled, recoverable settlement layer for cross-chain treasury operations.
+Tallyrail is the policy-controlled, recoverable settlement layer for cross-chain treasury operations.
 
 ## Prerequisites
 

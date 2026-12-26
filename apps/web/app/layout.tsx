@@ -14,27 +14,27 @@ import { Preloader } from "../src/ui/preloader";
 export const metadata: Metadata = {
   metadataBase: new URL(getCanonicalOrigin()),
   title: {
-    default: "Orbitra",
+    default: "Tallyrail",
     template: "%s",
   },
   description: "Know where every payment went, even when a deposit fails.",
   openGraph: {
-    title: "Orbitra | One treasury. Multiple chains.",
+    title: "Tallyrail | One treasury. Multiple chains.",
     description: "One treasury. Multiple chains. Verify every outcome.",
     type: "website",
-    siteName: "Orbitra",
+    siteName: "Tallyrail",
     images: [
       {
         url: "/brand/tallyrail-og.png",
         width: 1200,
         height: 630,
-        alt: "Orbitra cross-chain treasury settlement lockup",
+        alt: "Tallyrail cross-chain treasury settlement lockup",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Orbitra | One treasury. Multiple chains.",
+    title: "Tallyrail | One treasury. Multiple chains.",
     description: "One treasury. Multiple chains. Verify every outcome.",
     images: ["/brand/tallyrail-og.png"],
   },

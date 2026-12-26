@@ -1,6 +1,6 @@
 # Demo
 
-Orbitra runs on Stellar Testnet and Ethereum Sepolia. Test assets only, not audited.
+Tallyrail runs on Stellar Testnet and Ethereum Sepolia. Test assets only, not audited.
 
 | Page | Contents |
 |---|---|

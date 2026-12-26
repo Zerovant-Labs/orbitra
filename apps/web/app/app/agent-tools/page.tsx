@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { AgentToolsView } from "../../../src/ui/views/c03";
 
 export const metadata: Metadata = {
-  title: "Agent tools | Orbitra",
+  title: "Agent tools | Tallyrail",
   description: "Scoped read and proposal tools.",
   robots: { index: false, follow: false },
 };

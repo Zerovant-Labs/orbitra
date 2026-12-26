@@ -1,6 +1,6 @@
 import { EthMark, StellarMark } from "./home/orbit-art";
 
-/** Names the two networks Orbitra runs on. A factual label, not a partnership claim. */
+/** Names the two networks Tallyrail runs on. A factual label, not a partnership claim. */
 export function ChainStrip({ className = "" }: { className?: string }) {
   return (
     <div className={`chain-strip ${className}`}>

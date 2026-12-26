@@ -2692,7 +2692,7 @@ struct LeasedPreparationJob {
 
 /// Durable pre-burn evidence for the preparation whose tx hash is `tx`. None = no snapshot (Pending).
 /// Contested = another outflow from the same burner may fall between snapshot and burn. Only
-/// Orbitra preparations are visible here; outflows by other signers of the burner are not.
+/// Tallyrail preparations are visible here; outflows by other signers of the burner are not.
 async fn load_pre_burn_evidence(
     pool: &PgPool,
     tx: &ChainTransaction,

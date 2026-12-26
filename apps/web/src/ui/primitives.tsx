@@ -1,7 +1,7 @@
 "use client";
 
 /*
- * Orbitra UI primitives (React ports of the reference helpers in 01-core-views.js).
+ * Tallyrail UI primitives (React ports of the reference helpers in 01-core-views.js).
  * All markup uses the reference classes from app/orbitra-ui.css.
  *
  * Stable API (import from "../primitives" inside src/ui/views/*):

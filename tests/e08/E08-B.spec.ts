@@ -76,7 +76,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-14",
     route: "/app",
-    title: "Treasury overview | Orbitra",
+    title: "Treasury overview | Tallyrail",
     description: "Review available funds, commitments and exceptions by asset.",
     h1: "Treasury overview",
     lead: "Review available funds, commitments and exceptions by asset.",
@@ -86,7 +86,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-15",
     route: "/app/onboarding",
-    title: "Set up your treasury | Orbitra",
+    title: "Set up your treasury | Tallyrail",
     description: "Connect a testnet wallet and verify its permissions.",
     h1: "Set up your treasury",
     lead: "Connect a testnet wallet and verify its permissions.",
@@ -96,7 +96,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-16",
     route: "/app/treasuries",
-    title: "Treasuries | Orbitra",
+    title: "Treasuries | Tallyrail",
     description: "Select one treasury to view its accounts and policies.",
     h1: "Treasuries",
     lead: "Select one treasury to view its accounts and policies.",
@@ -106,7 +106,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-17",
     route: "/app/accounts",
-    title: "Accounts | Orbitra",
+    title: "Accounts | Tallyrail",
     description: "Check account control and the age of each balance.",
     h1: "Accounts",
     lead: "Check account control and the age of each balance.",
@@ -116,7 +116,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-18",
     route: "/app/policies",
-    title: "Spending policies | Orbitra",
+    title: "Spending policies | Tallyrail",
     description: "Review version history before changing a spending limit.",
     h1: "Spending policies",
     lead: "Review version history before changing a spending limit.",
@@ -126,7 +126,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-19",
     route: "/app/policies/new",
-    title: "New policy | Orbitra",
+    title: "New policy | Tallyrail",
     description: "Choose one asset and set limits in its native units.",
     h1: "New policy",
     lead: "Choose one asset and set limits in its native units.",
@@ -136,7 +136,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-20",
     route: "/app/agents",
-    title: "Agent proposals | Orbitra",
+    title: "Agent proposals | Tallyrail",
     description: "Agents can propose transfers. A human must approve them.",
     h1: "Agent proposals",
     lead: "Agents can propose transfers. A human must approve them.",
@@ -146,7 +146,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-21",
     route: "/app/transfers",
-    title: "Transfers | Orbitra",
+    title: "Transfers | Tallyrail",
     description: "Find an intent by ID or filter by status.",
     h1: "Transfers",
     lead: "Find an intent by ID or filter by status.",
@@ -156,7 +156,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-22",
     route: "/app/transfers/new",
-    title: "New transfer | Orbitra",
+    title: "New transfer | Tallyrail",
     description: "Check the route, beneficiary, fee ceiling and minimum receipt.",
     h1: "New transfer",
     lead: "Check the route, beneficiary, fee ceiling and minimum receipt.",
@@ -166,7 +166,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-23",
     route: "/app/transfers/00000000-0000-4000-8000-000000000004",
-    title: "Transfer details | Orbitra",
+    title: "Transfer details | Tallyrail",
     description: "Follow source finality, receipt and destination action separately.",
     h1: "Transfer details",
     lead: "Follow source finality, receipt and destination action separately.",
@@ -176,7 +176,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-24",
     route: "/app/approvals",
-    title: "Approvals | Orbitra",
+    title: "Approvals | Tallyrail",
     description: "Confirm the exact effect and expiry of each request.",
     h1: "Approvals",
     lead: "Confirm the exact effect and expiry of each request.",
@@ -186,7 +186,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-25",
     route: "/app/recovery",
-    title: "Recovery | Orbitra",
+    title: "Recovery | Tallyrail",
     description: "Only a funded claim can be reclaimed. The original bridge transfer stays final.",
     h1: "Recovery",
     lead: "Only a funded claim can be reclaimed. The original bridge transfer stays final.",
@@ -196,7 +196,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-26",
     route: "/app/ledger",
-    title: "Reconciliation | Orbitra",
+    title: "Reconciliation | Tallyrail",
     description: "Compare actual movements and fees in each asset.",
     h1: "Reconciliation",
     lead: "Compare actual movements and fees in each asset.",
@@ -206,7 +206,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-27",
     route: "/app/audit",
-    title: "Audit history | Orbitra",
+    title: "Audit history | Tallyrail",
     description: "Inspect who authorized each change and which evidence supports it.",
     h1: "Audit history",
     lead: "Inspect who authorized each change and which evidence supports it.",
@@ -216,7 +216,7 @@ const PRIVATE_ROUTE_SPECS: readonly PrivateRouteSpec[] = [
   {
     id: "UI-28",
     route: "/app/settings",
-    title: "Settings | Orbitra",
+    title: "Settings | Tallyrail",
     description: "Review session security and treasury controls.",
     h1: "Settings",
     lead: "Review session security and treasury controls.",

@@ -2734,7 +2734,7 @@ pub async fn link_account_challenge(
                 crate::identity_r3::format_siwe_message(&crate::identity_r3::SiweMessageParams {
                     domain: &domain,
                     address: &wallet,
-                    statement: "Link this Ethereum Sepolia EOA to your Orbitra treasury.",
+                    statement: "Link this Ethereum Sepolia EOA to your Tallyrail treasury.",
                     uri: &auth.allowed_origin,
                     chain_id: crate::identity_r3::SEPOLIA_CHAIN_ID,
                     nonce: &nonce,

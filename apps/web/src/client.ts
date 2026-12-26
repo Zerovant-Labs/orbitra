@@ -1791,7 +1791,7 @@ const API_UNREACHABLE: ActionGuardResult = {
   allowed: false,
   stateKey: "error",
   errorCode: "DEPENDENCY_UNAVAILABLE",
-  reason: "The Orbitra service could not be reached. You are not signed in.",
+  reason: "The Tallyrail service could not be reached. You are not signed in.",
   nextStep: "Check Service status, then reload this page and try again.",
 };
 
@@ -4051,7 +4051,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       return {
         guard: { allowed: true, reason: "", nextStep: "" },
         challengeId: "local-challenge",
-        payload: "Orbitra LOCAL SEP-10 challenge",
+        payload: "Tallyrail LOCAL SEP-10 challenge",
       };
     },
     [getSessionClient, state.backendReachable, state.mode]
@@ -4669,7 +4669,7 @@ export function validateInvoiceInput(
     return deny("ATTACHMENT_REQUIRED", "Attach the invoice file before creating the payable.", "Upload the private attachment, then retry.");
   }
   if (!isValidHash(input.attachmentDigest) || input.attachmentDigest !== attachment.digest) {
-    return deny("DIGEST_MISMATCH", "Attachment digest does not match the uploaded file.", "Re-upload the file and use the digest returned by Orbitra.");
+    return deny("DIGEST_MISMATCH", "Attachment digest does not match the uploaded file.", "Re-upload the file and use the digest returned by Tallyrail.");
   }
   if (!isPositiveCanonicalAmount(input.amount)) {
     return deny("INVALID_AMOUNT", "Amount must be a positive canonical integer in smallest units.", "Remove leading zeros, signs and decimals.");

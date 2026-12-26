@@ -1,6 +1,6 @@
-# Orbitra Examples
+# Tallyrail Examples
 
-Standalone Rust and TypeScript clients for querying health and routes, submitting cross-chain treasury settlement intents, and inspecting existing intents against an Orbitra API instance.
+Standalone Rust and TypeScript clients for querying health and routes, submitting cross-chain treasury settlement intents, and inspecting existing intents against a Tallyrail API instance.
 
 ## Clients
 

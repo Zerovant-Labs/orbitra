@@ -2,6 +2,10 @@
 
 Written 2026-12-25. Public testnet; unaudited; test assets only. A draft for the owner to check before any submission. Nothing has been submitted.
 
+## Name
+
+The project was named Orbitra until 2026-12-26 and is now Tallyrail. Git history, deployed contracts, package and crate names, and signed records keep the old name.
+
 ## Event facts
 
 The [official rules page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/rules) answered 405 with a captcha on 2026-12-25, so it was **not read**. The facts below come from third parties. Confirm them on the organizer's page.
@@ -47,7 +51,7 @@ The first commit in history, `8957cd7`, is dated 2026-12-15T23:38:47+05:30, afte
 
 Merged through PRs 39 to 49. New since the snapshot include the `/judge` and `/verify` pages, the R4 policy and settlement work, and the web-run CCTP and recovery fixes. See the [version matrix](VERSIONS.md) and [web verification record](testing/web-verification.md) for what each run did and did not prove.
 
-Before the snapshot, `git log` shows 168 commits: Dimank92 and DimanK92 146, Ayush Verma 21, Orbitra Host A 1. "Orbitra Host A" is a host machine label for Ayush Verma (owner confirmed, 25 December); `.mailmap` records this. Git names are not a team list; the owner must confirm who to credit.
+Before the snapshot, `git log` shows 168 commits: Dimank92 and DimanK92 146, Ayush Verma 21, Tallyrail Host A 1. "Tallyrail Host A" is a host machine label for Ayush Verma (owner confirmed, 25 December); `.mailmap` records this. Git names are not a team list; the owner must confirm who to credit.
 
 ## Full Orbit pass (started 2026-12-25)
 
@@ -63,5 +67,5 @@ git diff --shortstat 6f52297 6f08401
 ## Owner decisions before submitting
 
 1. Read the official rules and confirm the facts above.
-2. Confirm whether Orbitra was entered in Build Your Bridge, with the submitted commit, and whether entering it again is allowed.
+2. Confirm whether Tallyrail was entered in Build Your Bridge, with the submitted commit, and whether entering it again is allowed.
 3. Confirm contributor names and roles.

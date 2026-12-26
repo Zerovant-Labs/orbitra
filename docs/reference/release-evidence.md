@@ -1,6 +1,6 @@
 # Release evidence
 
-Stellar Testnet and Ethereum Sepolia deployments and `L01`-`L08` verification records are published across all four Orbitra routes.
+Stellar Testnet and Ethereum Sepolia deployments and `L01`-`L08` verification records are published across all four Tallyrail routes.
 
 ## Prerequisites
 

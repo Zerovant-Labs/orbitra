@@ -1,12 +1,12 @@
-# Orbitra Product Overview
+# Tallyrail Product Overview
 
-Orbitra is policy-controlled cross-chain treasury and settlement infrastructure. It is not a bridge aggregator. It sits on top of existing bridges (Circle CCTP V2, LayerZero OFT V2, Axelar ITS) and adds the parts a treasury team actually needs: enforceable spending rules, exact-intent approvals, lifecycle tracking, and bounded recovery when a destination action fails.
+Tallyrail is policy-controlled cross-chain treasury and settlement infrastructure. It is not a bridge aggregator. It sits on top of existing bridges (Circle CCTP V2, LayerZero OFT V2, Axelar ITS) and adds the parts a treasury team actually needs: enforceable spending rules, exact-intent approvals, lifecycle tracking, and bounded recovery when a destination action fails.
 
 Status: public testnet (Stellar Testnet and Ethereum Sepolia), unaudited, test assets only. See [LIMITATIONS](LIMITATIONS.md).
 
 ## The 30-second version
 
-- A transfer arriving is not the same as a business outcome succeeding. Orbitra tracks both.
+- A transfer arriving is not the same as a business outcome succeeding. Tallyrail tracks both.
 - Spending rules (asset, route, beneficiary, caps, fee ceilings, approvers) live in a Soroban contract on Stellar, not only in a UI.
 - Every dispatch is bound to one exact intent digest that human approvers sign. Changing the amount, route, beneficiary or action invalidates the approval.
 - AI agents may propose bounded intents. They cannot spend. See [AGENT_DELEGATION](AGENT_DELEGATION.md).
@@ -44,10 +44,10 @@ Illustrative customer types (no committed customers are claimed): DAOs, fintech 
 ## What is not in scope
 
 - Mainnet, real funds, audited contracts.
-- Reversing a finalized bridge transfer. Recovery applies only to funds received into Orbitra's destination vault.
+- Reversing a finalized bridge transfer. Recovery applies only to funds received into Tallyrail's destination vault.
 - Autonomous agent spending.
 - Recovery on LayerZero, Axelar, or inbound CCTP routes.
-- An Orbitra CLI. The repository has none; use the API, SDKs, the `examples/` clients, or the `stellar` CLI and Foundry for direct contract calls.
+- A Tallyrail CLI. The repository has none; use the API, SDKs, the `examples/` clients, or the `stellar` CLI and Foundry for direct contract calls.
 
 ## R3 integration status (`main`)
 

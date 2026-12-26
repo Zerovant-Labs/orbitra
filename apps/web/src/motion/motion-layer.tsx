@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /*
- * Orbitra motion layer - React 19 / Next port of the reference 03-motion-layer.js.
+ * Tallyrail motion layer - React 19 / Next port of the reference 03-motion-layer.js.
  * GSAP (+ScrollTrigger, SplitText, MotionPath, DrawSVG) choreography, Lenis smooth scroll,
  * Motion springs. Render <MotionLayer /> ONCE from the root layout. It renders only two
  * fixed chrome bars (.scroll-progress, .route-bar) and re-initialises on every pathname change.

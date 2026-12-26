@@ -1490,7 +1490,7 @@ pub async fn handle_challenge(
                         identity_r3::format_siwe_message(&identity_r3::SiweMessageParams {
                             domain: &domain,
                             address: &req.wallet,
-                            statement: "Link this Ethereum Sepolia EOA to your Orbitra treasury.",
+                            statement: "Link this Ethereum Sepolia EOA to your Tallyrail treasury.",
                             uri: &state.allowed_origin,
                             chain_id: identity_r3::SEPOLIA_CHAIN_ID,
                             nonce: &nonce,
@@ -2426,8 +2426,8 @@ mod r3_auth_tests {
         if let Some(secret) = server_secret {
             auth.set_auth_signing_secret_for_test(secret);
         }
-        auth.seed_org(TEST_ORG_ID, "Orbitra Test Org");
-        auth.seed_org(TEST_OTHER_ORG_ID, "Orbitra Other Org");
+        auth.seed_org(TEST_ORG_ID, "Tallyrail Test Org");
+        auth.seed_org(TEST_OTHER_ORG_ID, "Tallyrail Other Org");
         auth.seed_user(User {
             id: TEST_USER_ID.to_owned(),
             org_id: TEST_ORG_ID.to_owned(),
@@ -2867,7 +2867,7 @@ mod r3_auth_tests {
         let siwe_msg = identity_r3::format_siwe_message(&identity_r3::SiweMessageParams {
             domain: TEST_DOMAIN,
             address: &evm_addr,
-            statement: "Link this Ethereum Sepolia EOA to your Orbitra treasury.",
+            statement: "Link this Ethereum Sepolia EOA to your Tallyrail treasury.",
             uri: TEST_ORIGIN,
             chain_id: identity_r3::SEPOLIA_CHAIN_ID,
             nonce,

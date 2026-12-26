@@ -1,4 +1,4 @@
-/** First-load curtain: a layered chain network branches out from the Orbitra mark. Pure CSS/SVG, decorative only. */
+/** First-load curtain: a layered chain network branches out from the Tallyrail mark. Pure CSS/SVG, decorative only. */
 import type React from "react";
 import { EthMark, StellarMark } from "./home/orbit-art";
 
@@ -125,7 +125,7 @@ function Network({ w, h, turn, className }: { w: number; h: number; turn: number
       ))}
       <circle className="pre-hub pre-core" style={{ transformOrigin: `${c[0]}px ${c[1]}px` }} cx={c[0]} cy={c[1]} r="50" />
 
-      {/* the two chains Orbitra settles between, lit and named */}
+      {/* the two chains Tallyrail settles between, lit and named */}
       {(
         [
           [stellar, "stellar", "Stellar Testnet", <StellarMark key="s" />],
@@ -199,7 +199,7 @@ export function Preloader() {
       <Network w={600} h={1100} turn={90} className="pre-tall" />
       <span className="pre-logo" />
       <p className="pre-note">
-        Layer 0 · Layer 1 · Layer 2 <span>Orbitra settles between Stellar Testnet and Ethereum Sepolia. Dimmed chains are not supported.</span>
+        Layer 0 · Layer 1 · Layer 2 <span>Tallyrail settles between Stellar Testnet and Ethereum Sepolia. Dimmed chains are not supported.</span>
       </p>
       <div className="pre-count">
         <span className="pre-value">

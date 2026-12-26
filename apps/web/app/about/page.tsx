@@ -4,8 +4,8 @@ import { LegalPage } from "../../src/ui/marketing/legal-page";
 import { LiveBadge, Pill } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "About Orbitra | Orbitra",
-  description: "Orbitra is built by Zerovant Labs, an independent project.",
+  title: "About Tallyrail | Tallyrail",
+  description: "Tallyrail is built by Zerovant Labs, an independent project.",
   alternates: {
     canonical: getCanonicalUrl("/about"),
   },
@@ -16,8 +16,8 @@ export default function AboutPage() {
   return (
     <LegalPage
       kicker="About"
-      title="About Orbitra"
-      desc="Orbitra is built by Zerovant Labs, an independent project."
+      title="About Tallyrail"
+      desc="Tallyrail is built by Zerovant Labs, an independent project."
       badges={
         <>
           <Pill tone="brand">Zerovant Labs · {mode}</Pill>
@@ -31,7 +31,7 @@ export default function AboutPage() {
       sections={[
         [
           "Purpose",
-          "Orbitra is the policy-controlled, recoverable settlement layer for cross-chain treasury operations. Treasuries need enforceable limits, clear separation between bridge delivery and destination business execution, and safe reclaim when an eligible destination deposit fails.",
+          "Tallyrail is the policy-controlled, recoverable settlement layer for cross-chain treasury operations. Treasuries need enforceable limits, clear separation between bridge delivery and destination business execution, and safe reclaim when an eligible destination deposit fails.",
         ],
         [
           "Contributors",
@@ -39,7 +39,7 @@ export default function AboutPage() {
         ],
         [
           "Attribution",
-          "Orbitra is an independent project and implies no Stellar Development Foundation endorsement. Built using Stellar Soroban, Circle CCTP V2, LayerZero V2, Axelar ITS, PostgreSQL, Rust, and Next.js. No partner logos or unverified adoption claims are displayed.",
+          "Tallyrail is an independent project and implies no Stellar Development Foundation endorsement. Built using Stellar Soroban, Circle CCTP V2, LayerZero V2, Axelar ITS, PostgreSQL, Rust, and Next.js. No partner logos or unverified adoption claims are displayed.",
         ],
       ]}
     />

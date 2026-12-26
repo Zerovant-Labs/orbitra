@@ -1,4 +1,4 @@
-# Orbitra documentation visual system
+# Tallyrail documentation visual system
 
 Shared by every SVG in `docs/assets/`. Self-contained SVGs, no external fonts, scripts or images.
 

@@ -1,6 +1,6 @@
 # API reference
 
-Orbitra exposes OpenAPI `3.1.0` JSON endpoints (`API 1.0.0`) over same-origin HTTPS (or loopback in local mode).
+Tallyrail exposes OpenAPI `3.1.0` JSON endpoints (`API 1.0.0`) over same-origin HTTPS (or loopback in local mode).
 
 ## Prerequisites
 

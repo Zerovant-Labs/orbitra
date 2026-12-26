@@ -91,7 +91,7 @@ write_checksums() {
 write_mock_backup_artifacts() {
   local out_dir="$1"
   cat >"$out_dir/schema.sql" <<'EOF'
--- Orbitra deterministic schema snapshot
+-- Tallyrail deterministic schema snapshot
 CREATE TABLE IF NOT EXISTS treasuries (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL,
@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS indexer_checkpoints (
 EOF
 
   cat >"$out_dir/data.sql" <<'EOF'
--- Orbitra deterministic data snapshot
+-- Tallyrail deterministic data snapshot
 INSERT INTO treasuries (id, org_id, name, created_at) VALUES ('tr_001', 'org_001', 'primary', '2026-01-01T00:00:00Z');
 INSERT INTO intents (id, org_id, treasury_id, status, updated_at) VALUES ('int_001', 'org_001', 'tr_001', 'settled', '2026-01-01T00:01:00Z');
 INSERT INTO ledger_entries (id, row_no, org_id, treasury_id, amount) VALUES ('led_001', 1, 'org_001', 'tr_001', 10000);

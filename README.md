@@ -7,6 +7,8 @@
 **Policy-controlled, recoverable settlement for cross-chain treasury operations.**<br>
 One treasury. Multiple chains. Verify every outcome.
 
+<sub>Formerly named Orbitra. Package, crate and contract identifiers keep the old name.</sub>
+
 <br>
 
 [**Launch testnet app**](https://orbitra.zerovant-labs.tech/app) &nbsp;|&nbsp;
@@ -31,11 +33,11 @@ One treasury. Multiple chains. Verify every outcome.
 
 ---
 
-## Orbitra in 30 seconds
+## Tallyrail in 30 seconds
 
-Orbitra is **policy-controlled cross-chain treasury and settlement infrastructure**. It is not a bridge aggregator.
+Tallyrail is **policy-controlled cross-chain treasury and settlement infrastructure**. It is not a bridge aggregator.
 
-A bridge tells you a transfer was *delivered*. Orbitra tells you whether the money you meant to move actually did its job, under rules your treasury approved in advance, and gives you a defined path when the final step fails.
+A bridge tells you a transfer was *delivered*. Tallyrail tells you whether the money you meant to move actually did its job, under rules your treasury approved in advance, and gives you a defined path when the final step fails.
 
 1. A treasury publishes a **spending policy** on-chain: asset, routes, recipients, caps, approvers.
 2. Every transfer must match that policy and be **approved by named humans** over the exact intent before it can leave.
@@ -46,7 +48,7 @@ A bridge tells you a transfer was *delivered*. Orbitra tells you whether the mon
 <tr>
 <td width="50%" valign="top">
 
-**Without Orbitra**
+**Without Tallyrail**
 
 - "Delivered" is treated as "done"
 - Shared keys or off-chain checks any wallet can bypass
@@ -57,7 +59,7 @@ A bridge tells you a transfer was *delivered*. Orbitra tells you whether the mon
 </td>
 <td width="50%" valign="top">
 
-**With Orbitra**
+**With Tallyrail**
 
 - Delivery and business outcome are separate, evidence-backed states
 - Limits enforced inside a Soroban contract, bound to the exact intent digest
@@ -164,7 +166,7 @@ The planner computes a deterministic deficit against a declared target and creat
 
 Stellar is the source of policy authority for outbound treasury operations, not just a payment network attached to the UI.
 
-| Stellar technology | How Orbitra uses it | Inspect the implementation |
+| Stellar technology | How Tallyrail uses it | Inspect the implementation |
 | :--- | :--- | :--- |
 | Soroban smart contracts and Rust `soroban-sdk` | Enforce policy versions, exact-intent approvals, spending limits, agent grants, isolated `CreateContractV2` policies, and rail dispatch on Stellar Testnet. | [`TreasuryPolicy`](contracts/stellar/treasury-policy/), [`Cargo.toml`](Cargo.toml) |
 | Stellar RPC | Simulate supported contract calls (`approve_funding`, `set_pause`, `revoke`, `remove`, `CreateContractV2`), relay leased XDR payloads, and read contract events. | [API rail preparation](crates/api/src/prep_r3.rs), [indexer RPC](crates/indexer/src/rpc.rs) |
@@ -173,14 +175,14 @@ Stellar is the source of policy authority for outbound treasury operations, not 
 | Stellar CLI and StellarExpert | The operator harness invokes Soroban contracts; reviewers can inspect testnet transactions through the recorded explorer links. | [Testnet harness](scripts/testnet/README.md), [release evidence](docs/reference/release-evidence.md) |
 | Circle CCTP V2, LayerZero OFT V2, Axelar ITS | Connect Stellar Testnet to Sepolia: two USDC directions via CCTP and one outbound test-token route per additional rail. | [Provider integrations](docs/integrations/overview.md), [route matrix](#networks-assets-and-routes) |
 
-The in-repository Rust (`orbitra-sdk`, `orbitra_sdk::r3`) and TypeScript (`@orbitra/sdk`, `@orbitra/sdk/r3`) SDKs provide typed access to the Orbitra API. See [SDK guide](docs/developers/sdk.md) and [R3 OpenAPI spec](docs/developers/openapi-r3.yaml).
+The in-repository Rust (`orbitra-sdk`, `orbitra_sdk::r3`) and TypeScript (`@orbitra/sdk`, `@orbitra/sdk/r3`) SDKs provide typed access to the Tallyrail API. See [SDK guide](docs/developers/sdk.md) and [R3 OpenAPI spec](docs/developers/openapi-r3.yaml).
 
 ---
 
 ## Networks, assets and routes
 
 <p align="center">
-<img src="docs/assets/diagrams/network-topology.svg" alt="Stellar Testnet and Ethereum Sepolia connected by Circle CCTP, LayerZero and Axelar, with Orbitra contracts on each chain." width="100%">
+<img src="docs/assets/diagrams/network-topology.svg" alt="Stellar Testnet and Ethereum Sepolia connected by Circle CCTP, LayerZero and Axelar, with Tallyrail contracts on each chain." width="100%">
 </p>
 
 <p align="center">
@@ -218,7 +220,7 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 
 <p align="center">
 <a href="docs/assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="docs/assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview: policy preview, recorded transactions and explorer proof." width="100%">
+  <img src="docs/assets/demo/orbitra-demo-preview.gif" alt="Tallyrail product demo animated preview: policy preview, recorded transactions and explorer proof." width="100%">
 </a>
 </p>
 
@@ -245,21 +247,21 @@ Captures from local fixture runs (`docs/assets/screenshots/MANIFEST.md`), separa
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/preview-desktop-light.png" alt="Orbitra quick preview." width="100%"><br>
+<img src="docs/assets/screenshots/preview-desktop-light.png" alt="Tallyrail quick preview." width="100%"><br>
 <sub><strong>Quick preview.</strong> Guided, simulated walkthrough (<code>/judge</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/home-desktop-light.png" alt="Orbitra landing page." width="100%"><br>
+<img src="docs/assets/screenshots/home-desktop-light.png" alt="Tallyrail landing page." width="100%"><br>
 <sub><strong>Landing page.</strong> Hero and settlement trace (<code>/</code>).</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/app-overview-desktop-light.png" alt="Orbitra app overview showing fixture data." width="100%"><br>
+<img src="docs/assets/screenshots/app-overview-desktop-light.png" alt="Tallyrail app overview showing fixture data." width="100%"><br>
 <sub><strong>App overview.</strong> Workspace console (<code>/app</code>).</sub>
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/screenshots/integrations-desktop-light.png" alt="Orbitra integrations page listing the supported routes." width="100%"><br>
+<img src="docs/assets/screenshots/integrations-desktop-light.png" alt="Tallyrail integrations page listing the supported routes." width="100%"><br>
 <sub><strong>Route explorer.</strong> Supported routes and assets (<code>/integrations</code>).</sub>
 </td>
 </tr>
@@ -284,7 +286,7 @@ Legend: **Contract** = on-chain code in this repo; **API** = route in `crates/ap
 | Outbound LayerZero OFT (`ORBLZ`) & Axelar ITS (`ORBAX`) | Yes | Yes | Yes | `L06`, `L07`; `L-R3-06`/`L-R3-07` `PENDING` |
 | Ledger, audit events, reports, PostgreSQL reconciliation | n/a | Yes (`38` forced-RLS tables) | Yes | `L08`; `L-R3-12` `PENDING` |
 | Webhook subscriptions | n/a | R4: signed delivery, tested with a local double only (`/capabilities` still reports `webhooks: false`) | No | None (local only) |
-| Orbitra CLI | No | No | No | Not provided. Use SDKs, `examples/`, `stellar` CLI and `scripts/testnet/` |
+| Tallyrail CLI | No | No | No | Not provided. Use SDKs, `examples/`, `stellar` CLI and `scripts/testnet/` |
 | Autonomous agent dispatch | No | No | No | Not supported |
 
 ---

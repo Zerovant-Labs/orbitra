@@ -152,7 +152,7 @@ def check_page_metrics(page, base_url: str, route: str, label: str, width: int, 
         )
         assert metrics["h1Present"], f"[{label}] {route}: visible <h1> missing"
         assert metrics["textLen"] >= 80, f"[{label}] {route}: body text too short ({metrics['textLen']})"
-        assert metrics["brandCount"] >= 1, f"[{label}] {route}: no Orbitra brand mark found"
+        assert metrics["brandCount"] >= 1, f"[{label}] {route}: no Tallyrail brand mark found"
         assert not metrics["brokenBrands"], f"[{label}] {route}: broken brand mark: {metrics['brokenBrands']}"
         assert metrics["frostedCount"] == 0, f"[{label}] {route}: backdrop-filter detected: {metrics['frostedHits']}"
     finally:
@@ -431,7 +431,7 @@ def run_home_and_app_interactions(browser, base_url: str, screenshot_dir: str | 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Orbitra Playwright E2E verifier")
+    parser = argparse.ArgumentParser(description="Tallyrail Playwright E2E verifier")
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--screenshot-dir", default="")
     args = parser.parse_args()

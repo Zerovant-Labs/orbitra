@@ -1,6 +1,6 @@
-# Orbitra Demo Guide
+# Tallyrail Demo Guide
 
-This guide walks through the ten workflows Orbitra demonstrates on Stellar Testnet and Ethereum Sepolia. It is written so a reader can inspect every claim without funded accounts.
+This guide walks through the ten workflows Tallyrail demonstrates on Stellar Testnet and Ethereum Sepolia. It is written so a reader can inspect every claim without funded accounts.
 
 ## Start here (no wallet required)
 
@@ -29,7 +29,7 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 
 <p align="center">
 <a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview" width="100%">
+  <img src="assets/demo/orbitra-demo-preview.gif" alt="Tallyrail product demo animated preview" width="100%">
 </a>
 </p>
 
@@ -48,7 +48,7 @@ For the short click-by-click version see the [walkthrough](demo/demo-script.md).
 - The live transactions below are `HISTORICAL R2.1`. The operator ran them with harness scripts, the `stellar` CLI and `forge`/RPC calls using funded testnet identities held by the operator.
 - Results are recorded in `evidence/lead/live/L01.json` through `L08.json` (each has `result`, `commit`, `specDigest`, `txHashes`, and `limitations`).
 - Readers can **inspect** the evidence and explorer links. Re-executing a flow needs funded Stellar Testnet and Sepolia identities plus `CONFIRM_LIVE_TESTNET=1`; see `scripts/testnet/README.md`.
-- Everything is testnet only, with test assets. Orbitra is not audited (see [LIMITATIONS.md](LIMITATIONS.md)).
+- Everything is testnet only, with test assets. Tallyrail is not audited (see [LIMITATIONS.md](LIMITATIONS.md)).
 - The public app is at https://orbitra.zerovant-labs.tech (`ORBITRA_MODE=TESTNET`).
 
 Legend for the "Surface" lines: **UI** = a page exists in `apps/web`; **API** = an `/api/v1` operation exists in `spec/openapi.yaml`; **Script** = operator harness or direct contract call (`stellar` CLI, `forge`, scripts under `scripts/testnet/`).

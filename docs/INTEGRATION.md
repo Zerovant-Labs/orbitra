@@ -2,7 +2,7 @@
 
 How to integrate with Orbitra: REST API, TypeScript and Rust SDKs, runnable examples and direct contract calls. The canonical API definition is [spec/openapi.yaml](../spec/openapi.yaml). This page summarizes it and does not replace it.
 
-Orbitra is a testnet release and is not audited. There is no mainnet. There is no Orbitra command-line tool in this repository; use the SDKs, the examples, or the `stellar` CLI against contracts.
+Tallyrail is a testnet release and is not audited. There is no mainnet. There is no Tallyrail command-line tool in this repository; use the SDKs, the examples, or the `stellar` CLI against contracts.
 
 ## Authentication, CSRF and idempotency (as implemented)
 

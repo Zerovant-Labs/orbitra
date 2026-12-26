@@ -2,7 +2,7 @@
 
 **Status: not run. This file holds no results.** It is for one facilitator and five participants,
 at least three of them treasury operators or builders if available. The participants must not have
-seen Orbitra before. Public testnet; unaudited; test assets only.
+seen Tallyrail before. Public testnet; unaudited; test assets only.
 
 ## Consent line
 
@@ -15,7 +15,7 @@ Read this aloud and continue only after a clear yes:
 ## The two interfaces
 
 - **Explorer:** block explorer links only, in the order listed under the case, with no outcome labels.
-- **Receipt:** the Orbitra receipt for the case's source hash on the candidate build
+- **Receipt:** the Tallyrail receipt for the case's source hash on the candidate build
   (`/verify?hash=…`, or the recorded replay labeled as a snapshot). Record the build SHA and which
   of the two was used. Check both receipts open correctly before the first session.
 

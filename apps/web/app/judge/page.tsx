@@ -4,7 +4,7 @@ import { RecordedCase } from "../../src/ui/demo/case";
 import { QuickPreview } from "../../src/ui/demo/preview";
 
 export const metadata: Metadata = {
-  title: "Quick Preview | Orbitra",
+  title: "Quick Preview | Tallyrail",
   description: "A recorded testnet rejection and reclaim, the same input prevented, and a simulated walkthrough. No account or wallet.",
   alternates: { canonical: getCanonicalUrl("/judge") },
 };

@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { IncidentsView } from "../../../src/ui/views/incidents";
 
 export const metadata: Metadata = {
-  title: "Incidents | Orbitra",
+  title: "Incidents | Tallyrail",
   description: "Operational incident records for the active treasury.",
   robots: { index: false, follow: false },
 };

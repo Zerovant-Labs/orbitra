@@ -1,4 +1,4 @@
-# ADR-F1: Per-Treasury Rail and Cross-Chain Endpoint Isolation for Orbitra R3
+# ADR-F1: Per-Treasury Rail and Cross-Chain Endpoint Isolation for Tallyrail R3
 
 - **Status:** Proposed (R3 Closure-2 Architecture Gate)
 - **Scope:** Soroban contracts (`treasury-policy`, `rail-cctp`, `rail-layerzero`, `rail-axelar`), Sepolia contracts (`OrbitraVault.sol`, `OrbitraTestOFT.sol`), Rust API (`crates/api/src/rails.rs`, `crates/api/src/treasury.rs`), deployment tooling (`scripts/testnet/deploy-r3-treasury.sh`), and R3 manifest template (`config/testnet.r3.manifest.example.json`).
@@ -8,7 +8,7 @@
 
 ## 1. Context
 
-Orbitra's frozen R2.1 testnet baseline is recorded in `config/testnet.r2.1.manifest.json`:
+Tallyrail's frozen R2.1 testnet baseline is recorded in `config/testnet.r2.1.manifest.json`:
 - `contracts.stellar.treasuryPolicy`: `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`
 - `contracts.stellar.railCctp`: `CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`
 - `contracts.stellar.railLayerzero`: `CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`
@@ -20,7 +20,7 @@ Orbitra's frozen R2.1 testnet baseline is recorded in `config/testnet.r2.1.manif
 - `contracts.sepolia.orbitraTestOft`: `0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342`
 - `contracts.sepolia.orbaxInterchainAsset`: `0xd1b6312217c8ce503be60a067a3b70a663941d8a`
 
-For R3 Closure-2, Orbitra must support at least two isolated live R3 treasuries (`T1` and `T2`) with distinct epochs, distinct `admins`, and distinct `operators`, without mutating R2.1 (`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`) or `evidence/lead/`.
+For R3 Closure-2, Tallyrail must support at least two isolated live R3 treasuries (`T1` and `T2`) with distinct epochs, distinct `admins`, and distinct `operators`, without mutating R2.1 (`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`) or `evidence/lead/`.
 
 Two parts of the R3 stack previously assumed a shared singleton rail topology:
 1. `crates/api/src/treasury.rs:2040`: TESTNET `CreateTreasury` passed global `backend.config.rails.r3_policy_wasm_hash` and `backend.config.rails.r3_default_rails` into `try_prepare_create_treasury_xdr` (`CreateContractV2`), alongside global `ApiRailConfig` fields (`vault_evm`, `lz_oft_contract`, `lz_sepolia_oft`).

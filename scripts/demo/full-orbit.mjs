@@ -171,7 +171,7 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
         pub.setContent(
           card(
             "Five successful transactions.<br>Zero deposited.<br><span style='color:#ffb703'>Should finance pay again?</span>",
-            "<p style='font-size:32px;color:#c9d1d9'>Orbitra · policy-controlled treasury payments, Stellar Testnet to Ethereum Sepolia</p>",
+            "<p style='font-size:32px;color:#c9d1d9'>Tallyrail · policy-controlled treasury payments, Stellar Testnet to Ethereum Sepolia</p>",
           ),
         ),
       lines: [["Five successful transactions. Zero deposited. Should finance pay again?"]],
@@ -184,7 +184,7 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
         await zoomTo(pub, 1.25);
         await pub.waitForTimeout(1500);
       },
-      lines: [["Orbitra is a treasury that pays across chains under policy, and then proves where the money ended up."]],
+      lines: [["Tallyrail is a treasury that pays across chains under policy, and then proves where the money ended up."]],
     },
     {
       page: pub,
@@ -284,7 +284,7 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
         await scrollTo(region());
       },
       lines: [
-        ["Better: the same input is now stopped before the burn. Orbitra reads the deposit cap first, and asks for no signature.", () => spot(pub, region().getByText("CAPACITY EXCEEDS"), "1.50 > cap 1.00 · blocked")],
+        ["Better: the same input is now stopped before the burn. Tallyrail reads the deposit cap first, and asks for no signature.", () => spot(pub, region().getByText("CAPACITY EXCEEDS"), "1.50 > cap 1.00 · blocked")],
       ],
     },
     {
@@ -387,7 +387,7 @@ function storyboard({ pub, cctp, rails, tests, sdk }) {
         ),
       lines: [
         ["The limits: testnet only, not audited, not released, and no browser wallet extension has been tested."],
-        ["Orbitra. Policy before payment, proof after it, and a way back when a deposit fails."],
+        ["Tallyrail. Policy before payment, proof after it, and a way back when a deposit fails."],
       ],
     },
   ];

@@ -2,11 +2,11 @@
 
 Public testnet; unaudited; test assets only. Checked 26 December 2026.
 
-**Verdict: cut. Orbitra does not support a Safe beneficiary. Do not put it in the pitch.**
+**Verdict: cut. Tallyrail does not support a Safe beneficiary. Do not put it in the pitch.**
 
 ## Blocker
 
-A Safe has no private key, and Orbitra accepts only a personal-key signature.
+A Safe has no private key, and Tallyrail accepts only a personal-key signature.
 
 - Linking a Sepolia account uses SIWE (`crates/api/src/treasury.rs:2845`, `:2886`).
 - The check requires a 65-byte signature and recovers the address with secp256k1
@@ -16,7 +16,7 @@ A Safe has no private key, and Orbitra accepts only a personal-key signature.
   `NOT_CLAIM_BENEFICIARY` (`:2536`) and refuses to prepare the action (`:2648`, `:2837`).
 
 Adding a second proof type is new authorization code. It was not added, and the beneficiary check
-was not relaxed. No Transaction Builder export was built, because Orbitra could not authorize or
+was not relaxed. No Transaction Builder export was built, because Tallyrail could not authorize or
 present the Safe it was for.
 
 ## Something to know today

@@ -1,6 +1,6 @@
 # Limitations
 
-Orbitra is not audited and targets public testnets with valueless test assets only.
+Tallyrail is not audited and targets public testnets with valueless test assets only.
 
 ## Prerequisites
 

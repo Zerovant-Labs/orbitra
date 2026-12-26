@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { GovernanceView } from "../../../src/ui/views/b01";
 
 export const metadata: Metadata = {
-  title: "Governance | Orbitra",
+  title: "Governance | Tallyrail",
   description: "Admin quorum, delayed changes, pauses and upgrades.",
   robots: { index: false, follow: false },
 };

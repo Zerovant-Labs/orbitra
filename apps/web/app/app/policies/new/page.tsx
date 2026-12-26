@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../../src/ui/app-shell";
 import { NewPolicyView } from "../../../../src/ui/views/new-policy";
 
 export const metadata: Metadata = {
-  title: "New policy | Orbitra",
+  title: "New policy | Tallyrail",
   description: "Choose one asset and set limits in its native units.",
   robots: { index: false, follow: false },
 };

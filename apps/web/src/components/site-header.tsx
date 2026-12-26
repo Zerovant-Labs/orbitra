@@ -104,7 +104,7 @@ export function SiteHeaderNav({ brandSlot }: { brandSlot?: ReactNode }) {
           className="orb-brand"
           aria-current={pathname === "/" ? "page" : undefined}
         >
-          {brandSlot ?? <span className="orb-mono">Orbitra</span>}
+          {brandSlot ?? <span className="orb-mono">Tallyrail</span>}
         </Link>
 
         <nav className="orb-nav-desktop" aria-label="Primary">
@@ -175,7 +175,7 @@ export function SiteHeaderNav({ brandSlot }: { brandSlot?: ReactNode }) {
               aria-current={pathname === "/" ? "page" : undefined}
               onClick={() => setMenuOpen(false)}
             >
-              Orbitra
+              Tallyrail
             </Link>
           </li>
           {HEADER_LINKS.map((item) => (

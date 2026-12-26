@@ -1,4 +1,4 @@
-# Contributing to Orbitra
+# Contributing to Tallyrail
 
 Run `bash scripts/doctor.sh` and `bash scripts/check-schema.sh` after cloning to confirm toolchain versions and frozen R2.1 spec synchronization.
 

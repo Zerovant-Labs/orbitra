@@ -1,8 +1,8 @@
 # Use Cases
 
-Each workflow below states the problem, the Orbitra flow, the controls that apply, the expected outcome, and what is actually implemented today. Workflows marked ILLUSTRATIVE describe how a team could use the product; they are not demonstrated customer deployments. All execution today is on Stellar Testnet and Ethereum Sepolia with test assets.
+Each workflow below states the problem, the Tallyrail flow, the controls that apply, the expected outcome, and what is actually implemented today. Workflows marked ILLUSTRATIVE describe how a team could use the product; they are not demonstrated customer deployments. All execution today is on Stellar Testnet and Ethereum Sepolia with test assets.
 
-Common boundary: policy-controlled outbound settlement is Stellar to Sepolia. Inbound CCTP funding (Sepolia to Stellar) is assisted funding signed by an EOA and is not policy-controlled. There is no Orbitra CLI. Agents propose; humans authorize dispatch. See [LIMITATIONS](LIMITATIONS.md).
+Common boundary: policy-controlled outbound settlement is Stellar to Sepolia. Inbound CCTP funding (Sepolia to Stellar) is assisted funding signed by an EOA and is not policy-controlled. There is no Tallyrail CLI. Agents propose; humans authorize dispatch. See [LIMITATIONS](LIMITATIONS.md).
 
 ## Target users and validation status
 

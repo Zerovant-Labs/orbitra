@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { QualificationsView } from "../../../src/ui/views/c01";
 
 export const metadata: Metadata = {
-  title: "Qualification | Orbitra",
+  title: "Qualification | Tallyrail",
   description: "Protocol and corridor qualification gates.",
   robots: { index: false, follow: false },
 };

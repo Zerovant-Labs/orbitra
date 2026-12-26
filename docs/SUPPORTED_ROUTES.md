@@ -1,6 +1,6 @@
 # Supported Routes
 
-Orbitra currently supports four directional testnet routes between Stellar Testnet and Ethereum Sepolia. All assets are test assets. Nothing here is mainnet or audited.
+Tallyrail currently supports four directional testnet routes between Stellar Testnet and Ethereum Sepolia. All assets are test assets. Nothing here is mainnet or audited.
 
 ## Read this first
 
