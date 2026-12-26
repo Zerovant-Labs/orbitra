@@ -1,7 +1,7 @@
 use crate::command::{
-    frozen_sepolia_its, hex_encode_prefixed, keccak256, parse_canonical_amount, parse_evm_address,
-    parse_hex32, sha256, AXELAR_SEPOLIA_CHAIN, AXELAR_STELLAR_CHAIN, ORBAX_RUNTIME_ASSET_ID,
-    QUOTE_VALID_SECONDS, STELLAR_TESTNET_PASSPHRASE,
+    decode_its_hub_transfer_payload, frozen_sepolia_its, hex_encode_prefixed, keccak256,
+    parse_canonical_amount, parse_evm_address, parse_hex32, sha256, AXELAR_SEPOLIA_CHAIN,
+    AXELAR_STELLAR_CHAIN, ORBAX_RUNTIME_ASSET_ID, QUOTE_VALID_SECONDS, STELLAR_TESTNET_PASSPHRASE,
 };
 use crate::observe::{
     compute_command_id, observe_its_bound, observe_its_unproven, parse_axelar_gmp_fixture_json,
@@ -144,6 +144,10 @@ impl LiveItsRail {
 
         // Two-hop Axelar Stellar ITS Hub relay (stellar -> axelar -> ethereum-sepolia):
         // follow executed.childMessageIDs[0] when Hop 1 lands on the axelar cosmos hub.
+        // The Sepolia command id belongs to that child message; Axelar assigns it, so it cannot be derived.
+        // shortcut: the link and the id are Axelarscan's word (the log's sender, token, recipient and
+        // amount are still checked); verify ContractCallApproved on the Sepolia gateway if that is not enough.
+        let mut hub_command = None;
         let mut child_body_opt: Option<String> = None;
         if executed_chain.as_deref() == Some("axelar") {
             if let Some(child_id) = extract_child_message_id(&body) {
@@ -176,6 +180,10 @@ impl LiveItsRail {
                         executed_chain = c_exec_chain;
                         executed_tx_hash = c_exec_tx;
                         child_body_opt = Some(child_body);
+                        hub_command = child_gmp
+                            .command_id
+                            .as_deref()
+                            .and_then(|c| parse_hex32(c).ok());
                     } else {
                         gmp.status = AxelarGmpStatus::Approved;
                         executed_chain = None;
@@ -229,7 +237,7 @@ impl LiveItsRail {
             executed_tx_hash.as_deref().filter(|s| !s.trim().is_empty()),
         ) {
             (Some(_), true, Some(dst_tx)) if gmp.payload_hash.is_some() => self
-                .read_sepolia_credit(&src, dst_tx, &tx.observed_at)
+                .read_sepolia_credit(&src, hub_command.unwrap_or(cmd_id), dst_tx, &tx.observed_at)
                 .await
                 .ok(),
             _ => None,
@@ -295,10 +303,10 @@ impl LiveItsRail {
     async fn read_sepolia_credit(
         &self,
         src: &ItsSourceEvent,
+        cmd: [u8; 32],
         dst_tx: &str,
         observed_at: &str,
     ) -> Result<SepoliaCredit, String> {
-        let cmd = parse_hex32(&src.command_id).map_err(|e| format!("{e:?}"))?;
         let its = frozen_sepolia_its().map_err(|e| format!("{e:?}"))?;
         let receipt = self
             .eth_rpc("eth_getTransactionReceipt", json!([dst_tx]))
@@ -346,6 +354,23 @@ impl LiveItsRail {
                 emitter(l) == Some(its) && topic(l, 0) == Some(t_its) && topic(l, 1) == Some(cmd)
             })
             .ok_or("no InterchainTransferReceived for commandId from the frozen Sepolia ITS")?;
+        // The event must name the Stellar chain and sender of this payload.
+        let data = its_log
+            .get("data")
+            .and_then(Value::as_str)
+            .and_then(hex_bytes)
+            .ok_or("no ITS log data")?;
+        let sender = src
+            .hub_payload
+            .as_deref()
+            .and_then(|p| decode_its_hub_transfer_payload(p).ok())
+            .ok_or("no ITS hub payload")?
+            .source_address;
+        if abi_bytes(&data, 0) != Some(AXELAR_STELLAR_CHAIN.as_bytes())
+            || abi_bytes(&data, 32) != Some(&sender[..])
+        {
+            return Err("ITS credit is not from this source".to_owned());
+        }
         let token_id = topic(its_log, 2).ok_or("no tokenId topic")?;
         let dest_b = topic(its_log, 3).ok_or("no destination topic")?;
         if dest_b[..12] != [0u8; 12] {
@@ -617,6 +642,33 @@ fn hex_bytes(raw: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// Offset or length in the ABI word at `at`.
+fn abi_usize(raw: &[u8], at: usize) -> Option<usize> {
+    let w = raw.get(at..at.checked_add(32)?)?;
+    if w[..24] != [0u8; 24] {
+        return None;
+    }
+    usize::try_from(u64::from_be_bytes(w[24..].try_into().ok()?)).ok()
+}
+
+/// Dynamic `string`/`bytes` whose offset is the head word at `head`.
+fn abi_bytes(raw: &[u8], head: usize) -> Option<&[u8]> {
+    let at = abi_usize(raw, head)?;
+    let start = at.checked_add(32)?;
+    raw.get(start..start.checked_add(abi_usize(raw, at)?)?)
+}
+
+/// Stellar ITS publishes `SendToHub(3, destinationChain, transfer)`; return the Sepolia transfer.
+fn unwrap_send_to_hub(raw: Vec<u8>) -> Option<Vec<u8>> {
+    if abi_usize(&raw, 0)? != 3 {
+        return Some(raw);
+    }
+    if abi_bytes(&raw, 32)? != AXELAR_SEPOLIA_CHAIN.as_bytes() {
+        return None;
+    }
+    abi_bytes(&raw, 64).map(<[u8]>::to_vec)
+}
+
 /// ITS hub transfer payload as published by Axelarscan (`call.returnValues.payload`, hex).
 fn extract_hub_payload(body: &str) -> Option<Vec<u8>> {
     let val: Value = serde_json::from_str(body).ok()?;
@@ -625,7 +677,9 @@ fn extract_hub_payload(body: &str) -> Option<Vec<u8>> {
         .and_then(Value::as_array)
         .and_then(|a| a.first())
         .unwrap_or(&val);
-    hex_bytes(entry.pointer("/call/returnValues/payload")?.as_str()?)
+    unwrap_send_to_hub(hex_bytes(
+        entry.pointer("/call/returnValues/payload")?.as_str()?,
+    )?)
 }
 
 struct ParsedAxelarItsFields {
@@ -1227,6 +1281,12 @@ mod tests {
         format!("{v:064x}")
     }
 
+    fn abi_string(v: &[u8]) -> String {
+        let mut padded = v.to_vec();
+        padded.resize(v.len().div_ceil(32) * 32, 0);
+        format!("{}{}", word(v.len() as u128), hex_body(&padded))
+    }
+
     fn receipt(its_amount: i128, mint_emitter: [u8; 20], with_logs: bool) -> String {
         receipt_with(its_amount, &[mint_emitter], with_logs)
     }
@@ -1235,7 +1295,7 @@ mod tests {
     fn receipt_with(its_amount: i128, mints: &[[u8; 20]], with_logs: bool) -> String {
         let dest32 = format!("0x{}{}", "00".repeat(12), hex_body(&DEST));
         let its = format!(
-            r#"{{"address":"{}","topics":["{}","{}","0x{}","{dest32}"],"data":"0x{}{}{}{}"}}"#,
+            r#"{{"address":"{}","topics":["{}","{}","0x{}","{dest32}"],"data":"0x{}{}{}{}{}{}"}}"#,
             hex_encode_prefixed(&frozen_sepolia_its().unwrap()),
             hex_encode_prefixed(&keccak256(
                 b"InterchainTransferReceived(bytes32,bytes32,string,bytes,address,uint256,bytes32)"
@@ -1243,9 +1303,11 @@ mod tests {
             hex_encode_prefixed(&cmd_id()),
             "77".repeat(32),
             word(128),
-            word(160),
+            word(192),
             word(its_amount as u128),
-            word(0)
+            word(0),
+            abi_string(AXELAR_STELLAR_CHAIN.as_bytes()),
+            abi_string(b"stellar-src")
         );
         let mint: String = mints
             .iter()
@@ -1352,6 +1414,67 @@ mod tests {
         assert!(has_credit(&f), "{f:?}");
         assert!(f.iter().any(|x| matches!(x, RailFact::Source(t)
             if t.network == NetworkId::Eip15511155111 && t.height == "16")));
+    }
+
+    /// Live testnet shape: a `SendToHub` wrapper, then a child hub message with its own command id.
+    #[tokio::test]
+    async fn hub_wrapped_two_hop_transfer_completes_with_child_command_id() {
+        let plain = search_body(true);
+        let inner = plain.split("\"payload\":\"0x").nth(1).unwrap();
+        let inner = &inner[..inner.find('"').unwrap()];
+        let wrapped = format!(
+            "{}{}{}{}{}{}",
+            word(3),
+            word(96),
+            word(160),
+            abi_string(AXELAR_SEPOLIA_CHAIN.as_bytes()),
+            word((inner.len() / 2) as u128),
+            inner
+        );
+        let parent = plain.replace(inner, &wrapped).replace(
+            r#""chain":"ethereum-sepolia","transactionHash":"0xdd""#,
+            r#""chain":"axelar","childMessageIDs":["child-1"]"#,
+        );
+        let child_cmd = format!("0x{}", "ac".repeat(32));
+        let child = r#"{"data":[{"id":"child-1","status":"executed","approved":{"returnValues":{"commandId":"CMD"}},"call":{"chain":"axelar","returnValues":{"destinationChain":"ethereum-sepolia","messageId":"child-1"}},"executed":{"chain":"ethereum-sepolia","transactionHash":"0xdd"}}]}"#;
+        let child = child.replace("CMD", &child_cmd);
+        let search = move |req: &str| {
+            if req.contains(r#""messageId":"child-1""#) {
+                child.clone()
+            } else {
+                parent.clone()
+            }
+        };
+        let ours =
+            receipt(AMOUNT, TOKEN, true).replace(&hex_encode_prefixed(&cmd_id()), &child_cmd);
+        let foreign = ours.replace(&hex_body(b"stellar-src"), &hex_body(b"stellar-bad"));
+        for (rcpt, credited) in [(ours, true), (foreign, false)] {
+            let rail = LiveItsRail::new(AxelarRpcConfig {
+                axelarscan_base_url: serve(search.clone()).await,
+                sepolia_rpc_url: serve(eth_mock(rcpt)).await,
+                registration: Some(report(TOKEN)),
+                epoch: EPOCH,
+                retry_delays: vec![Duration::from_millis(5)],
+                ..AxelarRpcConfig::default()
+            })
+            .unwrap();
+            let f = rail
+                .observe(ChainTransaction {
+                    id: "00000000-0000-4000-8000-000000000015".to_owned(),
+                    org_id: "00000000-0000-4000-8000-000000000001".to_owned(),
+                    network: NetworkId::StellarTestnet,
+                    tx_hash: "0xaaaa".to_owned(),
+                    height: "6286384".to_owned(),
+                    block_hash: format!("0x{}", "bb".repeat(32)),
+                    result: Outcome::Confirmed,
+                    fee_asset: "stellar:testnet/native/XLM".to_owned(),
+                    fee: "836837".to_owned(),
+                    observed_at: "2026-12-18T12:00:00Z".to_owned(),
+                })
+                .await
+                .expect("observe");
+            assert_eq!(has_credit(&f), credited, "{f:?}");
+        }
     }
 
     #[tokio::test]

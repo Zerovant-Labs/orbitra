@@ -144,7 +144,9 @@ impl LiveOftRail {
 
     pub async fn observe_live(&self, tx: &ChainTransaction) -> Result<Vec<RailFact>, String> {
         let base = self.cfg.lz_scan_base_url.trim_end_matches('/');
-        let url = format!("{base}/v1/messages/tx/{}", tx.tx_hash);
+        // LayerZero Scan 404s a Stellar source hash that carries `0x`.
+        let hash = tx.tx_hash.trim_start_matches("0x");
+        let url = format!("{base}/v1/messages/tx/{hash}");
         let body = self.send_with_retry(|| self.http.get(&url).send()).await?;
         let mut scan = parse_lz_scan_fixture_json(&body).map_err(|e| e.to_string())?;
         validate_orblz_request(
@@ -299,7 +301,8 @@ impl LiveOftRail {
             .get("logs")
             .and_then(Value::as_array)
             .ok_or("no logs")?;
-        let t_recv = keccak256(b"OFTReceived(bytes32,uint32,address,uint256)");
+        // Signature of `contracts/external/rail-layerzero/OrbitraTestOFT.sol`: it also logs amountSentLD.
+        let t_recv = keccak256(b"OFTReceived(bytes32,uint32,address,uint256,uint256)");
         let t_pkt = keccak256(b"PacketDelivered((uint32,bytes32,uint64),address)");
         let endpoint = parse_evm_address(SEPOLIA_ENDPOINT).map_err(|e| format!("{e}"))?;
         let topic = |l: &Value, i: usize| -> Option<[u8; 32]> {
@@ -336,7 +339,7 @@ impl LiveOftRail {
             .ok_or("no PacketDelivered log for this guid and the registered OFT")?;
         let to_b32 = topic(recv_log, 2).ok_or("no toAddress topic")?;
         let to = bytes32_to_evm_address(&to_b32).map_err(|e| format!("{e}"))?;
-        let amount_b = word(recv_log, 1).ok_or("no amount word")?;
+        let amount_b = word(recv_log, 2).ok_or("no amount word")?;
         if amount_b[..16] != [0u8; 16] {
             return Err("amount exceeds u128".to_owned());
         }
@@ -862,12 +865,13 @@ mod tests {
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
+        let server = tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut buf = [0u8; 4096];
-            let _ = sock.read(&mut buf).await;
+            let n = sock.read(&mut buf).await.unwrap();
             let _ = sock.write_all(resp.as_bytes()).await;
             let _ = sock.shutdown().await;
+            String::from_utf8_lossy(&buf[..n]).into_owned()
         });
 
         let rail = LiveOftRail::new(LayerZeroRpcConfig {
@@ -895,6 +899,8 @@ mod tests {
             .await
             .expect("live oft observe");
         assert!(facts.len() >= 2);
+        let request = server.await.unwrap();
+        assert!(request.starts_with("GET /v1/messages/tx/aaaa"), "{request}");
     }
 
     #[tokio::test]
@@ -1037,11 +1043,14 @@ mod tests {
             hex_body(&evm_address_to_bytes32(&parse_evm_address(OFT).unwrap()))
         );
         let rcv = format!(
-            "{{\"address\":\"{oft_l}\",\"topics\":[\"{}\",\"{}\",\"{}\"],\"data\":\"0x{}{}\"}}",
-            hex_encode_prefixed(&keccak256(b"OFTReceived(bytes32,uint32,address,uint256)")),
+            "{{\"address\":\"{oft_l}\",\"topics\":[\"{}\",\"{}\",\"{}\"],\"data\":\"0x{}{}{}\"}}",
+            hex_encode_prefixed(&keccak256(
+                b"OFTReceived(bytes32,uint32,address,uint256,uint256)"
+            )),
             hex_encode_prefixed(&guid()),
             hex_encode_prefixed(&evm_address_to_bytes32(&TO)),
             word_u(STELLAR_TESTNET_EID.into()),
+            word_u(amount),
             word_u(amount)
         );
         // Another packet to the same OFT is delivered first in the same transaction.

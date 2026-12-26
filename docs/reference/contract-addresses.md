@@ -13,15 +13,32 @@ Upstream provider addresses are pinned from official registries, and Orbitra tre
 | `OrbitraVault` | [`0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe`](https://sepolia.etherscan.io/address/0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe) |
 | `ReferenceDeposit` | [`0xA15a818c7DB36609D94090B682654e8878F786F5`](https://sepolia.etherscan.io/address/0xA15a818c7DB36609D94090B682654e8878F786F5) |
 
-The manifest, `compose.yaml` and the web app name this CCTP set. For LayerZero and Axelar they still name the R2.1 addresses listed further down. Those two rails are bound to treasury `CBLCH...`, not `CAK6...`, so the web app treasury cannot send over them.
+The manifest, `compose.yaml` and the web app name this CCTP set. `CAK6...` is a CCTP treasury only. LayerZero and Axelar each use their own treasury, listed below.
+
+### LayerZero and Axelar in the app (2026-12-26 UTC)
+
+Both treasuries were created through the web app's create flow on a local instance, so they exist in that instance's database only. A new database creates its own: see [deployment](../operators/deployment.md#a-fresh-database-creates-its-own-layerzero-and-axelar-treasuries).
+
+| Component | Address |
+|---|---|
+| `TreasuryPolicy` (LayerZero) | [`CBZO4NGZJA5UCWCT54KL5MFQLGJR5PMGH3CVJA3UFOWBUG3OAV2MC7EB`](https://stellar.expert/explorer/testnet/contract/CBZO4NGZJA5UCWCT54KL5MFQLGJR5PMGH3CVJA3UFOWBUG3OAV2MC7EB) |
+| `RailLayerzero` | [`CAOU3L5KR4BTPABLNMVFGTH74XUTC6LCYXILITFIE3WPW5KBZ2PETA2K`](https://stellar.expert/explorer/testnet/contract/CAOU3L5KR4BTPABLNMVFGTH74XUTC6LCYXILITFIE3WPW5KBZ2PETA2K) |
+| `ORBLZ` SAC | [`CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO`](https://stellar.expert/explorer/testnet/contract/CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO) |
+| `OrbitraTestOFT` | [`0x50B497Eb474bF1989DF9bd0f0EBA6208B8E2D350`](https://sepolia.etherscan.io/address/0x50B497Eb474bF1989DF9bd0f0EBA6208B8E2D350) |
+| `TreasuryPolicy` (Axelar) | [`CBSPLLAOLEY2AEYMXYXT7NGZD5GE35HKCG6K5HAQ4QLSKFIZ3UQLE45E`](https://stellar.expert/explorer/testnet/contract/CBSPLLAOLEY2AEYMXYXT7NGZD5GE35HKCG6K5HAQ4QLSKFIZ3UQLE45E) |
+| `RailAxelar` | [`CCFOTSI62SW5PJ47GFWJKV76BEMU766UYTATOFLO2OR4WMLQNEFQG5OX`](https://stellar.expert/explorer/testnet/contract/CCFOTSI62SW5PJ47GFWJKV76BEMU766UYTATOFLO2OR4WMLQNEFQG5OX) |
+| `ORBAX` ITS (`tokenId` `0xf402a7d9efd6a58ba94c43ea40f898d77258071870f27f59b73d59f2c6a927e4`) | [`CCQNIZ7CJRSAJV4TC6YTFS3HPUPJI2N6RGLDGA46S22FRDWAQI457OJQ`](https://stellar.expert/explorer/testnet/contract/CCQNIZ7CJRSAJV4TC6YTFS3HPUPJI2N6RGLDGA46S22FRDWAQI457OJQ) |
+| `ORBAX` InterchainToken | [`0x11E2d9C7f2f50D03688D3BC0D10A524C7a694300`](https://sepolia.etherscan.io/address/0x11E2d9C7f2f50D03688D3BC0D10A524C7a694300) |
 
 `RailCctp` was replaced on 2026-12-25 UTC (same treasury, vault and reference deposit). The transactions recorded on 2026-12-23 and 2026-12-24 went through the previous rail `CCPPW5NPAPEZWR6QHL53K5YYUYANU4INLQA2EQXULPLWYN2T7R7ZHXIS`: [signed record](../../evidence/e01/testnet/web-release.json) and [web verification](../testing/web-verification.md).
 
 One transfer of 1 USDC went through the new rail with the Stellar CLI: dispatch [`a2c58c55…5db9d1`](https://stellar.expert/explorer/testnet/tx/a2c58c55ea74dac9bc862de4889937c3ab618e5b10c1fe0be7bf44188f5db9d1), mint [`0x9a99dfa6…d0e9ac`](https://sepolia.etherscan.io/tx/0x9a99dfa66ffe092bc536c7dc6963e7dd235d5d3e8960b1f6349a73f0a1d0e9ac), deposit applied [`0x826e9385…3adc67`](https://sepolia.etherscan.io/tx/0x826e9385c4147be46676e480077415cba68a5f523485a062c77abf1d613adc67). No signed record covers it.
 
+One smallest transfer on each route reached `COMPLETED` in the app: [run record](../testing/web-verification.md#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc).
+
 ## Deployed and CLI-tested, not configured in the app (2026-12-25 UTC)
 
-The two sets below are on testnet. The manifest, `compose.yaml`, the web app, the API and the public site do not use them.
+The two sets below are on testnet. The manifest, `compose.yaml`, the web app, the API and the public site do not use them. The 2026-12-26 LayerZero set reuses this `ORBLZ` SAC.
 
 ### LayerZero set
 

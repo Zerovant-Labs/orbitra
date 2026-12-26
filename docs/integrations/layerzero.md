@@ -9,7 +9,7 @@ LayerZero OFT V2 moves test `ORBLZ` from Stellar Testnet (EID `40600`) to Ethere
 - Deployed Orbitra LayerZero contracts: Soroban `RailLayerzero` `CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`, Stellar `ORBLZ` SAC `CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO`, and Sepolia `OrbitraTestOFT` `0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342`.
 - Default destination execution gas configured to `DEFAULT_LZ_RECEIVE_GAS=800_000`.
 
-A newer rail, `ORBLZ` asset and `OrbitraTestOFT` were deployed on 2026-12-25 UTC with their own treasury and tested with the Stellar CLI. They are not configured in the manifest or the app (see [contract addresses](../reference/contract-addresses.md)). The addresses on this page are the R2.1 set that the manifest, the app, `L06` and the public site use. The R2.1 rail has no replay guard of its own; its treasury refuses a second dispatch.
+The manifest and the web app now name the 2026-12-26 UTC set: treasury `CBZO4NGZJA5UCWCT54KL5MFQLGJR5PMGH3CVJA3UFOWBUG3OAV2MC7EB`, `RailLayerzero` `CAOU3L5KR4BTPABLNMVFGTH74XUTC6LCYXILITFIE3WPW5KBZ2PETA2K`, `ORBLZ` SAC `CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO` and Sepolia `OrbitraTestOFT` `0x50B497Eb474bF1989DF9bd0f0EBA6208B8E2D350` (see [contract addresses](../reference/contract-addresses.md)). The addresses on this page are the R2.1 set that `L06` and the public site use. The R2.1 rail has no replay guard of its own; its treasury refuses a second dispatch.
 
 ## Worked example
 
