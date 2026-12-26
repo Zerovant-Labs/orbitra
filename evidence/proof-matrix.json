@@ -31,7 +31,7 @@
       "action": "RELEASE_STOP",
       "reason": "CODE_DIGEST_MISMATCH",
       "present": true,
-      "digest": "f1e0800f970a64716f38706e5129a33f740f3e0a3d7ec3544debccd6dc7cd900",
+      "digest": "1dcd3f234131437c2291d02b69d1e62488d5280519562bcb3c95eba1b5824f0d",
       "files": [
         {
           "path": "apps/web/app/about/page.tsx",
@@ -195,7 +195,7 @@
         },
         {
           "path": "apps/web/app/developers/page.tsx",
-          "sha256": "6af8f8824494e2c664dde1d70a66da66a2b4191751831d1e7456efbf9cf3f2a6"
+          "sha256": "821e86348175c2f84404eb70bb60e9c41019c1b14ea271b27cf27b949fe86d5b"
         },
         {
           "path": "apps/web/app/docs/[[...slug]]/page.tsx",
@@ -439,7 +439,7 @@
         },
         {
           "path": "apps/web/src/docs.ts",
-          "sha256": "1af699f15d170c6ca35b5ebefa627abb2ee0ec37531ed19d7d48c13a08b9ba73"
+          "sha256": "0ba8b7204f7a2000428926d4efa33c6e9105285a0f1a8abc24770023b69944dd"
         },
         {
           "path": "apps/web/src/ecosystem.tsx",
@@ -1207,7 +1207,7 @@
         },
         {
           "path": "crates/sdk/src/lib.rs",
-          "sha256": "f89b5b8c0434257ec09f2b57e592bbbcd23f954824613c592ef520f17351e3b5"
+          "sha256": "4d007f2d901f25ae8f686c0e3b182789208dc9264d5e3cdd996749acb2b7e0b5"
         },
         {
           "path": "crates/sdk/src/plans.rs",
@@ -1359,7 +1359,7 @@
         },
         {
           "path": "scripts/demo/full-orbit.mjs",
-          "sha256": "da420d5d0177ecd63cc275a18b517e963084bba6924959949c5645cfb086f956"
+          "sha256": "9660bc35d17878e5b894a801503414216988fa0ac467ee44cd9b1478f66ed563"
         },
         {
           "path": "scripts/doctor.sh",
@@ -1435,7 +1435,7 @@
         },
         {
           "path": "scripts/testnet/live-adversarial-r3.mjs",
-          "sha256": "8ede6b63d18219a0542eb9a19bf37e05e10434af3664385880274bd9babe5e63"
+          "sha256": "ec87e4606aefa3c82e5146f39380a5a3662f6fb7ccef35ba227b006a4649b6da"
         },
         {
           "path": "scripts/testnet/preflight.sh",
@@ -2012,9 +2012,26 @@
       "scope": "current",
       "action": "QUARANTINE_SIGNING",
       "reason": "EXECUTABLE_DIGEST_MISMATCH",
-      "present": false,
-      "digest": null,
-      "files": []
+      "present": true,
+      "digest": "bb33237ac731a0069fd243593c4730243ed39133a3833d65121cc22722853140",
+      "files": [
+        {
+          "path": "target/wasm32v1-none/release/orbitra_soroban_axelar.wasm",
+          "sha256": "eb5171d7975231a149e4f3a2fb916257fdfe6360c2eac81d7e7e35fe975b4d19"
+        },
+        {
+          "path": "target/wasm32v1-none/release/orbitra_soroban_cctp.wasm",
+          "sha256": "efbdcdd50cee60f74413803037e78c6a319485a4c866ef1cf9d7a334581e5192"
+        },
+        {
+          "path": "target/wasm32v1-none/release/orbitra_soroban_layerzero.wasm",
+          "sha256": "899fcd6b51216ad4e60aed00e561bcedb4ff6677e19addd181a9d813f3de83d3"
+        },
+        {
+          "path": "target/wasm32v1-none/release/orbitra_treasury_policy.wasm",
+          "sha256": "3a4c94323f3bb281e1762348d91347f46d79406ac02a265b5db4f0dd441629cc"
+        }
+      ]
     },
     "network": {
       "scope": "current",
@@ -2025,5 +2042,5 @@
       "files": []
     }
   },
-  "matrixDigest": "aff6381bf9c6e154f419089942b5edf8527d3340a9a245febc0cb9310faf22ba"
+  "matrixDigest": "0b3ddf2cc92d9da328f5903834dd265fef80837375d41f019c70d65820ccde03"
 }
