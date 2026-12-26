@@ -19,7 +19,7 @@ Demo (`2:47`, 1080p, light theme, machine voice, burned-in and `.srt` captions),
 
 ## Reading order
 
-1. [Interactive demo](https://orbitra.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.
+1. [Interactive demo](https://tallyrail.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.
 2. [Product overview](PRODUCT.md) and [use cases](USE_CASES.md) - what Tallyrail is, who it is for and what has been validated.
 3. [Built with Stellar](../README.md#built-with-stellar) - concrete technologies and implementation paths.
 4. [Architecture](ARCHITECTURE.md) - components and trust boundaries.

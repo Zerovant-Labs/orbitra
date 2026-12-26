@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const ORIGIN = process.env.ORBITRA_ORIGIN || "https://orbitra.79-137-204-191.nip.io";
+const ORIGIN = process.env.ORBITRA_ORIGIN || "https://tallyrail.zerovant-labs.tech";
 const BASE = ORIGIN.replace(/\/+$/, "");
 const VALID_WALLET = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 const BOOTSTRAP_ORG = "00000000-0000-4000-8000-000000000000";

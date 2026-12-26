@@ -7,6 +7,17 @@ Public deployment requires signed manifest checksums, separate secret mounts (`0
 - Closed blockers `B01` through `B07`.
 - Verified `ORBITRA_EPOCH`, `ORBITRA_SPEC_DIGEST`, and `ORBITRA_ORIGIN`.
 
+## Public domain
+
+The public host is `tallyrail.zerovant-labs.tech`. To serve it:
+
+1. Point a DNS `A` record for the name at the host, and issue a TLS certificate for it in the TLS proxy.
+2. Set `ORBITRA_ORIGIN=https://tallyrail.zerovant-labs.tech` for the API and web. SEP-10 and SIWE sign-in take their domain from it, and the API refuses other origins.
+3. Set `NEXT_PUBLIC_SITE_URL` to the same value, rebuild the web app, then restart web and API.
+4. Redirect every earlier host name to it. If `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is set, add the name to that project's allowed origins.
+
+Users sign in again: the session cookie belongs to the old host name.
+
 ## Worked example
 
 1. Verify immutable artifact checksums with `scripts/provenance.sh`.

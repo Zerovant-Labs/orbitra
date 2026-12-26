@@ -103,7 +103,7 @@ These prove nothing about any route.
 
 ## Fresh R3 Live Proofs (`L-R3-01`..`L-R3-13`)
 
-Overall status: **`PENDING`**. The tracked [`evidence/r3/index.json`](../../evidence/r3/index.json) has no records. Partial live runs recorded locally in untracked `evidence/r3/` files on `https://orbitra.zerovant-labs.tech` (`2026-12-20`) are listed below; the complete `13/13` matrix awaits final partner execution and timelock elapsed verification.
+Overall status: **`PENDING`**. The tracked [`evidence/r3/index.json`](../../evidence/r3/index.json) has no records. Partial live runs recorded locally in untracked `evidence/r3/` files on the public testnet host (`2026-12-20`) are listed below; the complete `13/13` matrix awaits final partner execution and timelock elapsed verification.
 
 | Case ID | Status | Scope Recorded in R3 Runs | Evidence File |
 |---|---|---|---|

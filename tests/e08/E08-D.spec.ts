@@ -75,11 +75,11 @@ test("robots.ts disallows /app and /api, allows public root, and avoids double s
     assert.ok(String(defaultRobots.sitemap).endsWith("/sitemap.xml"));
     assert.equal(String(defaultRobots.sitemap).includes("//sitemap.xml"), false);
 
-    process.env.NEXT_PUBLIC_SITE_URL = "https://orbitra.zerovant-labs.tech/";
+    process.env.NEXT_PUBLIC_SITE_URL = "https://tallyrail.zerovant-labs.tech/";
     const configuredRobots = robotsMod.default();
     assert.equal(
       configuredRobots.sitemap,
-      "https://orbitra.zerovant-labs.tech/sitemap.xml",
+      "https://tallyrail.zerovant-labs.tech/sitemap.xml",
     );
   } finally {
     if (prevSiteUrl === undefined) {
@@ -94,7 +94,7 @@ test("sitemap.ts includes public and docs routes, uses deterministic lastModifie
   const prevSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
   const prevLastMod = process.env.NEXT_PUBLIC_SITEMAP_LAST_MODIFIED;
   try {
-    process.env.NEXT_PUBLIC_SITE_URL = "https://orbitra.zerovant-labs.tech/";
+    process.env.NEXT_PUBLIC_SITE_URL = "https://tallyrail.zerovant-labs.tech/";
     delete process.env.NEXT_PUBLIC_SITEMAP_LAST_MODIFIED;
 
     const entries = sitemapMod.default();
@@ -117,7 +117,7 @@ test("sitemap.ts includes public and docs routes, uses deterministic lastModifie
     ];
     for (const suffix of expectedCoreRoutes) {
       assert.ok(
-        urls.has(`https://orbitra.zerovant-labs.tech${suffix}`),
+        urls.has(`https://tallyrail.zerovant-labs.tech${suffix}`),
         `missing sitemap core route ${suffix || "/"}`,
       );
     }
