@@ -10,6 +10,8 @@ Axelar Interchain Token Service (ITS) moves test `ORBAX` from `stellar-2026-q1-2
 
 The manifest and the web app now name the 2026-12-26 UTC set: treasury `CBSPLLAOLEY2AEYMXYXT7NGZD5GE35HKCG6K5HAQ4QLSKFIZ3UQLE45E`, `RailAxelar` `CCFOTSI62SW5PJ47GFWJKV76BEMU766UYTATOFLO2OR4WMLQNEFQG5OX`, `ORBAX` ITS `CCQNIZ7CJRSAJV4TC6YTFS3HPUPJI2N6RGLDGA46S22FRDWAQI457OJQ` (`tokenId` `0xf402a7d9efd6a58ba94c43ea40f898d77258071870f27f59b73d59f2c6a927e4`) and Sepolia `InterchainToken` `0x11E2d9C7f2f50D03688D3BC0D10A524C7a694300` (see [contract addresses](../reference/contract-addresses.md)). The addresses on this page are the R2.1 set that `L07` and the public site use.
 
+The app's rail keeps its own replay key per intent digest (`985fd2f`); the refusal is covered by contract tests, not by an on-chain run. One transfer of 1 atomic `ORBAX` on this set reached `COMPLETED` from a local web instance: [record](../testing/web-verification.md#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc).
+
 ## Worked example
 
 In live proof `L07`, shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` dispatches through `RailAxelar` (`CBLEARTJEXACZGD4LF2P4ZOYM2KIU5A5TIVJ75SNYJLOJ42QZLTAVTDE`), burning `1000000` atomic (`1.000000 ORBAX`) on Stellar ITS (`CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4`) with `6 -> 6` decimal parity (`SendToHub` via Axelar Hub).

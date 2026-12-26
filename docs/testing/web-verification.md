@@ -2,7 +2,7 @@
 
 What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, what happened, and how to run it again. Read this before retesting anything.
 
-- Dates: 2026-12-23 to 2026-12-24. Branch `ui/revamp`; most of it is on `main` through PR 45. The reclaim fixes (`613e756`) were not merged or deployed when written.
+- Dates: 2026-12-23 to 2026-12-24, with dated sections for 2026-12-25 and 2026-12-26 below. The first runs were on branch `ui/revamp`; most of it is on `main` through PR 45. The reclaim fixes (`613e756`) were not merged or deployed when written.
 - Wallets: a scripted browser with a stub wallet signing by CLI keys. **No real browser extension was used.**
 - Test tokens only. Nothing here is mainnet or audit evidence, and it is not release evidence. The CCTP transfer and reclaim hashes are listed in `evidence/e01/testnet/cctp-web.md`, so `/verify` finds them.
 
@@ -47,7 +47,7 @@ What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, 
 | Agent grant and tools | Worked | A live agent proposal needs a linked Sepolia account |
 | Routing, qualifications, incidents | Load | Read only |
 | Escrow | No separate control | Holds are covered by allocation and dispute rows |
-| LayerZero ORBLZ and Axelar ORBAX transfers | **Blocked** | No key on the test machine holds the test tokens (issuer `GB7W2GO5…TYWQ4`) |
+| LayerZero ORBLZ and Axelar ORBAX transfers | Worked later (2026-12-25 and 2026-12-26) | Blocked on 2026-12-24; then completed on new rails, see [the run](#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc) |
 | Intent V2 (`approve_v2`, `reserve_v2`, `dispatch_v2`) | **Not built** | Contract exports them; API and web call only v1. Do not claim V2 |
 | Upgrade and rail governance actions from web | Not tested | |
 | Testnet manifest update, release evidence, live site deploy | Manifest updated and web record signed; site deploy not done | See Signed record |
@@ -258,7 +258,7 @@ Not run live: a duplicate approval by one signer (the contract refuses it with `
 
 ### Still blocked or open
 
-- LayerZero and Axelar fresh transfers: no local identity holds ORBLZ or ORBAX.
+- LayerZero and Axelar fresh transfers: no local identity held ORBLZ or ORBAX. Resolved on 2026-12-25 with new token sets (last run section).
 - A second treasury cannot link a wallet already linked in the organization; the API answers with a generic 409. A quote without a linked account answers with a generic 400.
 
 ## Capacity gate, recovery and inbound resubmit (2026-12-25, scripted wallet)

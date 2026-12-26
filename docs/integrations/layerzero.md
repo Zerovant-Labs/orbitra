@@ -11,6 +11,8 @@ LayerZero OFT V2 moves test `ORBLZ` from Stellar Testnet (EID `40600`) to Ethere
 
 The manifest and the web app now name the 2026-12-26 UTC set: treasury `CBZO4NGZJA5UCWCT54KL5MFQLGJR5PMGH3CVJA3UFOWBUG3OAV2MC7EB`, `RailLayerzero` `CAOU3L5KR4BTPABLNMVFGTH74XUTC6LCYXILITFIE3WPW5KBZ2PETA2K`, `ORBLZ` SAC `CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO` and Sepolia `OrbitraTestOFT` `0x50B497Eb474bF1989DF9bd0f0EBA6208B8E2D350` (see [contract addresses](../reference/contract-addresses.md)). The addresses on this page are the R2.1 set that `L06` and the public site use. The R2.1 rail has no replay guard of its own; its treasury refuses a second dispatch.
 
+The app's rail keeps its own replay key per intent digest (`67d3013`, `e6db439`); the refusal is covered by contract tests, not by an on-chain run. One transfer of 10 atomic `ORBLZ` on this set reached `COMPLETED` from a local web instance: [record](../testing/web-verification.md#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc).
+
 ## Worked example
 
 In live proof `L06`, shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` dispatches through `RailLayerzero` (`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`), sending `1000000` atomic (`0.1000000 ORBLZ` on 7-decimal SAC `CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO`) with `DEFAULT_LZ_RECEIVE_GAS=800_000`.
