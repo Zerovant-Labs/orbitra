@@ -22,14 +22,13 @@ States: `OPEN`, `ACTIVE`, `BLOCKED`, `VERIFIED`, `DEFERRED`. Nothing is `VERIFIE
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace --locked` | 608 passed, 0 failed, 92 ignored |
-| Postgres `live_pg` tests (API, indexer) | 91 passed |
+| `cargo test --workspace --locked`, plus the 92 database and cost tests it skips by default, run separately | 700 passed, 0 failed |
 | `clippy -D warnings`, `cargo fmt --check` | clean |
 | `forge test` | 42 passed |
 | web build; web tests | pass; 49 + 139 |
 | typecheck, SDK, evidence and schema checks | pass |
 
-This table is the run at `46310ed`. It does not cover later commits.
+This table is the run at `46310ed`. It does not cover later commits. The 700 are 608 default tests, 91 PostgreSQL `live_pg` tests and 1 contract cost test (`worst_case_resources_fit_mainnet_limits`, run later on 26 December at the same commit, with the Circle messenger stubbed).
 
 ## Independent reproduction
 

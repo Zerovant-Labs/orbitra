@@ -51,7 +51,7 @@ function evidence() {
   return {
     heading: section.split("\n")[0].replaceAll("`", "").replace("Integrated checks", "Selected passing checks"),
     rows,
-    say: `Recorded checks: ${count("cargo test")} Rust tests, ${count("Postgres")} database tests and ${count("forge test")} Solidity tests passed.`,
+    say: `Recorded checks: ${count("cargo test")} Rust tests and ${count("forge test")} Solidity tests passed, none failed.`,
   };
 }
 
