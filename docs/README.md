@@ -2,7 +2,7 @@
 
 Tallyrail is policy-controlled, recoverable cross-chain treasury settlement on Stellar Testnet and Ethereum Sepolia. It runs on testnet and is not audited; see [Limitations](LIMITATIONS.md).
 
-![Tallyrail](assets/hero/orbitra-hero.svg)
+![Tallyrail](assets/hero/tallyrail-hero.svg)
 
 ## Product demo preview
 

@@ -6,7 +6,7 @@ Repository-native SVGs and screenshots used by the root [README](../../README.md
 
 | Path | Purpose |
 | :--- | :--- |
-| `hero/orbitra-hero.svg` | Product hero banner (1200x420). |
+| `hero/tallyrail-hero.svg` | Product hero banner (1200x420). |
 | `diagrams/network-topology.svg` | Stellar-centric cross-chain topology. |
 | `diagrams/provider-routes.svg` | Providers, assets and directional routes. |
 | `diagrams/policy-engine.svg` | Policy rules and enforcement. |

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/hero/orbitra-hero.svg" alt="Orbitra: one treasury, multiple chains. Policy-controlled, recoverable cross-chain treasury settlement on Stellar." width="100%">
+<img src="docs/assets/hero/tallyrail-hero.svg" alt="Orbitra: one treasury, multiple chains. Policy-controlled, recoverable cross-chain treasury settlement on Stellar." width="100%">
 
 <br>
 
