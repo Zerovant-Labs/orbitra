@@ -34,6 +34,8 @@ Both treasuries were created through the web app's create flow on a local instan
 
 One transfer of 1 USDC went through the new rail with the Stellar CLI: dispatch [`a2c58c55…5db9d1`](https://stellar.expert/explorer/testnet/tx/a2c58c55ea74dac9bc862de4889937c3ab618e5b10c1fe0be7bf44188f5db9d1), mint [`0x9a99dfa6…d0e9ac`](https://sepolia.etherscan.io/tx/0x9a99dfa66ffe092bc536c7dc6963e7dd235d5d3e8960b1f6349a73f0a1d0e9ac), deposit applied [`0x826e9385…3adc67`](https://sepolia.etherscan.io/tx/0x826e9385c4147be46676e480077415cba68a5f523485a062c77abf1d613adc67). No signed record covers it.
 
+One smallest transfer on each route reached `COMPLETED` in the app: [run record](../testing/web-verification.md#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc).
+
 ## Deployed and CLI-tested, not configured in the app (2026-12-25 UTC)
 
 The two sets below are on testnet. The manifest, `compose.yaml`, the web app, the API and the public site do not use them. The 2026-12-26 LayerZero set reuses this `ORBLZ` SAC.

@@ -1,7 +1,7 @@
 use crate::command::{
-    decode_its_hub_transfer_payload, frozen_sepolia_its, hex_encode_prefixed, keccak256, parse_canonical_amount, parse_evm_address,
-    parse_hex32, sha256, AXELAR_SEPOLIA_CHAIN, AXELAR_STELLAR_CHAIN, ORBAX_RUNTIME_ASSET_ID,
-    QUOTE_VALID_SECONDS, STELLAR_TESTNET_PASSPHRASE,
+    decode_its_hub_transfer_payload, frozen_sepolia_its, hex_encode_prefixed, keccak256,
+    parse_canonical_amount, parse_evm_address, parse_hex32, sha256, AXELAR_SEPOLIA_CHAIN,
+    AXELAR_STELLAR_CHAIN, ORBAX_RUNTIME_ASSET_ID, QUOTE_VALID_SECONDS, STELLAR_TESTNET_PASSPHRASE,
 };
 use crate::observe::{
     compute_command_id, observe_its_bound, observe_its_unproven, parse_axelar_gmp_fixture_json,
@@ -144,8 +144,9 @@ impl LiveItsRail {
 
         // Two-hop Axelar Stellar ITS Hub relay (stellar -> axelar -> ethereum-sepolia):
         // follow executed.childMessageIDs[0] when Hop 1 lands on the axelar cosmos hub.
-        // The Sepolia command id belongs to that child message, not to the Stellar one.
-        // shortcut: the parent to child link is Axelarscan's word; read the hub chain if that stops being enough.
+        // The Sepolia command id belongs to that child message; Axelar assigns it, so it cannot be derived.
+        // shortcut: the link and the id are Axelarscan's word (the log's sender, token, recipient and
+        // amount are still checked); verify ContractCallApproved on the Sepolia gateway if that is not enough.
         let mut hub_command = None;
         let mut child_body_opt: Option<String> = None;
         if executed_chain.as_deref() == Some("axelar") {
@@ -179,7 +180,10 @@ impl LiveItsRail {
                         executed_chain = c_exec_chain;
                         executed_tx_hash = c_exec_tx;
                         child_body_opt = Some(child_body);
-                        hub_command = Some(compute_command_id("axelar", &child_id));
+                        hub_command = child_gmp
+                            .command_id
+                            .as_deref()
+                            .and_then(|c| parse_hex32(c).ok());
                     } else {
                         gmp.status = AxelarGmpStatus::Approved;
                         executed_chain = None;
@@ -233,12 +237,7 @@ impl LiveItsRail {
             executed_tx_hash.as_deref().filter(|s| !s.trim().is_empty()),
         ) {
             (Some(_), true, Some(dst_tx)) if gmp.payload_hash.is_some() => self
-                .read_sepolia_credit(
-                    &src,
-                    hub_command.unwrap_or(cmd_id),
-                    dst_tx,
-                    &tx.observed_at,
-                )
+                .read_sepolia_credit(&src, hub_command.unwrap_or(cmd_id), dst_tx, &tx.observed_at)
                 .await
                 .ok(),
             _ => None,
@@ -1436,16 +1435,18 @@ mod tests {
             r#""chain":"ethereum-sepolia","transactionHash":"0xdd""#,
             r#""chain":"axelar","childMessageIDs":["child-1"]"#,
         );
-        let child = r#"{"data":[{"id":"child-1","status":"executed","call":{"chain":"axelar","returnValues":{"destinationChain":"ethereum-sepolia","messageId":"child-1"}},"executed":{"chain":"ethereum-sepolia","transactionHash":"0xdd"}}]}"#;
+        let child_cmd = format!("0x{}", "ac".repeat(32));
+        let child = r#"{"data":[{"id":"child-1","status":"executed","approved":{"returnValues":{"commandId":"CMD"}},"call":{"chain":"axelar","returnValues":{"destinationChain":"ethereum-sepolia","messageId":"child-1"}},"executed":{"chain":"ethereum-sepolia","transactionHash":"0xdd"}}]}"#;
+        let child = child.replace("CMD", &child_cmd);
         let search = move |req: &str| {
             if req.contains(r#""messageId":"child-1""#) {
-                child.to_owned()
+                child.clone()
             } else {
                 parent.clone()
             }
         };
-        let child_cmd = hex_encode_prefixed(&compute_command_id("axelar", "child-1"));
-        let ours = receipt(AMOUNT, TOKEN, true).replace(&hex_encode_prefixed(&cmd_id()), &child_cmd);
+        let ours =
+            receipt(AMOUNT, TOKEN, true).replace(&hex_encode_prefixed(&cmd_id()), &child_cmd);
         let foreign = ours.replace(&hex_body(b"stellar-src"), &hex_body(b"stellar-bad"));
         for (rcpt, credited) in [(ours, true), (foreign, false)] {
             let rail = LiveItsRail::new(AxelarRpcConfig {

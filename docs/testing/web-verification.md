@@ -300,6 +300,30 @@ Use a build of the current branch, Freighter or another listed Stellar wallet on
 3. Recovery, `Recovery Drill Treasury`: as the member who linked `0x0640…e296` (the `orb-admin` key), with MetaMask on that address. Expect the capacity note, Retry disabled, Reclaim enabled. Reclaiming returns 1.5 test USDC and consumes this fixture.
 4. Sepolia to Stellar, `Inbound Drill Treasury`, gross `1000000`. Create and approve, Prepare (sign the ERC-20 approve if asked, then Prepare again), and press Reject in MetaMask on the burn. Press Prepare once more. Expect the "A burn was already prepared" message and no MetaMask prompt.
 
+## LayerZero and Axelar in the web app (2026-12-25 and 2026-12-26 UTC)
+
+Local instance in `TESTNET` mode with its own database, a scripted wallet (not a browser extension) and the indexer. Both treasuries were made with the web app's create flow. Each transfer was quoted, approved by a second member, reserved and dispatched in the app.
+
+| Intent | Sent | Result in the app | Stellar dispatch | Sepolia delivery |
+|---|---|---|---|---|
+| LayerZero `f8ab1c9f` | 10 atomic ORBLZ | `COMPLETED` | [`0x8cd281aa…a48087`](https://stellar.expert/explorer/testnet/tx/8cd281aa87be33e20542072b51796839d8c7722480851f0eb4c99d0429a48087) | [`0x267973dd…b8b82a`](https://sepolia.etherscan.io/tx/0x267973ddd34bae2f7b766187f72aae541dbc61011a73c5c65426ac964bb8b82a) |
+| Axelar `910636fa` | 1 atomic ORBAX | `COMPLETED` | [`0x59248f05…156d52`](https://stellar.expert/explorer/testnet/tx/59248f05d0acddb1214c7f10ac272baad4a5e050bf2e1820ce2765afea156d52) | [`0x535c79ca…0361bc`](https://sepolia.etherscan.io/tx/0x535c79caeaec0a6316e524668b3a1312a6472f46ce8dc951d1656fa0ea0361bc) |
+| Axelar `9a7044fb` | 1 atomic ORBAX | `RECONCILIATION_REQUIRED` | [`0xd33e0846…8e2a66`](https://stellar.expert/explorer/testnet/tx/d33e08463d2bbea1a4e87ba99f3be4033e173204fa37a3e972f69641ec8e2a66) | [`0x5bf31f86…541152`](https://sepolia.etherscan.io/tx/0x5bf31f866429e3d6e86092b79ca47aac0dd2e9bd9ee2f7f8e9c54d2857541152) |
+
+`9a7044fb` was delivered on Sepolia, but the decoder of that time disputed it. Its observe job is finished and the app has no action that closes an incident, so it stays as recorded. The database was not edited.
+
+Fixed during the run; before these, no transfer on either route could reach `COMPLETED`:
+
+- The API refused to prepare a LayerZero or Axelar dispatch, because it read the destination network from an asset id that has none.
+- An intent deadline could pass the next UTC midnight, which the treasury rejects.
+- LayerZero Scan answers 404 for a Stellar transaction hash that starts with `0x`.
+- The test OFT logs a five-argument `OFTReceived`; the observer looked for four.
+- Stellar ITS wraps the transfer in `SendToHub`, which the Axelar decoder did not unwrap.
+- The Sepolia `commandId` of a hub delivery is assigned by Axelar. It is read from Axelarscan's child message, not derived.
+- A fresh database lacked migration `0015`, which the indexer needs.
+
+Limits: the Axelar parent to child link and `commandId` come from Axelarscan. The destination log's source chain, sender, token, recipient and amount are checked on Sepolia. No signed record covers these transfers.
+
 ## Signed record
 
 `evidence/e01/testnet/web-release.json` lists the CCTP transactions above, re-read on chain, signed with the Host A key.
