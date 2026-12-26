@@ -156,6 +156,13 @@ impl LiveOftRail {
             "TRANSFER",
         )
         .map_err(|e| e.to_string())?;
+        let same_source = scan
+            .src_tx_hash
+            .as_deref()
+            .map(|h| h.trim_start_matches("0x").eq_ignore_ascii_case(hash));
+        if same_source == Some(false) {
+            return Err("LZ Scan answered for another source transaction".to_owned());
+        }
         let (recipient, amount_sd) = parse_lz_scan_oft_fields(&body)?;
         let payload_hash = scan
             .payload_hash
@@ -176,7 +183,10 @@ impl LiveOftRail {
         };
         // Destination evidence comes only from Sepolia chain reads, never from the request or the scan.
         let wiring = self.wiring().ok();
-        let credit = if scan.status == LzDeliveryStatus::Delivered && wiring.is_some() {
+        let credit = if scan.status == LzDeliveryStatus::Delivered
+            && wiring.is_some()
+            && same_source == Some(true)
+        {
             match (scan.dst_tx_hash.as_deref(), scan.payload_hash.is_some()) {
                 (Some(dst_tx), true) if !dst_tx.trim().is_empty() => self
                     .read_sepolia_credit(&scan.guid, dst_tx, &tx.observed_at)
@@ -1111,7 +1121,26 @@ mod tests {
     async fn observe_delivered(
         rpc: Option<impl Fn(&str) -> String + Send + 'static>,
     ) -> Vec<RailFact> {
-        let scan = scan_body();
+        observe_scan(scan_body(), rpc).await.expect("observe")
+    }
+
+    #[tokio::test]
+    async fn scan_record_must_name_this_source_transaction() {
+        let rpc = || Some(eth_mock(receipt(AMT.into())));
+        let other = scan_body().replace("0xaaaa", "0xbbbb");
+        assert!(matches!(
+            observe_scan(other, rpc()).await,
+            Err(DomainError::Unavailable)
+        ));
+        let unnamed = scan_body().replace(r#""txHash":"0xaaaa","#, "");
+        let f = observe_scan(unnamed, rpc()).await.expect("observe");
+        assert!(!has_credit(&f), "{f:?}");
+    }
+
+    async fn observe_scan(
+        scan: String,
+        rpc: Option<impl Fn(&str) -> String + Send + 'static>,
+    ) -> Result<Vec<RailFact>, DomainError> {
         let scan_url = serve(move |_| scan.clone()).await;
         let sepolia_rpc_url = match rpc {
             Some(h) => serve(h).await,
@@ -1140,7 +1169,6 @@ mod tests {
             observed_at: "2026-12-18T12:00:00Z".to_owned(),
         })
         .await
-        .expect("observe")
     }
 
     fn has_credit(f: &[RailFact]) -> bool {
