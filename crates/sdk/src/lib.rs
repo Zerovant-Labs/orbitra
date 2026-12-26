@@ -940,7 +940,9 @@ impl<T: Transport> Client<T> {
             }
         }
 
-        Err(OrbitraError::unavailable("Exhausted Tallyrail SDK retries."))
+        Err(OrbitraError::unavailable(
+            "Exhausted Tallyrail SDK retries.",
+        ))
     }
 
     fn page_query_pairs(query: &PageQuery) -> Vec<(&'static str, String)> {
