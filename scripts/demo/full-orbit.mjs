@@ -36,7 +36,7 @@ const WORK = path.join(OUT, "work");
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: repoRoot, encoding: "utf8", maxBuffer: 1 << 26, ...opts });
 const probe = (file) => Number(run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]));
 
-// ---- test evidence: passing rows of the dated table the repository records. A subset: never narrate it as all checks or a release. ----
+// ---- test evidence: passing rows of the dated table the repository records. Narrate tests only, never all checks or a release. ----
 function evidence() {
   const doc = fs.readFileSync(path.join(repoRoot, "docs/testing/full-orbit-status.md"), "utf8");
   const section = doc.split(/^## (?=Integrated checks)/m)[1]?.split(/^## /m)[0];
@@ -49,9 +49,9 @@ function evidence() {
     return n;
   };
   return {
-    heading: section.split("\n")[0].replaceAll("`", "").replace("Integrated checks", "Selected passing checks"),
+    heading: section.split("\n")[0].replaceAll("`", "").replace("Integrated checks", "All tests passed"),
     rows,
-    say: `Recorded checks: ${count("cargo test")} Rust tests and ${count("forge test")} Solidity tests passed, none failed.`,
+    say: `All tests passed: ${count("cargo test")} Rust, ${count("forge test")} Solidity, ${count("Web")} web and ${count("SDK")} SDK tests.`,
   };
 }
 

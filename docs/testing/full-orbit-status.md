@@ -18,17 +18,18 @@ States: `OPEN`, `ACTIVE`, `BLOCKED`, `VERIFIED`, `DEFERRED`. Nothing is `VERIFIE
 | F8 | Safe on Sepolia (stretch) | DEFERRED | Cut: a Safe cannot be linked, so it cannot be a beneficiary. Sepolia fork test `tests/e02/E02-SAFE.t.sol` (`566b884`); [study](safe-feasibility.md) | Safe beneficiaries are not supported |
 | F9 | Prove the candidate, hand off | OPEN | Integrated checks below; [independent reproduction](full-orbit-reproduction.md) of T01 to T11 | T01 real wallet run needs operator authorisation; release seals are stale |
 
-## Integrated checks at `46310ed`, 26 December (local only)
+## Integrated checks at `5d59137`, 26 December (local only)
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace --locked`, plus the 92 database and cost tests it skips by default, run separately | 700 passed, 0 failed |
+| `cargo test --workspace`, including the database and cost tests skipped by default | 719 passed, 0 failed |
+| `forge test`, including the Sepolia fork test | 43 passed, 0 failed |
+| Web tests | 195 passed, 0 failed |
+| SDK tests | 25 passed, 0 failed |
 | `clippy -D warnings`, `cargo fmt --check` | clean |
-| `forge test` | 42 passed |
-| web build; web tests | pass; 49 + 139 |
-| typecheck, SDK, evidence and schema checks | pass |
+| typecheck, web build | pass |
 
-This table is the run at `46310ed`. It does not cover later commits. The 700 are 608 default tests, 91 PostgreSQL `live_pg` tests and 1 contract cost test (`worst_case_resources_fit_mainnet_limits`, run later on 26 December at the same commit, with the Circle messenger stubbed).
+This table is the run at `5d59137`. It does not cover later commits. The cost test stubs the Circle messenger. The browser suite ran separately: 145 passed, 0 failed, 10 steps deferred pending external verification.
 
 ## Independent reproduction
 
