@@ -1,6 +1,6 @@
 # Screenshot manifest
 
-Captured 2026-12-24 with Playwright from a local production build in testnet mode, light theme, viewport 1440x900 downscaled to 1280x800. `/app` screens show the Stellar Testnet and Sepolia workspace, signed in with a scripted test wallet. Test assets only.
+Captured 2026-12-26 with Playwright from a local production build in testnet mode, light theme, viewport 1440x900 downscaled to 1280x800. `/app` screens show the Stellar Testnet and Sepolia workspace, signed in with a scripted test wallet. Test assets only.
 
 | File | Route |
 |---|---|
