@@ -1408,7 +1408,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     activeNetwork: "stellar:testnet",
     activeAddress: isTestnetEnv ? "" : FIXTURE_IDS.stellarAdmin,
     simulatedState: "normal",
-    theme: "ember",
+    theme: "light",
     activeTreasuryId: isTestnetEnv ? "" : FIXTURE_IDS.primaryTreasuryId,
     treasuries: isTestnetEnv ? [] : [
       {
@@ -1893,7 +1893,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           parsed.mode === "LOCAL" &&
           Array.isArray(parsed.treasuries)
         ) {
-          const normalizedTheme = parsed.theme === "light" ? "light" : "ember";
+          const normalizedTheme = parsed.theme === "ember" ? "ember" : "light";
           setState((prev) => ({
             ...prev,
             ...parsed,
@@ -2221,7 +2221,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
     try {
       const saved = window.localStorage.getItem("orbitra-hero-light");
-      const next = saved === "light" ? "light" : "ember";
+      const next = saved === "ember" ? "ember" : "light";
       setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
       document.documentElement.setAttribute("data-theme", next);
     } catch {
@@ -2229,7 +2229,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
     const onThemeChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
-      const next = detail === "light" ? "light" : "ember";
+      const next = detail === "ember" ? "ember" : "light";
       setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
     };
     window.addEventListener("orbitra-theme-change", onThemeChange);
@@ -2240,7 +2240,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     if (typeof document === "undefined" || !hydrated) {
       return;
     }
-    const next = state.theme === "light" ? "light" : "ember";
+    const next = state.theme === "ember" ? "ember" : "light";
     document.documentElement.setAttribute("data-theme", next);
   }, [state.theme, hydrated]);
 
@@ -2368,7 +2368,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setTheme = useCallback((theme: "ember" | "light") => {
-    const next = theme === "light" ? "light" : "ember";
+    const next = theme === "ember" ? "ember" : "light";
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-theme", next);
     }

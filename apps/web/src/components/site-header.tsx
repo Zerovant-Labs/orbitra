@@ -17,7 +17,7 @@ const HEADER_LINKS: readonly { label: string; href: string; isPrimaryAction?: bo
 export function SiteHeaderNav({ brandSlot }: { brandSlot?: ReactNode }) {
   const pathname = usePathname() || "/";
   const [menuOpen, setMenuOpen] = useState(false);
-  const [theme, setTheme] = useState<"ember" | "light">("ember");
+  const [theme, setTheme] = useState<"ember" | "light">("light");
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const drawerId = useId();
   const prevPathnameRef = useRef(pathname);
@@ -25,20 +25,20 @@ export function SiteHeaderNav({ brandSlot }: { brandSlot?: ReactNode }) {
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("orbitra-hero-light");
-      const next = saved === "light" ? "light" : "ember";
+      const next = saved === "ember" ? "ember" : "light";
       setTheme(next);
       document.documentElement.setAttribute("data-theme", next);
     } catch {
-      document.documentElement.setAttribute("data-theme", "ember");
+      document.documentElement.setAttribute("data-theme", "light");
     }
 
     const onThemeChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
-      setTheme(detail === "light" ? "light" : "ember");
+      setTheme(detail === "ember" ? "ember" : "light");
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key !== "orbitra-hero-light") return;
-      const next = event.newValue === "light" ? "light" : "ember";
+      const next = event.newValue === "ember" ? "ember" : "light";
       setTheme(next);
       document.documentElement.setAttribute("data-theme", next);
     };

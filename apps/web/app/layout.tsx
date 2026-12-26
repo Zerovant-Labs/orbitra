@@ -54,7 +54,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
-      data-theme="ember"
+      data-theme="light"
       data-orbitra-mode={mode}
       data-orbitra-api={apiConfigured ? "configured" : "none"}
       suppressHydrationWarning

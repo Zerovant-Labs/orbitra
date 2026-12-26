@@ -596,7 +596,7 @@ export function Toast({
 /* ------------------------------ theme ------------------------------ */
 
 export function applyTheme(next: "ember" | "light") {
-  const resolved = next === "light" ? "light" : "ember";
+  const resolved = next === "ember" ? "ember" : "light";
   document.documentElement.dataset.theme = resolved;
   try {
     localStorage.setItem("orbitra-hero-light", resolved);
@@ -630,7 +630,7 @@ function revealTheme(next: "ember" | "light", from: Element) {
 }
 
 export function ThemeToggle() {
-  const [light, setLight] = useState(false);
+  const [light, setLight] = useState(true);
   useEffect(() => {
     const read = () => setLight(document.documentElement.dataset.theme === "light");
     read();

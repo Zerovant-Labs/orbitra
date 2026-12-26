@@ -489,19 +489,19 @@ function useSmokeAndEmbers(light: HeroLight) {
 }
 
 export function HeroStarfieldCanvas({ className = "orb-hero-starfield" }: { className?: string }) {
-  const [light, setLight] = useState<HeroLight>("ember");
+  const [light, setLight] = useState<HeroLight>("light");
 
   useEffect(() => {
     const read = () => {
       const attr = document.documentElement.getAttribute("data-theme");
-      setLight(attr === "light" ? "light" : "ember");
+      setLight(attr === "ember" ? "ember" : "light");
     };
     read();
     const mo = new MutationObserver(read);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const onThemeChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
-      setLight(detail === "light" ? "light" : "ember");
+      setLight(detail === "ember" ? "ember" : "light");
     };
     window.addEventListener("orbitra-theme-change", onThemeChange);
     return () => {
@@ -527,28 +527,28 @@ export function AnimatedShaderHero({
   rightSlot,
   className = "",
 }: AnimatedShaderHeroProps) {
-  const [light, setLight] = useState<HeroLight>("ember");
+  const [light, setLight] = useState<HeroLight>("light");
   const canvasRef = useSmokeAndEmbers(light);
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
-      const next: HeroLight = saved === "light" ? "light" : "ember";
+      const next: HeroLight = saved === "ember" ? "ember" : "light";
       setLight(next);
       document.documentElement.setAttribute("data-theme", next);
     } catch {
-      document.documentElement.setAttribute("data-theme", "ember");
+      document.documentElement.setAttribute("data-theme", "light");
     }
 
     const onThemeChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
-      const next: HeroLight = detail === "light" ? "light" : "ember";
+      const next: HeroLight = detail === "ember" ? "ember" : "light";
       setLight(next);
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY) return;
-      const next: HeroLight = event.newValue === "light" ? "light" : "ember";
+      const next: HeroLight = event.newValue === "ember" ? "ember" : "light";
       setLight(next);
       document.documentElement.setAttribute("data-theme", next);
     };
