@@ -18,6 +18,8 @@ Repository-native SVGs and screenshots used by the root [README](../../README.md
 | `diagrams/use-cases.svg` | Treasury management use cases. |
 | `demo/Orbitra-Product-Demo.mp4` | Narrated 1080p walkthrough (`2:45`, light theme). |
 | `demo/Orbitra-Product-Demo.srt` | English subtitles synchronized to the demo video. |
+| `demo/Orbitra-Full-Orbit-Demo.mp4` | Narrated 1080p Full Orbit demo (`2:46`, dark theme), built by `scripts/demo/full-orbit.mjs`. |
+| `demo/Orbitra-Full-Orbit-Demo.srt` | English subtitles for the Full Orbit demo. |
 | `demo/orbitra-demo-preview.gif` | Animated GitHub preview linking to the full MP4 walkthrough. |
 | `screenshots/` | Application screenshots, light theme. See [MANIFEST](screenshots/MANIFEST.md). |
 

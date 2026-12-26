@@ -13,6 +13,7 @@ One treasury. Multiple chains. Verify every outcome.
 [**Documentation**](docs/README.md) &nbsp;|&nbsp;
 [**Demo guide**](docs/DEMO.md) &nbsp;|&nbsp;
 [**Demo video**](docs/assets/demo/Orbitra-Product-Demo.mp4) &nbsp;|&nbsp;
+[**Full Orbit video**](docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4) &nbsp;|&nbsp;
 [**On-chain evidence**](#on-chain-verification-evidence)
 
 <sub>Testnet &nbsp;|&nbsp; Not audited &nbsp;|&nbsp; Stellar Testnet + Ethereum Sepolia &nbsp;|&nbsp; Test assets only &nbsp;|&nbsp; [License](LICENSE)</sub>
@@ -223,6 +224,11 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 
 - **Full narrated MP4 (`2:45`, 1080p):** [docs/assets/demo/Orbitra-Product-Demo.mp4](docs/assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
 - **English subtitles (`.srt`):** [docs/assets/demo/Orbitra-Product-Demo.srt](docs/assets/demo/Orbitra-Product-Demo.srt)
+
+Full Orbit demo (`2:46`, 1080p, dark theme, machine voice, burned-in and `.srt` captions), recorded 2026-12-26 on local testnet instances. Signed-in screens show real testnet records, signed in with a scripted wallet; the policy walkthrough is simulated; the settlement case is a recorded replay.
+
+- **Full Orbit MP4:** [docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4](docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4))
+- **Subtitles (`.srt`):** [docs/assets/demo/Orbitra-Full-Orbit-Demo.srt](docs/assets/demo/Orbitra-Full-Orbit-Demo.srt)
 
 ### Web app
 

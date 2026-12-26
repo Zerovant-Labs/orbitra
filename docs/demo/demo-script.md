@@ -56,6 +56,7 @@ node --experimental-strip-types examples/typescript/settlement.ts 4b79d7f91dd1eb
 
 Public pages need no wallet; the app section needs a signed-in testnet workspace. Testnet only, not audited. The recorded version is
 [Orbitra-Product-Demo.mp4](../assets/demo/Orbitra-Product-Demo.mp4) (machine voice, light theme).
+The 26 December cut is [Orbitra-Full-Orbit-Demo.mp4](../assets/demo/Orbitra-Full-Orbit-Demo.mp4) (`2:46`, machine voice, dark theme).
 
 Site: `http://localhost:3000` or your deployment of `main`. The public site must be redeployed before
 `/judge` and `/verify` work there.

@@ -17,6 +17,11 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 - **Video file:** [Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
 - **Subtitles:** [Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
 
+Full Orbit demo (`2:46`, 1080p, dark theme, machine voice, burned-in and `.srt` captions), recorded 2026-12-26 on local testnet instances. Signed-in screens show real testnet records, signed in with a scripted wallet; the policy walkthrough is simulated; the settlement case is a recorded replay.
+
+- **Full Orbit MP4:** [assets/demo/Orbitra-Full-Orbit-Demo.mp4](assets/demo/Orbitra-Full-Orbit-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Full-Orbit-Demo.mp4))
+- **Subtitles (`.srt`):** [assets/demo/Orbitra-Full-Orbit-Demo.srt](assets/demo/Orbitra-Full-Orbit-Demo.srt)
+
 ## Reading order
 
 1. [Interactive demo](https://orbitra.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.

@@ -1,22 +1,30 @@
 // Narrated, captioned product demo (under 3 minutes). Testnet only; it signs nothing on any chain.
-// Build first (see tests/e08/e2e/stack.mjs buildAll), then from the repository root on macOS:
-//   ORBITRA_PLAYWRIGHT_CORE=<dir> CARGO_TARGET_DIR=<dir> lockf -k /tmp/cargo-turn.lock node scripts/demo/full-orbit.mjs
-// Public screens replay dated snapshots. Signed-in screens come from a throwaway local stack with synthetic
-// records (rehearsal), or with ORBITRA_DEMO_SIGNED=live from the running testnet web stack
-// (scripts/testnet/web-drive: ORBITRA_ORG_ID, ORBITRA_ORIGIN, stellar identity orb-admin; login signature only).
+// Run from the repository root on macOS against local TESTNET instances of the web app and API (no indexer needed, so no
+// record changes state): ORBITRA_PLAYWRIGHT_CORE=<dir> node scripts/demo/full-orbit.mjs
+// Public screens replay dated snapshots with every other host blocked. Signed-in screens show the records already in two
+// local databases: ORBITRA_DEMO_CCTP_ORIGIN/_ORG (CCTP) and ORBITRA_DEMO_RAILS_ORIGIN/_ORG (LayerZero, Axelar).
+// The stellar identity orb-admin signs the login challenge only; the wallet stub refuses any other transaction.
 // Every screen waits for the text it claims to show, so a changed page fails the run instead of filming it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { launch, newContext } from "../../tests/e08/e2e/browser.mjs";
-import { seed } from "../../tests/e08/e2e/seed.mjs";
-import { ORIGIN, repoRoot, startStack } from "../../tests/e08/e2e/stack.mjs";
+import { loadPlaywright } from "../../tests/e08/e2e/browser.mjs";
+import { repoRoot, webDir } from "../../tests/e08/e2e/stack.mjs";
 import { installTestWalletStub } from "../../tests/e08/e2e/test-wallet-stub.mjs";
 
-const LIVE = process.env.ORBITRA_DEMO_SIGNED === "live";
+const CCTP = {
+  origin: process.env.ORBITRA_DEMO_CCTP_ORIGIN ?? "https://orbitra.127.0.0.1.nip.io:3643",
+  org: process.env.ORBITRA_DEMO_CCTP_ORG ?? "8a798d6d-dcf9-4dcf-8856-afdeb718e093",
+};
+const RAILS = {
+  origin: process.env.ORBITRA_DEMO_RAILS_ORIGIN ?? "https://orbitra.127.0.0.1.nip.io:3543",
+  org: process.env.ORBITRA_DEMO_RAILS_ORG ?? "87099100-b05d-4f70-8324-330ac9e5ff27",
+};
+const PUBLIC = RAILS.origin;
 const OUT = path.resolve(process.env.ORBITRA_DEMO_OUT ?? path.join(repoRoot, ".orbitra/video/full-orbit"));
-const NAME = LIVE ? "orbitra-full-orbit" : "orbitra-full-orbit-rehearsal";
+const NAME = "orbitra-full-orbit-final";
 const ONLY = process.env.ORBITRA_DEMO_SHOTS?.split(",").map(Number); // retake or preview some shots
 const VOICE = process.env.ORBITRA_DEMO_VOICE ?? "Samantha";
 const RATE = process.env.ORBITRA_DEMO_RATE ?? "180";
@@ -111,7 +119,7 @@ const card = (title, body) =>
    <h1 style="font-size:84px;max-width:1600px;margin:0 0 36px;line-height:1.15">${title}</h1>${body}</body>`;
 
 // ---- shots: one per screen. `setup` is not filmed (loads, sign-in waits); each line is filmed while it is spoken. ----
-function storyboard({ pub, app, tests, sdk, intents }) {
+function storyboard({ pub, cctp, rails, tests, sdk }) {
   const recorded = ["RECORDED REPLAY · 24 Dec testnet run", "TIME CUT"];
   const region = () => pub.getByRole("region", { name: "Recorded case" });
   const press = (name) => pub.getByRole("button", { name, exact: true }).click();
@@ -120,7 +128,7 @@ function storyboard({ pub, app, tests, sdk, intents }) {
     await see(pub, new RegExp(`Step \\d of \\d: ${label}`));
   };
   const judge = async () => {
-    await pub.goto(`${ORIGIN}/judge`, { waitUntil: "networkidle" });
+    await pub.goto(`${PUBLIC}/judge`, { waitUntil: "networkidle" });
     await zoomTo(pub, 1.35);
     await see(pub, "RECORDED SNAPSHOT · not a live read");
   };
@@ -131,21 +139,29 @@ function storyboard({ pub, app, tests, sdk, intents }) {
     }, block);
   };
   const stellarSteps = () => region().getByRole("list").filter({ hasText: "Stellar burn" });
-  const tour = LIVE ? ["TESTNET RECORDS", "scripted test wallet"] : ["LOCAL INSTANCE · SYNTHETIC RECORDS · not chain evidence", "test wallet stub"];
-  const screen = (route, heading, say, target) => ({
+  const panel = (scope, title) => scope.getByRole("heading", { name: title }).first().locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' card ')][1]");
+  const main = (page) => page.locator("main").last();
+  const scroll = (page, top) => page.evaluate((top) => window.scrollBy({ top, behavior: "smooth" }), top);
+  const chips = ["LOCAL INSTANCE · real testnet records", "scripted wallet, not a browser extension"];
+  // One signed-in screen: choose the treasury, open the route, then film one line over it.
+  const screen = (app, treasury, route, heading, say, action) => ({
     page: app.page,
-    chips: tour,
+    chips,
     setup: async () => {
+      if (treasury) await app.treasury(treasury);
       await app.go(route);
       await zoomTo(app.page, 1.4);
       await app.page.getByRole("heading", { name: heading }).first().waitFor();
       await app.page.locator('[aria-busy="true"]').first().waitFor({ state: "detached" });
+      await app.page.waitForTimeout(2500);
     },
-    // Live records differ from the seed: a missing card there loses the ring, never the run. Review those frames.
-    lines: [[say, target ? async () => (LIVE && !(await target().count()) ? console.log(`no spotlight on ${route}`) : spot(app.page, target())) : null]],
+    lines: [[say, action && (() => action(app.page))]],
   });
-  const main = () => app.page.locator("#main-content");
-  const panel = (scope, title) => scope.getByRole("heading", { name: title }).first().locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' card ')][1]");
+  const completed = (rail, asset, id, say) =>
+    screen(rails, `${rail} Treasury`, `/transfers/${id}`, /transfer details/i, say, async (page) => {
+      await see(page, "COMPLETED");
+      await spot(page, panel(main(page), "Amount"), `${rail} · ${asset} · COMPLETED`);
+    });
 
   return [
     {
@@ -164,7 +180,7 @@ function storyboard({ pub, app, tests, sdk, intents }) {
       page: pub,
       chips: [],
       setup: async () => {
-        await pub.goto(`${ORIGIN}/`, { waitUntil: "networkidle" });
+        await pub.goto(`${PUBLIC}/`, { waitUntil: "networkidle" });
         await zoomTo(pub, 1.25);
         await pub.waitForTimeout(1500);
       },
@@ -288,40 +304,47 @@ function storyboard({ pub, app, tests, sdk, intents }) {
         ],
       ],
     },
-    screen("", /overview/i, "In the workspace, an operator sees balances per asset, and the exceptions that need a person.", () => panel(main(), "Action required")),
-    screen("/recovery", /recovery/i, "A rejected deposit stays as a claim that the beneficiary can retry or reclaim.", () => main().getByText(/Live intent ACTION_FAILED/).first().locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' card ')][1]")),
-    screen("/approvals", /approvals/i, "Approvals bind to the exact payment, and a proposer cannot approve their own.", () => panel(main(), "Pending")),
-    screen("/policies", /polic/i, "Per payment, daily and exposure limits are enforced by the treasury contract.", () => panel(main(), "Active")),
-    screen("/agents", /agent/i, "Agents work only within the grants they are given, and hold no signing key.", () => main().getByText("No treasury signing key").first().locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' card ')][1]")),
-    screen(`/transfers/${intents.failed}`, /transfer/i, "Every transfer keeps its timeline, with the evidence for each step.", () => panel(main(), "Timeline")),
-    screen("/ledger", /reconciliation/i, "The ledger reconciles each asset separately,"),
-    screen("/audit", /audit/i, "and the audit history records who did what."),
+    screen(cctp, "Testnet Operating Treasury", "", /treasury overview/i, "Inside the app, on real testnet records: balances per asset, and the exceptions that need a person.", (page) =>
+      spot(page, panel(main(page), "Action required")),
+    ),
+    screen(cctp, "Recovery Drill Treasury", "/recovery", /^recovery$/i, "A rejected deposit of one and a half USDC is still a funded claim, which only its beneficiary can reclaim.", (page) =>
+      spot(page, main(page).getByText(/Live intent ACTION_FAILED/).first().locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' card ')][1]")),
+    ),
+    screen(cctp, "Recovery Drill Treasury", "/approvals", /^approvals$/i, "Approvals bind to the exact payment, and a proposer cannot approve their own.", (page) => spot(page, main(page).getByText("Policy digest").first().locator(".."))),
+    screen(cctp, "Testnet Operating Treasury", "/transfers/7f4d62b8-b39b-4440-9d69-c1f32894a653", /transfer details/i, "A completed payment keeps every step: approval, hold, dispatch, delivery and deposit, each with its evidence.", async (page) => {
+      await spot(page, panel(main(page), "Timeline").getByRole("heading", { name: "Timeline" }));
+      await unspot(page);
+      // Walk down to the last recorded step, so the deposit named in the narration is on screen.
+      const distance = await panel(main(page), "Timeline").evaluate((el) => el.getBoundingClientRect().bottom - window.innerHeight + 240);
+      for (let i = 0; i < 4; i++) {
+        await scroll(page, distance / 4);
+        await page.waitForTimeout(900);
+      }
+    }),
+    screen(cctp, null, "/policies", /spending policies/i, "Per payment, daily and exposure limits are enforced by the treasury contract.", (page) => spot(page, panel(main(page), /Limits and governance/))),
+    screen(cctp, null, "/agents", /agent proposals/i, "Agents can propose within a grant they are given, and hold no signing key.", (page) =>
+      spot(page, main(page).getByText("No treasury signing key").first().locator("xpath=ancestor::*[contains(concat(' ',@class,' '),' card ')][1]")),
+    ),
+    screen(cctp, null, "/ledger", /reconciliation/i, "The ledger reconciles each asset separately,"),
+    screen(cctp, null, "/audit", /audit history/i, "and the audit history records who did what."),
     {
       page: pub,
       chips: ["testnet evidence · dates differ per route"],
       setup: async () => {
-        await pub.goto(`${ORIGIN}/integrations`, { waitUntil: "networkidle" });
+        await pub.goto(`${PUBLIC}/integrations`, { waitUntil: "networkidle" });
         await zoomTo(pub, 1.35);
         await scrollTo(pub.getByRole("heading", { name: "Circle CCTP V2", exact: true }));
         await pub.evaluate(() => window.scrollBy(0, -160));
       },
-      lines: [
-        ["Three rails. Circle CCTP runs end to end in this web app, with recovery for a failed deposit.", () => spot(pub, panel(pub, "Circle CCTP V2"))],
-        [
-          "LayerZero and Axelar have earlier testnet proofs, from command line harnesses with test tokens, not through this app.",
-          async () => {
-            await spot(pub, panel(pub, "LayerZero OFT V2"));
-            await pub.waitForTimeout(2200);
-            await spot(pub, panel(pub, "Axelar ITS"));
-          },
-        ],
-      ],
+      lines: [["Three rails, and each has now completed a transfer through this web app on testnet.", () => spot(pub, panel(pub, "Circle CCTP V2"))]],
     },
+    completed("LayerZero", "ORBLZ", "f8ab1c9f-c082-4887-9040-2f6398ecb69f", "LayerZero: a test token sent from Stellar, and delivered on Sepolia."),
+    completed("Axelar", "ORBAX", "910636fa-c16c-41aa-a3b1-4216df158870", "Axelar: the same, through its token service. Test tokens only, with no deposit step and no recovery."),
     {
       page: pub,
       chips: ["RECORDED SNAPSHOT · JSON, pretty-printed"],
       setup: async () => {
-        await pub.goto(`${ORIGIN}/recorded/${REJECTION}`);
+        await pub.goto(`${PUBLIC}/recorded/${REJECTION}`);
         const mode = await pub.evaluate(() => {
           const receipt = JSON.parse(document.body.innerText);
           const pre = document.createElement("pre");
@@ -359,7 +382,7 @@ function storyboard({ pub, app, tests, sdk, intents }) {
         pub.setContent(
           card(
             "Policy before payment.<br>Proof after it.<br><span style='color:#ffb703'>A way back when a deposit fails.</span>",
-            "<p style='font-size:34px;color:#c9d1d9;max-width:1500px;line-height:1.5'>Limits: testnet only · test assets · not audited · not released · no mainnet<br>browser wallet extensions not tested · LayerZero and Axelar not run through this app</p>",
+            "<p style='font-size:34px;color:#c9d1d9;max-width:1500px;line-height:1.5'>Limits: testnet only · test assets · not audited · not released · no mainnet<br>browser wallet extensions not tested · LayerZero and Axelar: test tokens, no recovery path</p>",
           ),
         ),
       lines: [
@@ -441,6 +464,35 @@ async function film(shot, index, clock) {
 
 const stamp = (s) => new Date(Math.round(s * 1000)).toISOString().slice(11, 23).replace(".", ",");
 
+/** A signed-in browser profile. Only the SEP-10 login challenge can be signed. */
+async function signIn(browser, keypair, { origin, org }) {
+  const context = await browser.newContext({ viewport: SIZE, ignoreHTTPSErrors: true });
+  const wallet = await installTestWalletStub(context, keypair);
+  const page = await context.newPage();
+  page.setDefaultTimeout(40_000);
+  const go = async (route) => {
+    await page.goto(`${origin}/app${route}`);
+    await page.waitForLoadState("networkidle");
+  };
+  await go("/onboarding");
+  await page.getByTestId("wallet-picker").click();
+  await page.locator("dialog[open] button", { hasText: "Varial" }).first().click();
+  await page.waitForTimeout(3000);
+  if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
+  await page.fill("#onb-org-id", org);
+  await page.getByRole("button", { name: "Connect wallet", exact: true }).last().click();
+  await page.getByRole("button", { name: "Verify wallet" }).click();
+  await page.locator("main").last().getByText("Verified", { exact: true }).first().waitFor();
+  const treasury = async (name) => {
+    await go("/treasuries");
+    const card = page.locator("main .card").filter({ has: page.getByRole("heading", { name, exact: true }) }).last();
+    const button = card.getByRole("button", { name: /^(Switch treasury|Selected)$/ });
+    if ((await button.innerText()).trim() !== "Selected") await button.click();
+    await page.waitForTimeout(2000);
+  };
+  return { page, go, treasury, wallet };
+}
+
 async function main() {
   fs.rmSync(WORK, { recursive: true, force: true });
   fs.mkdirSync(WORK, { recursive: true });
@@ -448,60 +500,25 @@ async function main() {
   const sdk = run(process.execPath, ["--experimental-strip-types", "examples/typescript/settlement.ts", REJECTION, "--offline"], { stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n");
   assert.ok(sdk.some((l) => l.includes("DO_NOT_PAY_AGAIN_REVIEW")), "consumer no longer says do not pay again");
 
-  const stack = await startStack();
-  let browser;
-  let liveSession;
+  const { Keypair } = createRequire(path.join(webDir, "package.json"))("@stellar/stellar-sdk");
+  const keypair = Keypair.fromSecret(run("stellar", ["keys", "show", "orb-admin"], { stdio: ["ignore", "pipe", "ignore"] }).trim());
+  const browser = await loadPlaywright().chromium.launch();
   try {
-    const data = seed(stack.sql);
-    // Readable names for the rehearsal records; they stay labelled synthetic on screen.
-    stack.sql("UPDATE orb_organization SET name='Demo Org (synthetic)'; UPDATE orb_treasury SET name=replace(name,'E2E Treasury','Demo Treasury');");
-    if (!LIVE) {
-      const hex = (n) => `0x${String(n).padStart(64, "a")}`;
-      const rows = [["policy.activated", "admin"], ["intent.created", "operator"], ["intent.approved", "admin"], ["claim.opened", "operator"]].map(
-        ([kind, role], i) => `('00000000-0000-4000-8e2e-00000000a00${i}','${data.org}','${data.treasury}','${data.keys[role].publicKey()}','${kind}','${hex(i + 1)}','${hex(i)}','${hex(i + 1)}','00000000-0000-4000-8e2e-00000000b00${i}',now() - interval '${4 - i} hours')`,
-      );
-      stack.sql(`INSERT INTO orb_audit_event (id,org_id,treasury_id,actor,kind,evidence_id,previous,digest,trace_id,occurred_at) VALUES ${rows.join(",")};`);
-    }
-    await stack.startApi();
-    browser = await launch(stack.tlsPort);
+    // The replay screens may reach no other host, so none of them can be a live read.
     const external = [];
-    const publicContext = await newContext(browser, SIZE, external);
+    const publicContext = await browser.newContext({ viewport: SIZE, ignoreHTTPSErrors: true });
+    await publicContext.route((url) => url.origin !== PUBLIC && url.protocol.startsWith("http"), (route) => {
+      external.push(route.request().url());
+      return route.abort();
+    });
     const pub = await publicContext.newPage();
     pub.setDefaultTimeout(20_000);
-
-    let app;
-    let intents = data.intents;
-    if (LIVE) {
-      const { open, signIn } = await import("../testnet/web-drive/wallet.mjs");
-      liveSession = await open("orb-admin");
-      await liveSession.page.setViewportSize(SIZE);
-      await signIn(liveSession, process.env.ORBITRA_ORG_ID);
-      app = { page: liveSession.page, go: (route) => liveSession.go(`/app${route}`) };
-      intents = { failed: process.env.ORBITRA_DEMO_INTENT ?? "496b986f-419d-4b17-bf2d-6eb9e90e64b6" };
-    } else {
-      const context = await newContext(browser, SIZE, external);
-      await installTestWalletStub(context, data.keys.admin);
-      const page = await context.newPage();
-      page.setDefaultTimeout(20_000);
-      const go = async (route) => {
-        await page.goto(`${ORIGIN}/app${route}`);
-        await page.waitForLoadState("networkidle");
-      };
-      await go("/onboarding");
-      await page.getByTestId("wallet-picker").click();
-      await page.locator("dialog[open] button", { hasText: "Varial" }).first().click();
-      await page.locator("#main-content").getByText("Wallet: stellar:testnet").waitFor();
-      if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
-      await page.fill("#onb-org-id", data.org);
-      await page.getByRole("button", { name: "Connect wallet", exact: true }).last().click();
-      await page.getByRole("button", { name: "Verify wallet" }).click();
-      await page.locator("#main-content").getByText("Verified", { exact: true }).first().waitFor();
-      app = { page, go };
-    }
+    const cctp = await signIn(browser, keypair, CCTP);
+    const rails = await signIn(browser, keypair, RAILS);
 
     const clock = { at: 0, cues: [], log: [] };
     const parts = [];
-    for (const [i, shot] of storyboard({ pub, app, tests, sdk, intents }).entries()) {
+    for (const [i, shot] of storyboard({ pub, cctp, rails, tests, sdk }).entries()) {
       if (ONLY && !ONLY.includes(i)) continue;
       console.log(`shot ${i}`);
       parts.push(await film(shot, i, clock));
@@ -526,11 +543,10 @@ async function main() {
     const seconds = probe(mp4);
     console.log(`${mp4}\n${seconds.toFixed(1)}s\nblocked external requests: ${external.join(" ") || "none"}`);
     fs.rmSync(WORK, { recursive: true, force: true });
-    assert.ok(ONLY || seconds >= 150 && seconds <= 175, `duration ${seconds.toFixed(1)}s is outside 2:30-2:55; adjust ORBITRA_DEMO_RATE or the lines`);
+    assert.equal(cctp.wallet.refused + rails.wallet.refused, 0, "the app asked the wallet to sign something other than a login");
+    assert.ok(ONLY || (seconds >= 150 && seconds < 180), `duration ${seconds.toFixed(1)}s is outside 2:30-3:00; adjust ORBITRA_DEMO_RATE or the lines`);
   } finally {
-    await liveSession?.browser.close();
-    await browser?.close();
-    await stack.stop();
+    await browser.close();
   }
 }
 
