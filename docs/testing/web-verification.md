@@ -310,7 +310,7 @@ Local instance in `TESTNET` mode with its own database, a scripted wallet (not a
 | Axelar `910636fa` | 1 atomic ORBAX | `COMPLETED` | [`0x59248f05…156d52`](https://stellar.expert/explorer/testnet/tx/59248f05d0acddb1214c7f10ac272baad4a5e050bf2e1820ce2765afea156d52) | [`0x535c79ca…0361bc`](https://sepolia.etherscan.io/tx/0x535c79caeaec0a6316e524668b3a1312a6472f46ce8dc951d1656fa0ea0361bc) |
 | Axelar `9a7044fb` | 1 atomic ORBAX | `RECONCILIATION_REQUIRED` | [`0xd33e0846…8e2a66`](https://stellar.expert/explorer/testnet/tx/d33e08463d2bbea1a4e87ba99f3be4033e173204fa37a3e972f69641ec8e2a66) | [`0x5bf31f86…541152`](https://sepolia.etherscan.io/tx/0x5bf31f866429e3d6e86092b79ca47aac0dd2e9bd9ee2f7f8e9c54d2857541152) |
 
-`9a7044fb` was delivered on Sepolia, but the decoder of that time disputed it. Its observe job is finished and the app has no action that closes an incident, so it stays as recorded. The database was not edited.
+`9a7044fb` was delivered on Sepolia, but the decoder of that time disputed it. Its observe job is finished and the app has no action that closes an incident, so the run ended with it in that state and the database was not edited. Later on 2026-12-26, `orbitra-indexer resolve` ([Monitoring and recovery](/docs/operators/monitoring-and-recovery)) re-read the dispatch and the delivery from both chains and moved it to `COMPLETED` with 1 atomic ORBAX received.
 
 Fixed during the run; before these, no transfer on either route could reach `COMPLETED`:
 
