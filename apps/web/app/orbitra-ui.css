@@ -146,7 +146,7 @@ html[data-theme=light] .card::before{background:radial-gradient(520px circle at 
 
 /* ---------- brand ---------- */
 a.brand{display:inline-flex;gap:11px;align-items:center;font-family:var(--orb-font-sans);font-size:23px;font-weight:600;letter-spacing:-.05em;white-space:nowrap}
-.mark{width:34px;height:34px;display:inline-block;flex-shrink:0;background:var(--text);-webkit-mask:url("/brand/orbitra-mark.svg") center/contain no-repeat;mask:url("/brand/orbitra-mark.svg") center/contain no-repeat}
+.mark{width:34px;height:34px;display:inline-block;flex-shrink:0;background:url("/brand/tallyrail-mark-light.svg") center/contain no-repeat}
 
 /* ---------- public header ---------- */
 .scroll-progress{position:fixed;top:0;left:0;right:0;height:2px;z-index:150;background:var(--grad);transform-origin:0 50%;transform:scaleX(0);pointer-events:none}
@@ -1279,7 +1279,8 @@ html[data-theme=ember] .preloader{--stellar:#bfbfc4;--eth:#93a2ff}
 .preloader>svg{position:absolute;inset:0;width:100%;height:100%;fill:none}
 .preloader>svg.pre-tall{display:none}
 @media(max-aspect-ratio:4/5){.preloader>svg.pre-wide{display:none}.preloader>svg.pre-tall{display:block}}
-.pre-logo{position:absolute;left:50%;top:50%;width:64px;height:64px;translate:-50% -50%;background:var(--text);-webkit-mask:url("/brand/orbitra-mark.svg") center/contain no-repeat;mask:url("/brand/orbitra-mark.svg") center/contain no-repeat;animation:pre-pop 1s cubic-bezier(.22,1,.36,1) backwards}
+html[data-theme=light] .mark,html[data-theme=light] .pre-logo{background-image:url("/brand/tallyrail-mark-dark.svg")}
+.pre-logo{position:absolute;left:50%;top:50%;width:64px;height:64px;translate:-50% -50%;background:url("/brand/tallyrail-mark-light.svg") center/contain no-repeat;animation:pre-pop 1s cubic-bezier(.22,1,.36,1) backwards}
 .pre-hub{fill:var(--surface);stroke:var(--line3);stroke-width:1.2}
 .pre-edge{stroke:var(--muted);stroke-width:1.3;stroke-linecap:round;stroke-dasharray:1 1;animation:pre-draw 1.6s cubic-bezier(.45,0,.55,1) backwards}
 .pre-edge.twig{stroke-width:1;animation-duration:1.1s}
@@ -1450,3 +1451,6 @@ html:root:root:root:root :is(.btn,.btn.primary,.tabs,.pub-actions a,.tab-ind){bo
 
 /* Beside a side column, unwrapped cells pushed row actions out of view. Narrower screens keep scrolling. */
 @media(min-width:900px){.app-content .table-scroll th,.app-content .table-scroll td{white-space:normal;padding-left:8px;padding-right:8px}}
+
+/* A long label wraps instead of pushing a 320px page sideways. */
+@media (max-width:360px){.btn,.pill{white-space:normal;max-width:100%;text-align:center}}

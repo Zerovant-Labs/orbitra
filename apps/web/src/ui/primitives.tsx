@@ -1,7 +1,7 @@
 "use client";
 
 /*
- * Orbitra UI primitives (React ports of the reference helpers in 01-core-views.js).
+ * Tallyrail UI primitives (React ports of the reference helpers in 01-core-views.js).
  * All markup uses the reference classes from app/orbitra-ui.css.
  *
  * Stable API (import from "../primitives" inside src/ui/views/*):
@@ -490,7 +490,7 @@ export function Brand({ href = "/" }: { href?: string }) {
     <Link href={href} className="brand">
       <span className="mark" aria-hidden="true" />
       <span>
-        orbitra<span className="accent">.</span>
+        tallyrail<span className="accent">.</span>
       </span>
     </Link>
   );
@@ -582,7 +582,7 @@ export function Toast({
     return () => window.clearTimeout(id);
   }, [message, tone, onDismiss]);
   return (
-    <div className={`toast show ${tone === "error" ? "error" : ""}`.trim()} role="status" aria-live="polite">
+    <div className={`toast show ${tone === "error" ? "error" : ""}`.trim()} role={tone === "error" ? "alert" : "status"}>
       <span>{message}</span>
       {onDismiss ? (
         <button type="button" className="btn s ghost" onClick={onDismiss}>
@@ -596,7 +596,7 @@ export function Toast({
 /* ------------------------------ theme ------------------------------ */
 
 export function applyTheme(next: "ember" | "light") {
-  const resolved = next === "light" ? "light" : "ember";
+  const resolved = next === "ember" ? "ember" : "light";
   document.documentElement.dataset.theme = resolved;
   try {
     localStorage.setItem("orbitra-hero-light", resolved);
@@ -630,7 +630,7 @@ function revealTheme(next: "ember" | "light", from: Element) {
 }
 
 export function ThemeToggle() {
-  const [light, setLight] = useState(false);
+  const [light, setLight] = useState(true);
   useEffect(() => {
     const read = () => setLight(document.documentElement.dataset.theme === "light");
     read();

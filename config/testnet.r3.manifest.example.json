@@ -21,7 +21,7 @@
     }
   },
   "r2_1_provenance": {
-    "source_manifest": "config/testnet.manifest.json",
+    "source_manifest": "config/testnet.r2.1.manifest.json",
     "evidence_dir": "evidence/lead/",
     "status": "FROZEN_DO_NOT_MUTATE",
     "contracts": {

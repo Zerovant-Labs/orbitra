@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "route": { "protocol": "CCTP_V2", "sourceNetwork": "stellar-testnet", "destinationChainId": 11155111, "sourceDomain": 27, "destinationDomain": 0, "action": "REFERENCE_DEPOSIT" },
+  "evidence": { "mode": "RECORDED", "completeness": "COMPLETE", "observedAt": "2026-12-25T17:05:08Z", "finalizedBlock": 12410865, "missing": [] },
+  "source": { "txHash": "4b79d7f91dd1eb18b3b10a351fb918367eed4052d22665c457f3984704920981", "status": "BURNED", "ledger": 6421570, "asset": "USDC", "decimals": 7, "amount": "15000000" },
+  "delivery": { "state": "FUNDED", "nonce": "0xa6305fb8ee05b8ad0d8350c93c15694c57d01e55228dc42503111d570cec329e", "txHash": "0x75a77f1dfab7e58e3fff6f927b6690d6a8cf7092c11c7c46311a79b357697b95" },
+  "application": { "result": "REJECTED", "attempts": [
+    { "attempt": 1, "outcome": "REJECTED", "reasonCode": 15, "txHash": "0x7f8cae3246b5562038d6789443c438148198efac31d58c30e248e4dce040d227", "block": 12404320, "logIndex": 721 },
+    { "attempt": 2, "outcome": "REJECTED", "reasonCode": 15, "txHash": "0x596e6d954cb7d69ed088572070f72cc11498a7534e2bd51945189493ea30db52", "block": 12404553, "logIndex": 387 }
+  ] },
+  "disposition": { "holder": "BENEFICIARY", "claimState": 4, "chainId": 11155111, "address": "0x06408059f448f2d12ad66e95e17d1411c34be296", "amount": "1500000", "txHash": "0x449d3aea298e47d91962b01b94da51a15f2a1c5d70b1e10cbc878f577164e9fb" },
+  "amounts": { "asset": "USDC", "decimals": 6, "gross": "1500000", "fee": "0", "net": "1500000", "deposited": "0", "reclaimed": "1500000" },
+  "binding": { "digest": "0x69a3d3935b70b74c5c32f94a7b8d304998d9c3d22d91ea246199489558b21bae", "vault": "0xf5d94c706482e18f17580542d98cd9714f6fe180", "target": "0xc16f91ed3dd566e11e79d4e4b4c324d7f20c58c5", "token": "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238", "beneficiary": "0x06408059f448f2d12ad66e95e17d1411c34be296", "depositCap": "1000000" },
+  "eligibility": { "reclaimAt": null },
+  "nextAction": "DO_NOT_PAY_AGAIN_REVIEW",
+  "explanation": "1.50 USDC arrived. Both deposits were rejected by the 1.00 cap. The beneficiary reclaimed 1.50 on Sepolia. A return to Stellar is a separate transfer."
+}

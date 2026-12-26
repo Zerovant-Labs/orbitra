@@ -1,6 +1,6 @@
 # Glossary
 
-Terms as used in the Orbitra docs and `spec/`. Canonical definitions live in [spec/domain-types.yaml](../spec/domain-types.yaml) and the contract sources.
+Terms as used in the Tallyrail docs and `spec/`. Canonical definitions live in [spec/domain-types.yaml](../spec/domain-types.yaml) and the contract sources.
 
 **Approval.** An admin's on-chain signature over one intent digest, valid until the intent deadline. The proposer cannot approve its own intent. See [Treasury policies](TREASURY_POLICIES.md).
 

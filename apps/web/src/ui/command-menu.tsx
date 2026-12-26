@@ -81,7 +81,7 @@ export function CommandMenu({ sections }: { sections: readonly CommandSection[] 
       }}
     >
       <div className="dialog-head between">
-        <h3 id="command-menu-title">Search Orbitra</h3>
+        <h3 id="command-menu-title">Search Tallyrail</h3>
         <button type="button" className="btn icon ghost" aria-label="Close search" onClick={close}>
           <Icon name="close" size={18} />
         </button>

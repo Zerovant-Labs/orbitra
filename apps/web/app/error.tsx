@@ -22,7 +22,7 @@ export default function GlobalError({
         <div className="eyebrow">Error boundary</div>
         <h1 id="global-error-heading">We could not load these records.</h1>
         <p style={{ margin: "15px auto 24px" }}>
-          We could not load these records. Try again or return to the Orbitra home page.
+          We could not load these records. Try again or return to the Tallyrail home page.
         </p>
         <div className="flex wraprow" style={{ justifyContent: "center" }}>
           <button type="button" className="btn primary" onClick={reset}>

@@ -23,6 +23,7 @@ pub mod org_r3;
 pub mod pg;
 pub mod prep_r3;
 pub mod proposer_auth;
+pub mod public_settlement;
 pub mod rails;
 pub mod ratelimit;
 pub mod reports;
@@ -2752,6 +2753,7 @@ pub fn router_with_backend(auth: AuthState, backend: Option<BackendState>) -> Ro
         .merge(b04::routes())
         .merge(c03::routes())
         .merge(incidents::routes())
+        .merge(public_settlement::routes())
         .fallback(fallback_not_found)
         .layer(axum::middleware::from_fn(auth::contract_error_scope))
         .layer(axum::middleware::from_fn_with_state(
@@ -3123,7 +3125,7 @@ pub fn seed_local_demo_state(backend: &BackendState) {
     let admin_id = "00000000-0000-4000-8000-000000000002";
     let treasury_id = "00000000-0000-4000-8000-000000000001";
 
-    backend.seed_org(org_id, "Orbitra Local Demo", "2026-12-17T00:00:00Z");
+    backend.seed_org(org_id, "Tallyrail Local Demo", "2026-12-17T00:00:00Z");
     backend.seed_user(User {
         id: op_id.to_owned(),
         org_id: org_id.to_owned(),
@@ -3142,7 +3144,7 @@ pub fn seed_local_demo_state(backend: &BackendState) {
         Treasury {
             id: treasury_id.to_owned(),
             org_id: org_id.to_owned(),
-            name: "Orbitra Demo Treasury".to_owned(),
+            name: "Tallyrail Demo Treasury".to_owned(),
             contract: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM".to_owned(),
             epoch: treasury::DEFAULT_EPOCH_HEX.to_owned(),
             paused: false,

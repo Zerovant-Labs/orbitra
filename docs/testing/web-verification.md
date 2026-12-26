@@ -2,7 +2,7 @@
 
 What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, what happened, and how to run it again. Read this before retesting anything.
 
-- Dates: 2026-12-23 to 2026-12-24. Branch `ui/revamp`; most of it is on `main` through PR 45. The reclaim fixes (`613e756`) were not merged or deployed when written.
+- Dates: 2026-12-23 to 2026-12-24, with dated sections for 2026-12-25 and 2026-12-26 below. The first runs were on branch `ui/revamp`; most of it is on `main` through PR 45. The reclaim fixes (`613e756`) were not merged or deployed when written.
 - Wallets: a scripted browser with a stub wallet signing by CLI keys. **No real browser extension was used.**
 - Test tokens only. Nothing here is mainnet or audit evidence, and it is not release evidence. The CCTP transfer and reclaim hashes are listed in `evidence/e01/testnet/cctp-web.md`, so `/verify` finds them.
 
@@ -23,8 +23,8 @@ What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, 
 | Stellar → Sepolia: dispatch, mint, deposit, `COMPLETED` | **Worked end to end** | Intent `7f4d62b8` below |
 | `/verify` | Worked | |
 | Suppliers, invoices, schedules, departments, settlements, sponsor, ERP, evidence, auditor, ledger, reports screens | Worked after fixes | |
-| Recovery and reclaim after a rejected deposit | **Reclaim worked** | Intent `496b986f` is `RECLAIMED`, reclaim `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`. Retry not tested |
-| Sepolia → Stellar, `COMPLETED` | Worked, with one manual step (fix `f476678`) | Intent `4399e07c` below. The mint was sent outside the app and the intent was reset in a database copy before it completed |
+| Recovery and reclaim after a rejected deposit | **Reclaim worked** | Intent `496b986f` is `RECLAIMED`, reclaim `0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785`. Retry ran once later (`9981df96` below) |
+| Sepolia → Stellar, `COMPLETED` | Worked (fix `f476678`) | Intent `4399e07c` below needed a mint sent outside the app and a reset in a database copy. Later intent `b6ddb1f8` needed neither |
 | Invitations, invitation revoke, supplier, payee proposal and verification | Worked | The payee reviewer must be an operator who did not create it |
 | Invoice create, CSV check and import, attachment download | Worked | |
 | Invoice allocation hold, cancel | Fixed (hold); cancel worked | Hold was missing `0x` |
@@ -47,10 +47,10 @@ What was exercised through the web app on Stellar Testnet and Ethereum Sepolia, 
 | Agent grant and tools | Worked | A live agent proposal needs a linked Sepolia account |
 | Routing, qualifications, incidents | Load | Read only |
 | Escrow | No separate control | Holds are covered by allocation and dispute rows |
-| LayerZero ORBLZ and Axelar ORBAX transfers | **Blocked** | No key on the test machine holds the test tokens (issuer `GB7W2GO5…TYWQ4`) |
+| LayerZero ORBLZ and Axelar ORBAX transfers | Worked later (2026-12-25 and 2026-12-26) | Blocked on 2026-12-24; then completed on new rails, see [the run](#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc) |
 | Intent V2 (`approve_v2`, `reserve_v2`, `dispatch_v2`) | **Not built** | Contract exports them; API and web call only v1. Do not claim V2 |
 | Upgrade and rail governance actions from web | Not tested | |
-| Testnet manifest update, release evidence, live site deploy | Not done | |
+| Testnet manifest update, release evidence, live site deploy | Manifest updated and web record signed; site deploy not done | See Signed record |
 
 ## Automated suite (base `10b46a2`, fixes in `f5d230b`)
 
@@ -163,7 +163,7 @@ Variables in `env.sh`: `ORBITRA_MODE`, `ORBITRA_ORIGIN`, `ORBITRA_SLOT`, `ORBITR
 
 ### A transfer
 
-See [`scripts/testnet/web-drive`](../../scripts/testnet/web-drive/README.md). A new treasury needs its own Sepolia vault pair and CCTP rail (`scripts/testnet/wire-cctp-rail.sh`, never run since it gained the pair deploy) plus testnet USDC in the treasury contract.
+See [`scripts/testnet/web-drive`](../../scripts/testnet/web-drive/README.md). A new treasury needs its own Sepolia vault pair and CCTP rail (`scripts/testnet/wire-cctp-rail.sh`, used for the Recovery Drill Treasury below) plus testnet USDC in the treasury contract.
 
 ## Gotchas
 
@@ -258,8 +258,71 @@ Not run live: a duplicate approval by one signer (the contract refuses it with `
 
 ### Still blocked or open
 
-- LayerZero and Axelar fresh transfers: no local identity holds ORBLZ or ORBAX.
+- LayerZero and Axelar fresh transfers: no local identity held ORBLZ or ORBAX. Resolved on 2026-12-25 with new token sets (last run section).
 - A second treasury cannot link a wallet already linked in the organization; the API answers with a generic 409. A quote without a linked account answers with a generic 400.
+
+## Capacity gate, recovery and inbound resubmit (2026-12-25, scripted wallet)
+
+Stellar signatures came from a Freighter stand-in and Sepolia signatures from a `cast` keystore. No browser extension wallet was driven. The stack was local (TLS front, API, web, indexer) on the Testnet operator data, built from `4ece048` plus the web fixes below, with the CAK6 CCTP rail that was wired before the redeploy now on `integration/full-orbit`. None of this was rerun against the redeployed rails.
+
+### Deposit capacity gate, `Testnet Operating Treasury`
+
+| Amount | Observed |
+|---|---|
+| 1.5 USDC | Quote carried `capacity` `{cap 1000000, netMin 1500000, netMax 1500000, status EXCEEDS}`, read from the real Sepolia deposit contract. The page showed "Over the cap" and "Signing blocked"; Create intent and Check policy were disabled. A direct `POST .../intents` with that quote returned 422 `DEPOSIT_OVER_CAPACITY`. No wallet signature was requested. |
+| 1 USDC | `FITS`. Intent `6e78f4e4-2ea1-4435-979a-9dc8acecc6f9` completed. |
+
+`6e78f4e4` transactions: approve `0xe44349cdcfb66ca0b61a0660791b9c9cc3fd8e1a5fbc882c928c7cbd822f7c89`, reserve `0xffe23ed9122aded587e9c9e3fae44f300f3983c213c3332c257a0e4385d4b53a`, dispatch `0xaae523dbf25e4776c929b4a489a01b0ee698d50238ffd0c1cd324386c7a8563b` (Stellar); mint `0x50a0c96bab111e78e7ff2249bc0d19509be690f67ad26af4058a0c1cf29a2fbf`, deposit `0x22ab7d4f4df71b961b0310cf71dbc217b72e004b838a035944708dddb8e0a00d` (Sepolia).
+
+### Over-cap claim on `Recovery Drill Treasury`, intent `a3cf6f97-89e9-44f2-bb69-7c4be324d36a`
+
+The merged app refuses to create this case, so the claim was made with the build from `6f08401` (before the gate): 1.5 USDC, mint `0x66f48d324d57094d2cd2fef0c8ae356e4dd4a4194007f8d1858e3b481e9ff0c9`, deposit `0xc99e94e10b447c5f917fbc1f1fc8eb1904dc0eab1d019b17885490d9bc876a76`, dispatch `0x5dcb00f44e487ef08e7c533e3beb4c2defb0acacd1c56bea8bdc91e69de49035`. The merged recovery screen read `claims()` from the treasury's own vault `0xF5d9…E180`, showed the capacity note and kept Retry disabled. The claim is still `RECOVERABLE` (1.5 USDC, not reclaimed).
+
+Signed in as `w5-admin`, Reclaim was also disabled and the page did not say why. That member did not link the beneficiary address, and the capacity note replaced the `NOT_CLAIM_BENEFICIARY` reason. Fixed: both lines now show. Rechecked in the browser: `w5-admin` sees the capacity note and the beneficiary rule with both buttons disabled; `orb-admin`, who linked the address, sees Reclaim enabled and Retry disabled. Nothing was signed.
+
+### Inbound dispatch prepared twice, `Inbound Drill Treasury`
+
+Intent `5c128314-eaf0-4054-b6d8-425f1911b27a`. The wallet was asked to sign `depositForBurnWithHook` once and refused. The second Prepare returned 409 `SUBMISSION_UNKNOWN`, opened no wallet dialog, and the page showed: "A burn was already prepared for this intent and may have been sent. Check your Sepolia wallet and do not sign again. If nothing was sent, void this intent if it holds budget and create a new one." Nothing was burned. The ERC-20 allowance came from an earlier approve, `0xdc027c255e1307b33bd72ccfec2c4dbb9e115f7089e9cf03d41c9a3e9a6b5bcd`.
+
+### Other findings
+
+- Fixed: on an idle transfer page the Prepare button stayed enabled after the quote expired. Checked in the browser: enabled with 93 s left, disabled at expiry.
+- Fixed: the browser Soroban RPC was hard-coded, so the end-to-end run left the machine. `NEXT_PUBLIC_ORBITRA_SOROBAN_RPC_URL` sets it.
+- Fixed, not rechecked in the browser: the inbound page wording ("reserve", `Phase::Approve`, `SEPOLIA_MESSENGER`) and the 422 at intent creation that named an intent to void.
+- Fixed, not rechecked in a running indexer: `balance unread ... simulate: error result` came from two Stellar accounts with no USDC trustline. The testnet RPC answered `HostError: Error(Contract, #13)` without the diagnostic text the code required, so the balance was not read as zero.
+
+### Manual check with a real extension wallet (not done)
+
+Use a build of the current branch, Freighter or another listed Stellar wallet on Testnet, and MetaMask on Sepolia. The Freighter account must be a member of the organisation with the role each step needs, and the approver must differ from the proposer.
+
+1. New transfer, Stellar to Sepolia, gross `15000000` (1.5 USDC), Get quote. Expect "Over the cap", disabled Create intent, and no Freighter prompt.
+2. Same with `10000000`. Create intent, Check policy, approve as the second member, then Prepare for reserve and dispatch within 120 s of the quote. Switch MetaMask to the beneficiary, Mint on Sepolia, then Apply deposit after RECEIVED (about 15 minutes). Expect COMPLETED.
+3. Recovery, `Recovery Drill Treasury`: as the member who linked `0x0640…e296` (the `orb-admin` key), with MetaMask on that address. Expect the capacity note, Retry disabled, Reclaim enabled. Reclaiming returns 1.5 test USDC and consumes this fixture.
+4. Sepolia to Stellar, `Inbound Drill Treasury`, gross `1000000`. Create and approve, Prepare (sign the ERC-20 approve if asked, then Prepare again), and press Reject in MetaMask on the burn. Press Prepare once more. Expect the "A burn was already prepared" message and no MetaMask prompt.
+
+## LayerZero and Axelar in the web app (2026-12-25 and 2026-12-26 UTC)
+
+Local instance in `TESTNET` mode with its own database, a scripted wallet (not a browser extension) and the indexer. Both treasuries were made with the web app's create flow. Each transfer was quoted, approved by a second member, reserved and dispatched in the app.
+
+| Intent | Sent | Result in the app | Stellar dispatch | Sepolia delivery |
+|---|---|---|---|---|
+| LayerZero `f8ab1c9f` | 10 atomic ORBLZ | `COMPLETED` | [`0x8cd281aa…a48087`](https://stellar.expert/explorer/testnet/tx/8cd281aa87be33e20542072b51796839d8c7722480851f0eb4c99d0429a48087) | [`0x267973dd…b8b82a`](https://sepolia.etherscan.io/tx/0x267973ddd34bae2f7b766187f72aae541dbc61011a73c5c65426ac964bb8b82a) |
+| Axelar `910636fa` | 1 atomic ORBAX | `COMPLETED` | [`0x59248f05…156d52`](https://stellar.expert/explorer/testnet/tx/59248f05d0acddb1214c7f10ac272baad4a5e050bf2e1820ce2765afea156d52) | [`0x535c79ca…0361bc`](https://sepolia.etherscan.io/tx/0x535c79caeaec0a6316e524668b3a1312a6472f46ce8dc951d1656fa0ea0361bc) |
+| Axelar `9a7044fb` | 1 atomic ORBAX | `RECONCILIATION_REQUIRED` | [`0xd33e0846…8e2a66`](https://stellar.expert/explorer/testnet/tx/d33e08463d2bbea1a4e87ba99f3be4033e173204fa37a3e972f69641ec8e2a66) | [`0x5bf31f86…541152`](https://sepolia.etherscan.io/tx/0x5bf31f866429e3d6e86092b79ca47aac0dd2e9bd9ee2f7f8e9c54d2857541152) |
+
+`9a7044fb` was delivered on Sepolia, but the decoder of that time disputed it. Its observe job is finished and the app has no action that closes an incident, so the run ended with it in that state and the database was not edited. Later on 2026-12-26, `orbitra-indexer resolve` ([Monitoring and recovery](/docs/operators/monitoring-and-recovery)) re-read the dispatch and the delivery from both chains and moved it to `COMPLETED` with 1 atomic ORBAX received.
+
+Fixed during the run; before these, no transfer on either route could reach `COMPLETED`:
+
+- The API refused to prepare a LayerZero or Axelar dispatch, because it read the destination network from an asset id that has none.
+- An intent deadline could pass the next UTC midnight, which the treasury rejects.
+- LayerZero Scan answers 404 for a Stellar transaction hash that starts with `0x`.
+- The test OFT logs a five-argument `OFTReceived`; the observer looked for four.
+- Stellar ITS wraps the transfer in `SendToHub`, which the Axelar decoder did not unwrap.
+- The Sepolia `commandId` of a hub delivery is assigned by Axelar. It is read from Axelarscan's child message, not derived.
+- A fresh database lacked migration `0015`, which the indexer needs.
+
+Limits: the Axelar parent to child link and `commandId` come from Axelarscan. The destination log's source chain, sender, token, recipient and amount are checked on Sepolia. No signed record covers these transfers.
 
 ## Signed record
 

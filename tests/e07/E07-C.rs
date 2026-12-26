@@ -160,6 +160,7 @@ fn repo_root() -> PathBuf {
 
 fn sample_quote() -> Quote {
     Quote {
+        capacity: None,
         id: UUID_QUOTE.to_owned(),
         org_id: UUID_ORG.to_owned(),
         treasury_id: UUID_TREASURY.to_owned(),

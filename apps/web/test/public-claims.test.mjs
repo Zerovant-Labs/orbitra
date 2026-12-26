@@ -23,7 +23,7 @@ test("the /verify example and web proofs are the recorded ones, each naming its 
 });
 
 test("no public copy says every recovery waits a day", async () => {
-  for (const file of ["../src/ui/home/hero-graph.tsx", "../app/product/page.tsx"]) {
+  for (const file of ["../src/ui/home/hero-graph.tsx", "../app/product/page.tsx", "../src/ui/marketing/how-graph.tsx"]) {
     assert.doesNotMatch(await read(file), /reclaim(ed)? after 24 hours|24h timelock/);
   }
 });

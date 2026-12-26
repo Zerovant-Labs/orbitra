@@ -1,6 +1,6 @@
 # Testing and Verification
 
-Orbitra (Zerovant Labs) is a cross-chain treasury settlement layer operating on Stellar Testnet and Ethereum Sepolia. This document covers local tooling, the clean-clone verification sequence, database and release checks, and the scope of live testnet evidence.
+Tallyrail (Zerovant Labs) is a cross-chain treasury settlement layer operating on Stellar Testnet and Ethereum Sepolia. This document covers local tooling, the clean-clone verification sequence, database and release checks, and the scope of live testnet evidence.
 
 ## Tooling Prerequisites
 

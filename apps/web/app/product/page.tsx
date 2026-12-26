@@ -15,7 +15,7 @@ import {
 } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "One treasury. Multiple chains. | Orbitra",
+  title: "One treasury. Multiple chains. | Tallyrail",
   description: "See balances, approve proposals and reconcile each outcome.",
   alternates: {
     canonical: getCanonicalUrl("/product"),

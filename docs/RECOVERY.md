@@ -1,6 +1,6 @@
 # Recovery
 
-Orbitra recovery is narrow and exact. It applies only to funds that actually arrived in Orbitra's own destination vault. It is not a bridge reversal.
+Tallyrail recovery is narrow and exact. It applies only to funds that actually arrived in Tallyrail's own destination vault. It is not a bridge reversal.
 
 ## Scope: which routes support recovery
 
@@ -11,7 +11,7 @@ Orbitra recovery is narrow and exact. It applies only to funds that actually arr
 | `oft-stellar-sepolia-orblz-v1` | No |
 | `its-stellar-sepolia-orbax-v1` | No |
 
-Orbitra cannot reverse a finalized bridge transfer, recover tokens stuck inside a provider (Circle, LayerZero, Axelar), or undo a transfer that was delivered to the wrong place. Provider-level problems need provider-supported remediation and explicit operator handling. A return transfer would be a new cross-chain operation, not a reversal.
+Tallyrail cannot reverse a finalized bridge transfer, recover tokens stuck inside a provider (Circle, LayerZero, Axelar), or undo a transfer that was delivered to the wrong place. Provider-level problems need provider-supported remediation and explicit operator handling. A return transfer would be a new cross-chain operation, not a reversal.
 
 ## The claim state machine (`contracts/external/settlement/OrbitraVault.sol`)
 
@@ -36,7 +36,9 @@ A `RECOVERABLE` claim can be retried with `execute` (next attempt number) or rec
 - Who pays: the beneficiary pays Sepolia gas for `execute` and `reclaim`.
 - Not guaranteed: settlement time, provider liveness, or any recovery outside the vault.
 
-A later run on new contracts (2026-12-23, CLI) also rejected a 2 USDC deposit and reclaimed it: [record](../evidence/e01/testnet/cctp-live.md). The 24h timeout path has no live proof. On 2026-12-24 a rejected deposit was reclaimed from the web app ([record](testing/web-verification.md)); retry was not tested.
+A later run on new contracts (2026-12-23, CLI) also rejected a 2 USDC deposit and reclaimed it: [record](../evidence/e01/testnet/cctp-live.md). The 24h timeout path has no live proof. On 2026-12-24 a rejected deposit was reclaimed from the web app ([record](testing/web-verification.md)). Later that day another one (1.5 USDC, intent `9981df96`) was retried once, refused again with `Rejected(15)`, then reclaimed. That retry ran on a second API and indexer; the record does not say how it was submitted.
+
+`ReferenceDeposit` capacity is immutable and checked per deposit, so retrying a capacity rejection cannot succeed. The app does not offer that retry when it can read the rejection from the vault ([limits](LIMITATIONS.md#4-r4-work)).
 
 ## Live example (`L04`)
 
@@ -49,7 +51,7 @@ A later run on new contracts (2026-12-23, CLI) also rejected a 2 USDC deposit an
 
 ## API and app surface
 
-`GET /api/v1/intents/{intentId}/recovery` lists eligible claims and supported actions; `POST .../retry` and `POST .../reclaim` prepare the beneficiary-signed Sepolia transactions. The app exposes these on `/app/recovery`. Signing is by the beneficiary's own Sepolia wallet; Orbitra does not hold that key. The API allows these calls for the signed-in member whose wallet proof linked the beneficiary `0x` address (migration `0034`, `linked_by`); others get `403`. Relink an address added before that migration. Actions unavailable for a route are not offered.
+`GET /api/v1/intents/{intentId}/recovery` lists eligible claims and supported actions; `POST .../retry` and `POST .../reclaim` prepare the beneficiary-signed Sepolia transactions. The app exposes these on `/app/recovery`. Signing is by the beneficiary's own Sepolia wallet; Tallyrail does not hold that key. The API allows these calls for the signed-in member whose wallet proof linked the beneficiary `0x` address (migration `0034`, `linked_by`); others get `403`. Relink an address added before that migration. Actions unavailable for a route are not offered. So that a claim can be acted on, the API pays a live `REFERENCE_DEPOSIT` only to a wallet the organization linked this way (`7f512ba`).
 
 ## Related
 

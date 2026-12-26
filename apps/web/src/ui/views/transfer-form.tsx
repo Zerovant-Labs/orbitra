@@ -20,6 +20,7 @@ import {
   type Quote,
   type RouteId,
 } from "../../client";
+import { depositBlock, money } from "../../settlement";
 import { AppFrame } from "../app-shell";
 import { AlertBox, Card, CardHead, Empty, Field, GuardNotice, Kv, Pill } from "./transfer-bits";
 import { UNCONFIRMED_ASSET_TEXT, useAssetIds, useLocalDefault, type AssetKey } from "./environment-values";
@@ -80,6 +81,8 @@ export function TransferForm() {
     quoteExpiresAt: current ? quote?.expiresAt : undefined,
   });
   const evalGuard = guard("evaluate");
+  const capacity = current ? quote?.capacity : undefined;
+  const capacityBlock = quote && current ? depositBlock(quote.action, capacity, state.mode) : null;
   // A beneficiary that is a known supplier payee must be its latest verified version.
   const directory = useSupplierDirectory();
   const knownPayee = findPayeeForBeneficiary(directory.payees, beneficiary);
@@ -200,7 +203,7 @@ export function TransferForm() {
                 help={
                   routeMeta.destNetwork === "stellar:testnet"
                     ? "Enter a Stellar G/C address matching policy allowlist."
-                    : "Enter a Sepolia 0x EOA/contract address matching policy allowlist."
+                    : "Enter a Sepolia 0x address on the policy allowlist. A reference deposit needs a wallet linked to your organization."
                 }
                 full
               >
@@ -238,7 +241,7 @@ export function TransferForm() {
               <div style={{ marginTop: 12 }}>
                 <AlertBox
                   title="Inbound Sepolia ERC-20 allowance pre-step"
-                  desc="Dispatching cctp-sepolia-stellar-usdc-v1 checks live Sepolia USDC allowance for SEPOLIA_MESSENGER first. If allowance is below the transfer gross, the backend prepares Phase::Approve (approve) before depositForBurnWithHook."
+                  desc="Dispatch first checks your Sepolia USDC allowance for the CCTP messenger. If it is below the amount, you sign an approval before the burn (depositForBurnWithHook)."
                   tone="warn"
                 />
               </div>
@@ -285,7 +288,7 @@ export function TransferForm() {
               <button
                 type="button"
                 className="btn primary"
-                disabled={!createGuard.allowed || !quote || !current || !activePolicy || payeeBlocked}
+                disabled={!createGuard.allowed || !quote || !current || !activePolicy || payeeBlocked || capacityBlock !== null}
                 onClick={() => {
                   if (!quote || !activePolicy) return;
                   const res = createTransferIntent(quote.id, activePolicy.id);
@@ -298,7 +301,7 @@ export function TransferForm() {
               <button
                 type="button"
                 className="btn"
-                disabled={!evalGuard.allowed || !createdIntentId || !current}
+                disabled={!evalGuard.allowed || !createdIntentId || !current || capacityBlock !== null}
                 onClick={() => {
                   if (!createdIntentId) return;
                   const res = evaluateTransferIntent(createdIntentId);
@@ -320,6 +323,21 @@ export function TransferForm() {
               <Card>
                 <CardHead title="Quote preview" action={<Pill label="Quote" tone="brand" />} />
                 <Kv label="Route"><code>{quote.route}</code></Kv>
+                <Kv label="Gross"><span className="num">{formatAtomicAmount(quote.gross, routeMeta.sourceDecimals)} {routeMeta.symbol}</span></Kv>
+                {capacity ? (
+                  <>
+                    <Kv label="Net arriving">
+                      <span className="num">
+                        {money(capacity.netMin, 6)}{capacity.netMin === capacity.netMax ? "" : ` to ${money(capacity.netMax, 6)}`} {routeMeta.symbol}
+                      </span>
+                    </Kv>
+                    <Kv label="Deposit cap"><span className="num">{money(capacity.cap, 6)} {routeMeta.symbol}</span></Kv>
+                    <Kv label="Capacity check">{capacity.status === "FITS" ? "Fits the cap" : capacity.status === "EXCEEDS" ? "Over the cap" : "Not confirmed"}</Kv>
+                  </>
+                ) : quote.action === "REFERENCE_DEPOSIT" ? (
+                  <Kv label="Capacity check">Not read</Kv>
+                ) : null}
+                {capacityBlock ? <AlertBox title="Signing blocked" desc={capacityBlock} tone="error" role="alert" /> : null}
                 <Kv label="Fee estimate"><span className="num">{formatAtomicAmount(quote.fee, routeMeta.sourceDecimals)} {routeMeta.symbol} ({quote.fee})</span></Kv>
                 <Kv label="Fee ceiling"><span className="num">{quote.feeCap}</span></Kv>
                 <Kv label="Minimum receipt"><span className="num">{formatAtomicAmount(quote.minimum, routeMeta.destDecimals)} ({quote.minimum})</span></Kv>

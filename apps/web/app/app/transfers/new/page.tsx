@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../../src/controls";
 import { TransferForm } from "../../../../src/ui/views/transfer-form";
 
 export const metadata: Metadata = {
-  title: "New transfer | Orbitra",
+  title: "New transfer | Tallyrail",
   description: "Check the route, beneficiary, fee ceiling and minimum receipt.",
   robots: { index: false, follow: false },
 };

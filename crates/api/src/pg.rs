@@ -32,6 +32,7 @@ const MIGRATION_0011_SQL: &str = include_str!("../../../migrations/0011_r4_accep
 const MIGRATION_0012_SQL: &str = include_str!("../../../migrations/0012_r4_incidents.sql");
 const MIGRATION_0013_SQL: &str = include_str!("../../../migrations/0013_r4_shares.sql");
 const MIGRATION_0014_SQL: &str = include_str!("../../../migrations/0014_r4_review_fixes.sql");
+const MIGRATION_0015_SQL: &str = include_str!("../../../migrations/0015_r4_indexer_fixes.sql");
 const MIGRATION_0016_SQL: &str = include_str!("../../../migrations/0016_r4_burn_snapshot.sql");
 const MIGRATION_0017_SQL: &str = include_str!("../../../migrations/0017_r4_treasury_members.sql");
 const MIGRATION_0018_SQL: &str =
@@ -1050,6 +1051,21 @@ impl PgStore {
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| format!("apply 0014_r4_review_fixes.sql failed: {e}"))?;
+            // The indexer daemon reads orb_inbox.rewound_by and applies no migration itself. Applied
+            // once: ALTER TABLE would queue behind a serving instance.
+            let has_tombstone: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
+                 WHERE table_schema = 'public' AND table_name = 'orb_inbox' AND column_name = 'rewound_by')",
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| format!("schema check 0015 failed: {e}"))?;
+            if !has_tombstone {
+                sqlx::raw_sql(MIGRATION_0015_SQL)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| format!("apply 0015_r4_indexer_fixes.sql failed: {e}"))?;
+            }
             // 0016 is idempotent (IF NOT EXISTS / DROP+CREATE POLICY), so it runs each start.
             sqlx::raw_sql(MIGRATION_0016_SQL)
                 .execute(&mut *conn)
@@ -3192,6 +3208,7 @@ impl PgStore {
                 .map(|a| a.binding.network.clone())
                 .unwrap_or(NetworkId::StellarTestnet);
             let q = Quote {
+                capacity: None,
                 id: id.clone(),
                 org_id: r.get("org_id"),
                 treasury_id: r.get("treasury_id"),
@@ -4949,6 +4966,7 @@ pub fn distinct_table_count_in_migrations() -> usize {
         MIGRATION_0012_SQL,
         MIGRATION_0013_SQL,
         MIGRATION_0014_SQL,
+        MIGRATION_0015_SQL,
         MIGRATION_0016_SQL,
         MIGRATION_0017_SQL,
         MIGRATION_0018_SQL,
@@ -5388,6 +5406,7 @@ mod tests {
                 QuoteRow {
                     row_no,
                     quote: Quote {
+                        capacity: None,
                         id: q_a.to_owned(),
                         org_id: org_a.to_owned(),
                         treasury_id: tr_a.to_owned(),

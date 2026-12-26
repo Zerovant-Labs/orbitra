@@ -134,11 +134,11 @@ export function AuditView() {
 }
 
 const VERIFY_COPY: Record<PublicVerifyOutcome["kind"] | "LOADING" | "NO_TOKEN", string> = {
-  LOADING: "Checking this receipt with the Orbitra service.",
+  LOADING: "Checking this receipt with the Tallyrail service.",
   NO_TOKEN: "This link has no access token. Ask the sender for the full link.",
   SHOWN: "The service returned this shared receipt view.",
   DENIED: "This link is revoked, expired or unknown. Nothing is shown and future reads are refused.",
-  OFFLINE: "The Orbitra service could not be reached. This page cannot confirm anything offline. Retry when online.",
+  OFFLINE: "The Tallyrail service could not be reached. This page cannot confirm anything offline. Retry when online.",
   ERROR: "The service returned an error. Nothing was verified. Retry later.",
 };
 

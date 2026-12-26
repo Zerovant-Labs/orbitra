@@ -366,17 +366,17 @@ describe("W5-B OrbitraWalletController (SWK allowlist + EIP-6963 + SE-R3-01)", (
 
     // EVM happy path, user rejection, and wrong network
     await c.connect("evm", "io.metamask");
-    const signedMsg = await c.signEvmPersonalMessage("Orbitra R3 challenge");
+    const signedMsg = await c.signEvmPersonalMessage("Tallyrail R3 challenge");
     assert.equal(signedMsg.signature, "0x" + "cc".repeat(65));
     assert.equal(c.getSnapshot().status, "READY");
 
     rejectNext = true;
-    await assert.rejects(() => c.signEvmPersonalMessage("Orbitra R3 reject"), (e: { code?: string }) => e.code === "USER_REJECTED");
+    await assert.rejects(() => c.signEvmPersonalMessage("Tallyrail R3 reject"), (e: { code?: string }) => e.code === "USER_REJECTED");
     assert.equal(c.getSnapshot().status, "READY");
     rejectNext = false;
 
     evm.setChain("0x1");
-    await assert.rejects(() => c.signEvmPersonalMessage("Orbitra R3 wrong net"), (e: { code?: string }) => e.code === "NETWORK_MISMATCH");
+    await assert.rejects(() => c.signEvmPersonalMessage("Tallyrail R3 wrong net"), (e: { code?: string }) => e.code === "NETWORK_MISMATCH");
     assert.equal(c.getSnapshot().status, "WRONG_NETWORK");
     assert.equal(evmSignCalls, 2);
 

@@ -59,6 +59,8 @@ pub enum DataKey {
 
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
 const INSTANCE_TTL_EXTEND: u32 = 518_400;
+/// The treasury ends every deadline by the next UTC midnight, far inside the replay key's TTL.
+const MAX_DEADLINE_WINDOW_SECS: u64 = 86_400;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -420,7 +422,7 @@ impl RailAxelar {
         env.storage().persistent().set(&digest_key, &true);
         env.storage().persistent().extend_ttl(
             &digest_key,
-            INSTANCE_TTL_THRESHOLD,
+            INSTANCE_TTL_EXTEND,
             INSTANCE_TTL_EXTEND,
         );
         env.storage()
@@ -568,6 +570,9 @@ fn execute_its_with<I: ItsInvoker>(
         return Err(Error::Replay);
     }
     if now_timestamp >= intent.deadline {
+        return Err(Error::Expired);
+    }
+    if intent.deadline - now_timestamp > MAX_DEADLINE_WINDOW_SECS {
         return Err(Error::Expired);
     }
 
@@ -895,7 +900,7 @@ mod tests {
             native_cap: 980_427,
             quote_hash: BytesN::from_array(env, &[0x04u8; 32]),
             nonce: BytesN::from_array(env, &[0x05u8; 32]),
-            deadline: 1_800_000_000,
+            deadline: 1_700_003_600,
         }
     }
 
@@ -1233,5 +1238,116 @@ mod tests {
             u32::from_be_bytes([inner[380], inner[381], inner[382], inner[383]]),
             0
         );
+    }
+
+    #[contract]
+    struct AnyToken;
+
+    #[contractimpl]
+    impl AnyToken {
+        pub fn transfer(_env: Env, from: Address, _to: Address, _amount: i128) {
+            from.require_auth();
+        }
+    }
+
+    #[contract]
+    struct SilentIts;
+
+    #[contractimpl]
+    impl SilentIts {
+        pub fn gas_service(env: Env) -> Address {
+            env.current_contract_address()
+        }
+        pub fn its_hub_chain_name(env: Env) -> String {
+            String::from_str(&env, "axelar")
+        }
+        pub fn its_hub_address(env: Env) -> String {
+            String::from_str(&env, "hub")
+        }
+        #[allow(clippy::too_many_arguments)]
+        pub fn interchain_transfer(
+            _env: Env,
+            _caller: Address,
+            _token_id: BytesN<32>,
+            _destination_chain: String,
+            _destination_address: Bytes,
+            _amount: i128,
+            _data: Option<Bytes>,
+            _gas_token: Option<Token>,
+        ) {
+        }
+    }
+
+    struct Sent {
+        env: Env,
+        rail: Address,
+        treasury: Address,
+        operator: Address,
+        intent: BoundIntent,
+    }
+
+    fn sent_setup() -> Sent {
+        use soroban_sdk::testutils::{Address as _, EnvTestConfig};
+
+        let env = Env::new_with_config(EnvTestConfig {
+            capture_snapshot_at_drop: false,
+        });
+        env.mock_all_auths_allowing_non_root_auth();
+        let address = |s: &str| Address::from_string(&String::from_str(&env, s));
+        let provider = address(STELLAR_ITS_ADDRESS);
+        env.register_at(&provider, SilentIts, ());
+        env.register_at(&address(STELLAR_XLM_SAC_ADDRESS), AnyToken, ());
+        let token = env.register(AnyToken, ());
+        let (treasury, operator) = (Address::generate(&env), Address::generate(&env));
+        let epoch = [0x42u8; 32];
+        let config = build_config_bytes(&env, [0x88u8; 32], epoch);
+        let rail = env.register(RailAxelar, (treasury.clone(), provider, token, config));
+        let mut intent = valid_intent(&env, &treasury, &operator, epoch);
+        intent.deadline = 3_600;
+        Sent {
+            env,
+            rail,
+            treasury,
+            operator,
+            intent,
+        }
+    }
+
+    #[test]
+    fn send_its_refuses_the_same_intent_twice_until_the_key_expires() {
+        use soroban_sdk::testutils::{storage::Persistent as _, Ledger as _};
+
+        let t = sent_setup();
+        // Testnet's minimum persistent TTL is above INSTANCE_TTL_THRESHOLD.
+        t.env
+            .ledger()
+            .with_mut(|l| l.min_persistent_entry_ttl = 120_960);
+        let client = RailAxelarClient::new(&t.env, &t.rail);
+        client.send_its(&t.treasury, &t.intent, &t.operator);
+        assert_eq!(
+            client.try_send_its(&t.treasury, &t.intent, &t.operator),
+            Err(Ok(Error::Replay))
+        );
+        let ttl = t.env.as_contract(&t.rail, || {
+            let digest = compute_intent_digest(&t.env, &t.intent).unwrap();
+            t.env
+                .storage()
+                .persistent()
+                .get_ttl(&DataKey::UsedDigest(digest))
+        });
+        assert!(ttl >= INSTANCE_TTL_EXTEND, "digest ttl {ttl}");
+    }
+
+    #[test]
+    fn send_its_bounds_the_deadline() {
+        let mut t = sent_setup();
+        let client = RailAxelarClient::new(&t.env, &t.rail);
+        t.intent.deadline = MAX_DEADLINE_WINDOW_SECS + 1;
+        assert_eq!(
+            client.try_send_its(&t.treasury, &t.intent, &t.operator),
+            Err(Ok(Error::Expired))
+        );
+        t.intent.deadline = MAX_DEADLINE_WINDOW_SECS;
+        client.send_its(&t.treasury, &t.intent, &t.operator);
     }
 }

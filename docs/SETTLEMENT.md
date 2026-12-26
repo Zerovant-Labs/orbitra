@@ -1,11 +1,11 @@
 # Settlement Lifecycle
 
-Orbitra treats "the bridge delivered tokens" and "the financial outcome completed" as two different facts. This page explains how an intent moves through settlement and how its public status is derived.
+Tallyrail treats "the bridge delivered tokens" and "the financial outcome completed" as two different facts. This page explains how an intent moves through settlement and how its public status is derived.
 
 ## Bridge delivery vs completed settlement
 
 - **Delivery** means the provider (Circle, LayerZero, Axelar) carried the transfer to the destination chain.
-- **Receipt** means Orbitra observed the actual amount arrive, after fees and rounding.
+- **Receipt** means Tallyrail observed the actual amount arrive, after fees and rounding.
 - **Completion** depends on the operation:
   - `TRANSFER` (LayerZero, Axelar, inbound CCTP): completed when delivery and receipt are confirmed with an actual received amount.
   - `TRANSFER_AND_ACTION` (outbound CCTP + `REFERENCE_DEPOSIT`): completed only when the destination action succeeded and the vault claim is `SPENT`. Funds that arrive but whose action fails are *not* completed.

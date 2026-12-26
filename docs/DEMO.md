@@ -1,18 +1,19 @@
-# Orbitra Demo Guide
+# Tallyrail Demo Guide
 
-This guide walks through the ten workflows Orbitra demonstrates on Stellar Testnet and Ethereum Sepolia. It is written so a reader can inspect every claim without funded accounts.
+This guide walks through the ten workflows Tallyrail demonstrates on Stellar Testnet and Ethereum Sepolia. It is written so a reader can inspect every claim without funded accounts.
 
 ## Start here (no wallet required)
 
-- [Open the interactive demo](https://orbitra.zerovant-labs.tech/demo): inspect the recorded transaction hashes, then use the settlement replay to see success and recovery. Replay scenarios are synthetic fixtures; only the separately labelled historical records are testnet evidence.
-- [Explore the public testnet app](https://orbitra.zerovant-labs.tech/app) and [service status](https://orbitra.zerovant-labs.tech/status). Wallet-gated writes require authorized, funded testnet identities.
+- [Open the interactive demo](https://tallyrail.zerovant-labs.tech/demo): inspect the recorded transaction hashes, then use the settlement replay to see success and recovery. Replay scenarios are synthetic fixtures; only the separately labelled historical records are testnet evidence.
+- [Explore the public testnet app](https://tallyrail.zerovant-labs.tech/app) and [service status](https://tallyrail.zerovant-labs.tech/status). Wallet-gated writes require authorized, funded testnet identities.
 - For a short review, compare [L03](#5-successful-outbound-usdc-settlement-l03) with [L04](#7-recoverable-destination-action-and-authorized-reclaim-l04), then inspect the [policy example](TREASURY_POLICIES.md#example-configuration) and [route matrix](SUPPORTED_ROUTES.md).
 
 Merged into `main` (PR 42); not verified on the public app. A newer CLI-driven CCTP round trip is recorded in [cctp-live.md](../evidence/e01/testnet/cctp-live.md).
 
 
 - `/judge`: Quick Preview. No wallet and no network writes. A guided invoice journey (cap denial, two approvals, capacity rejection, retry or reclaim, replay refusal), all labeled SIMULATED, plus a historical panel with the real L03 and L04 hashes.
-- `/verify`: offline integrity check of an uploaded receipt bundle. It does not prove issuer, transfer or finality.
+- `/verify`: a single testnet transaction lookup and an offline integrity check of an uploaded receipt bundle. Neither proves issuer, intent or final credit.
+- Not deployed yet: `/judge` also replays a recorded rejection and reclaim, and `/verify?hash=` adds a [settlement receipt](SETTLEMENT_RECEIPT.md) for a Stellar burn.
 
 Verify the archived evidence structure from a checkout (Node.js, no wallet or RPC needed):
 
@@ -24,16 +25,16 @@ This validates the stored evidence, not a fresh on-chain execution or independen
 
 ## Recorded walkthrough preview
 
-Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), the signed-in workspace, then recorded testnet transfers, a reclaim, and the explorers.
+Demo (`2:48`, 1080p, light theme, machine voice, burned-in and `.srt` captions), recorded 2026-12-26 on local testnet instances. Signed-in screens show real testnet records, signed in with a scripted wallet; the policy walkthrough is simulated; the settlement case is a recorded replay.
 
 <p align="center">
-<a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview" width="100%">
+<a href="assets/demo/Tallyrail-Demo.mp4" title="Open the narrated demo video">
+  <img src="assets/demo/tallyrail-demo-preview.gif" alt="Tallyrail demo animated preview" width="100%">
 </a>
 </p>
 
-- **Narrated video (`2:45`, 1080p MP4):** [assets/demo/Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
-- **Subtitles (`.srt`):** [assets/demo/Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
+- **Video (MP4):** [assets/demo/Tallyrail-Demo.mp4](assets/demo/Tallyrail-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Tallyrail-Demo.mp4))
+- **Subtitles (`.srt`):** [assets/demo/Tallyrail-Demo.srt](assets/demo/Tallyrail-Demo.srt)
 
 For the short click-by-click version see the [walkthrough](demo/demo-script.md).
 
@@ -42,8 +43,8 @@ For the short click-by-click version see the [walkthrough](demo/demo-script.md).
 - The live transactions below are `HISTORICAL R2.1`. The operator ran them with harness scripts, the `stellar` CLI and `forge`/RPC calls using funded testnet identities held by the operator.
 - Results are recorded in `evidence/lead/live/L01.json` through `L08.json` (each has `result`, `commit`, `specDigest`, `txHashes`, and `limitations`).
 - Readers can **inspect** the evidence and explorer links. Re-executing a flow needs funded Stellar Testnet and Sepolia identities plus `CONFIRM_LIVE_TESTNET=1`; see `scripts/testnet/README.md`.
-- Everything is testnet only, with test assets. Orbitra is not audited (see [LIMITATIONS.md](LIMITATIONS.md)).
-- The public app is at https://orbitra.zerovant-labs.tech (`ORBITRA_MODE=TESTNET`).
+- Everything is testnet only, with test assets. Tallyrail is not audited (see [LIMITATIONS.md](LIMITATIONS.md)).
+- The public app is at https://tallyrail.zerovant-labs.tech (`ORBITRA_MODE=TESTNET`).
 
 Legend for the "Surface" lines: **UI** = a page exists in `apps/web`; **API** = an `/api/v1` operation exists in `spec/openapi.yaml`; **Script** = operator harness or direct contract call (`stellar` CLI, `forge`, scripts under `scripts/testnet/`).
 
@@ -55,8 +56,8 @@ ls evidence/lead/live/
 python3 -c "import json;d=json.load(open('evidence/lead/live/L03.json'));print(d['result'],d['txHashes'])"
 
 # Read-only public API checks
-curl -s https://orbitra.zerovant-labs.tech/healthz
-curl -s https://orbitra.zerovant-labs.tech/api/v1/routes
+curl -s https://tallyrail.zerovant-labs.tech/healthz
+curl -s https://tallyrail.zerovant-labs.tech/api/v1/routes
 ```
 
 Offline structural checks that exist in the repo: `bash scripts/verify-handoff.sh`, `ORBITRA_MODE=TESTNET bash scripts/release-check.sh` (see [TESTING.md](TESTING.md)). Run them only if you have the toolchain installed; they are not required to follow this guide.

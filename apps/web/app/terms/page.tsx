@@ -4,8 +4,8 @@ import { LegalPage } from "../../src/ui/marketing/legal-page";
 import { LiveBadge, Pill } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "Testnet terms | Orbitra",
-  description: "Use test tokens only. Transfers may be irreversible. Orbitra has not been audited.",
+  title: "Testnet terms | Tallyrail",
+  description: "Use test tokens only. Transfers may be irreversible. Tallyrail has not been audited.",
   alternates: {
     canonical: getCanonicalUrl("/terms"),
   },
@@ -16,7 +16,7 @@ export default function TermsPage() {
     <LegalPage
       kicker="Terms"
       title="Testnet terms"
-      desc="Use test tokens only. Transfers may be irreversible. Orbitra has not been audited."
+      desc="Use test tokens only. Transfers may be irreversible. Tallyrail has not been audited."
       badges={
         <>
           <Pill tone="warn">Test assets only</Pill>
@@ -35,11 +35,11 @@ export default function TermsPage() {
         ],
         [
           "Risks",
-          "Inspect every transaction before signing. A source transfer may be irreversible once dispatched. Recovery is limited strictly to eligible balances received by the supported Sepolia OrbitraVault for outbound CCTP reference deposits. Orbitra has not been independently audited. Stop using the app if the displayed network or recipient is incorrect.",
+          "Inspect every transaction before signing. A source transfer may be irreversible once dispatched. Recovery is limited strictly to eligible balances received by the supported Sepolia OrbitraVault for outbound CCTP reference deposits. Tallyrail has not been independently audited. Stop using the app if the displayed network or recipient is incorrect.",
         ],
         [
           "Third parties",
-          "Test networks can reset and external providers (Stellar, Ethereum Sepolia, Circle CCTP, LayerZero, and Axelar) can delay, pause, or reject transfers without notice. Orbitra makes no settlement time or reversal guarantee.",
+          "Test networks can reset and external providers (Stellar, Ethereum Sepolia, Circle CCTP, LayerZero, and Axelar) can delay, pause, or reject transfers without notice. Tallyrail makes no settlement time or reversal guarantee.",
         ],
         [
           "Contact",

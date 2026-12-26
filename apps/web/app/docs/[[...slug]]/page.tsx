@@ -33,15 +33,15 @@ export async function generateMetadata({
   const loaded = loadDocBySlug(resolved.slug);
   if (!loaded) {
     return {
-      title: "Page unavailable | Orbitra",
-      description: "Check the address or return to Orbitra.",
+      title: "Page unavailable | Tallyrail",
+      description: "Check the address or return to Tallyrail.",
       robots: { index: false, follow: false },
     };
   }
 
   const isIndex = loaded.spec.slug.length === 0;
   return {
-    title: isIndex ? "Orbitra documentation | Orbitra" : `${loaded.spec.title} | Orbitra documentation | Orbitra`,
+    title: isIndex ? "Tallyrail documentation | Tallyrail" : `${loaded.spec.title} | Tallyrail documentation | Tallyrail`,
     description: loaded.spec.description,
     alternates: {
       canonical: getCanonicalUrl(loaded.spec.href),

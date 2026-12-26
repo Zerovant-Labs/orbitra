@@ -373,7 +373,7 @@ pub fn verify_oft_guid_binding(
     Ok(send_guid)
 }
 
-/// Destination-side proof that the credit is the directed ORBLZ OFT transfer Orbitra sent.
+/// Destination-side proof that the credit is the directed ORBLZ OFT transfer Tallyrail sent.
 pub struct LzFinalEvidence<'a> {
     /// Raw delivered OFT packet (header, GUID, OFT message) as observed on the destination.
     pub packet: &'a [u8],

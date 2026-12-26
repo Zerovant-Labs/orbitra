@@ -632,7 +632,7 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
             JSON.stringify({
               challengeId: "ch-001",
               nonce: "nonce-001",
-              message: "Orbitra Session Auth",
+              message: "Tallyrail Session Auth",
               expiresAt: new Date(Date.now() + 60_000).toISOString(),
             }),
             { status: 200, headers: { "content-type": "application/json" } },
@@ -1266,7 +1266,7 @@ describe("E08-C (ORB-REQ-031 / INV-031 / T-031) - Wallet, Session, Confirm & Liv
     );
 
     const siweSample =
-      "orbitra.zerovant-labs.tech wants you to sign in with your Ethereum account:\n0x45dd6fda83940b98a5a368fc9971ef84b5c6467b";
+      "tallyrail.zerovant-labs.tech wants you to sign in with your Ethereum account:\n0x45dd6fda83940b98a5a368fc9971ef84b5c6467b";
     assert.equal(
       wallet.decodeBase64Utf8(Buffer.from(siweSample, "utf8").toString("base64")),
       siweSample,
@@ -1474,4 +1474,8 @@ it("stored quotes survive a reload, reject bad entries and report time left", ()
   assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", Date.parse("2026-12-22T12:00:00Z")), 120);
   assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", Date.parse("2026-12-22T13:00:00Z")), 0);
   assert.equal(session.quoteSecondsLeft(undefined, 0), null);
+  // The page's one-shot expiry timer waits `left` seconds; that must land on an expired quote.
+  const now = Date.parse("2026-12-22T12:00:00.400Z");
+  const left = session.quoteSecondsLeft("2026-12-22T12:02:00Z", now)!;
+  assert.equal(session.quoteSecondsLeft("2026-12-22T12:02:00Z", now + left * 1000), 0);
 });

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The public domain is `tallyrail.zerovant-labs.tech`; see [deployment](docs/operators/deployment.md#public-domain) for what a host must change.
 - Porcelain web theme, task-grouped app sidebar, one wallet setup popup, `/judge` quick preview and `/verify` transaction check.
 - Per-treasury Sepolia vault pair and CCTP rail; `Mint on Sepolia`, deposit and `Mint on Stellar` steps on the transfer page.
 - A second `prepare` of a step that already has a sent hash returns `409`; a quote over the rail limit returns `422` in `TESTNET`.
@@ -11,7 +12,7 @@
 
 ## R3 (merged into `main`)
 
-- Deployed public testnet cutover at `https://orbitra.zerovant-labs.tech` with TLS/HTTPS nginx, HTTP-to-HTTPS redirect, strict CSP (`no-store`/`noindex` on `/app*` and `/api*`), `orbitra-api`, `orbitra-indexer`, `orbitra-web`, and PostgreSQL 17 (`38/38` forced-RLS tables across `migrations/0001..0006`).
+- Deployed public testnet cutover (public domain now `https://tallyrail.zerovant-labs.tech`) with TLS/HTTPS nginx, HTTP-to-HTTPS redirect, strict CSP (`no-store`/`noindex` on `/app*` and `/api*`), `orbitra-api`, `orbitra-indexer`, `orbitra-web`, and PostgreSQL 17 (`38/38` forced-RLS tables across `migrations/0001..0006`).
 - Added SEP-10 Ed25519 XDR (`Keypair.verify` + Rust `ed25519-dalek`) and EIP-4361 SIWE (EIP-191 low-S) wallet authentication with fail-closed `TESTNET` origin checks, OS CSPRNG nonces, rate limiting, and restart-safe session/challenge/invite persistence.
 - Added self-service organization registration, single-use expiring invitations (24h cap, `sha256` hash storage, one-time plaintext token), organization switching with CSRF rotation, and member listing (`/api/v1/auth/register/*`, `/api/v1/auth/invitations/*`, `/api/v1/auth/select-organization`, `/api/v1/organizations/{orgId}/*`).
 - Added backend Soroban relay routes (`/api/v1/preparations/{id}`, `/api/v1/preparations/{id}/broadcast`) with envelope equality verification, single-use broadcast lease (`LEASED`), `pg_mutation_gate` serialization, and `HTTP 502 SUBMISSION_UNKNOWN` lock.

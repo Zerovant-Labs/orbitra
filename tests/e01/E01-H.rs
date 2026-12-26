@@ -75,10 +75,15 @@ struct Host {
     rail: Address,
     admins: Vec<Address>,
     operator: Address,
+    per_intent: i128,
 }
 
 impl Host {
     fn new() -> Self {
+        Self::capped(FUNDS)
+    }
+
+    fn capped(per_intent: i128) -> Self {
         let env = Env::default();
         let network = env
             .crypto()
@@ -147,6 +152,7 @@ impl Host {
             rail,
             admins,
             operator,
+            per_intent,
         };
         host.sign(
             &host.admin(0),
@@ -189,7 +195,7 @@ impl Host {
             routes: Vec::from_array(env, [ROUTE_CCTP_OUT]),
             beneficiaries: Vec::from_array(env, [Bytes::from_array(env, &[5; 20])]),
             actions: Vec::from_array(env, [ACTION_REFERENCE_DEPOSIT]),
-            per_intent: FUNDS,
+            per_intent: self.per_intent,
             daily: FUNDS,
             exposure: FUNDS,
             fee_cap: 100,
@@ -534,4 +540,60 @@ fn host_cctp_dispatch_needs_the_debit_and_the_allowance_reset() {
         let r = h.dispatcher(&intent).try_dispatch(&h.operator, &intent);
         assert_eq!(r, Err(Ok(ContractError::Provider)), "takes={takes}");
     }
+}
+
+// F3.1: nothing moves on a refusal, then a smaller quorum-approved payment burns once.
+#[test]
+fn host_refusals_move_nothing_then_a_quorum_approved_payment_burns() {
+    let h = Host::capped(2_000);
+    let client = TreasuryPolicyClient::new(&h.env, &h.policy);
+    let reserve = |i: &BoundIntent| {
+        h.sign(&h.operator, "reserve", (h.operator.clone(), i.clone()))
+            .try_reserve(&h.operator, i)
+    };
+    let dispatch = |i: &BoundIntent| h.dispatcher(i).try_dispatch(&h.operator, i);
+    let untouched = || {
+        assert_eq!((h.balance(), h.allowance()), (FUNDS, 0));
+        assert_eq!(client.budget(&h.rules().asset, &(NOW / 86_400)).0, 0);
+    };
+
+    // Over the per-payment cap: both admins may sign, the hold and the burn are still refused.
+    let mut over_limit = h.intent(1);
+    over_limit.gross = 2_010; // CCTP amounts step by 10.
+    for admin in h.admins.iter() {
+        h.approve(&admin, &over_limit);
+    }
+    assert_eq!(reserve(&over_limit), Err(Ok(ContractError::Budget)));
+    assert_eq!(dispatch(&over_limit), Err(Ok(ContractError::State)));
+    untouched();
+
+    // A payee outside the allow list is refused before anyone can approve it.
+    let mut wrong_payee = h.intent(2);
+    wrong_payee.beneficiary = BytesN::from_array(&h.env, &[9; 20]);
+    let admin = h.admin(0);
+    let args = (admin.clone(), wrong_payee.clone(), wrong_payee.deadline);
+    assert_eq!(
+        h.sign(&admin, "approve", args)
+            .try_approve(&admin, &wrong_payee, &wrong_payee.deadline),
+        Err(Ok(ContractError::Recipient))
+    );
+    assert_eq!(reserve(&wrong_payee), Err(Ok(ContractError::Recipient)));
+    assert_eq!(dispatch(&wrong_payee), Err(Ok(ContractError::Recipient)));
+    untouched();
+
+    // One of two approvals.
+    let mut valid = h.intent(3);
+    valid.gross = 1_500;
+    h.approve(&admin, &valid);
+    assert_eq!(reserve(&valid), Err(Ok(ContractError::Approval)));
+    assert_eq!(dispatch(&valid), Err(Ok(ContractError::State)));
+    untouched();
+
+    h.approve(&h.admin(1), &valid);
+    assert_eq!(reserve(&valid), Ok(Ok(())));
+    h.dispatcher(&valid).dispatch(&h.operator, &valid);
+    assert_eq!((h.balance(), h.allowance()), (FUNDS - 1_500, 0));
+    let digest = compute_intent_digest(&h.env, &valid).unwrap();
+    let hook = StubMessengerClient::new(&h.env, &h.messenger).hook();
+    assert_eq!(hook.slice(4..36), digest.into());
 }

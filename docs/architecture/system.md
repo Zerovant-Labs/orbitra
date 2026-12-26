@@ -2,7 +2,7 @@
 
 > **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). Deployed contract addresses referenced here are historical R2.1 `L01..L08` testnet deployments; R3 changes noted below are pending unless explicitly marked as landed in the R3 engineering baseline.
 
-Orbitra separates off-chain coordination (quoting, auth sessions, indexing, ledger accounting, UI) from on-chain authorization (`TreasuryPolicy` and rail adapters). External bridge protocols move tokens and emit delivery evidence; Orbitra verifies source and destination state independently via chain RPCs and provider status APIs.
+Tallyrail separates off-chain coordination (quoting, auth sessions, indexing, ledger accounting, UI) from on-chain authorization (`TreasuryPolicy` and rail adapters). External bridge protocols move tokens and emit delivery evidence; Tallyrail verifies source and destination state independently via chain RPCs and provider status APIs.
 
 ## High-Level Topology
 
@@ -91,7 +91,7 @@ flowchart LR
 
 - `crates/api/src/main.rs` registers 48 H-tier endpoints across 43 `.route(` declarations (5 paths chain `get` and `post`).
 - 3 P-tier webhook endpoints are intentionally absent (returning HTTP `404`), matching the ungranted `orb_webhook_subscription` and `orb_delivery_attempt` tables in [data-model.md](./data-model.md).
-- VPS deployment (`https://orbitra.zerovant-labs.tech`, TLS/SSL) runs non-root `orbitra` systemd units, PostgreSQL role `orbitra_app` (`NOSUPERUSER`, `NOBYPASSRLS`), and daily backup cron with dump checksum verification.
+- VPS deployment (`https://tallyrail.zerovant-labs.tech`, TLS/SSL) runs non-root `orbitra` systemd units, PostgreSQL role `orbitra_app` (`NOSUPERUSER`, `NOBYPASSRLS`), and daily backup cron with dump checksum verification.
 
 ## Testnet Runtime Endpoints
 
@@ -121,7 +121,7 @@ All 4 routes operate in `EXACT_IN` mode on `TESTNET` with `quoteSeconds: 120`, `
 ## Unsupported Capabilities and Scope Exception
 
 - No mainnet deployments, exact-output quoting, automatic cross-rail fallback, or arbitrary destination contract execution.
-- Recovery applies exclusively to `ReferenceDeposit` escrow on `cctp-stellar-sepolia-usdc-v1` after the 86,400s timelock expires. Orbitra does not claim general bridge reversal.
+- Recovery applies exclusively to `ReferenceDeposit` escrow on `cctp-stellar-sepolia-usdc-v1` after the 86,400s timelock expires. Tallyrail does not claim general bridge reversal.
 - WalletConnect / mobile QR wallet pairing is an owner-approved scope exception (not shipped; no Reown/WalletConnect `projectId` available). See [decisions.md](./decisions.md).
 
 ## Related Documents

@@ -3298,8 +3298,8 @@ REL-01:
   rationale: Distinguish domain evidence from infrastructure failures
   evidence:
     code:
-    - apps/web/src/controls.tsx:457
-    - apps/web/src/controls.tsx:493
+    - apps/web/src/client.ts:2362
+    - apps/web/src/client.ts:4488
     - apps/web/src/ui/demo/replay.tsx:61
     - apps/web/app/demo/page.tsx:125
     tests:
@@ -3867,7 +3867,7 @@ REL-19:
   evidence:
     code:
     - apps/web/src/client.ts:2334
-    - apps/web/src/controls.tsx:637
+    - apps/web/src/client.ts:4204
     - apps/web/src/client.ts:1769
     - crates/sdk/src/lib.rs:3464
     tests:

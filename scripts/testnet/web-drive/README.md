@@ -18,7 +18,7 @@ Needs: `source .orbitra/activate.sh`, Chrome, `playwright-core` (`ORBITRA_PLAYWR
 
 ```bash
 export ORBITRA_ORG_ID=<organization id>
-export ORBITRA_BENEFICIARY=<Sepolia address on the policy allowlist>
+export ORBITRA_BENEFICIARY=<linked Sepolia wallet on the policy allowlist>
 export SEPOLIA_DEPLOYER_ADDRESS=<same address; its key is in the cast keystore>
 node scripts/testnet/web-drive/flow.mjs
 node scripts/testnet/web-drive/mint.mjs <intentId>
@@ -26,5 +26,8 @@ node scripts/testnet/web-drive/mint.mjs <intentId>
 
 Organization, treasury, account link, invite and policy setup are done once by hand in the web app
 (`/app/onboarding`, `/app/treasuries`, `/app/accounts`, `/app/policies`).
+
+The API refuses a reference deposit unless the beneficiary is a wallet of the organization that was
+linked by signing in with it. Link the Sepolia beneficiary in `/app/accounts` before `flow.mjs`.
 
 The scripts log API paths and failed request bodies. Do not commit their output.

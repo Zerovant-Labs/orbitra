@@ -5,7 +5,7 @@ import { open, signIn } from "./wallet.mjs";
 import { org, confirmWallet } from "./lib.mjs";
 const [approverName = "orb-admin", operatorName = "orb-op"] = process.argv.slice(2);
 const beneficiary = process.env.ORBITRA_BENEFICIARY;
-if (!beneficiary) throw new Error("set ORBITRA_BENEFICIARY to an address on the policy allowlist");
+if (!beneficiary) throw new Error("set ORBITRA_BENEFICIARY to a linked Sepolia wallet on the policy allowlist (link it in /app/accounts)");
 const gross = process.env.ORBITRA_GROSS ?? "10000000"; // 1 USDC, 7 decimals
 const t0 = Date.now(), at = (s) => console.log(`[${Math.round((Date.now() - t0) / 1000)}s] ${s}`);
 const admin = await open(approverName), op = await open(operatorName);
@@ -23,7 +23,8 @@ await p.fill("#nt-gross", gross);
 at("quote");
 for (const name of ["Get quote", "Create intent", "Check policy"]) {
   const b = p.getByRole("button", { name }).first();
-  await p.waitForFunction((n) => [...document.querySelectorAll("button")].some((x) => x.textContent.trim() === n && !x.disabled), name, { timeout: 30000 });
+  await p.waitForFunction((n) => [...document.querySelectorAll("button")].some((x) => x.textContent.trim() === n && !x.disabled), name, { timeout: 30000 })
+    .catch(async (e) => { at(await p.locator(".toast, [role=alert]").allInnerTexts().then((t) => t.join(" | "))); throw e; });
   await b.click(); at(name);
   await p.waitForTimeout(3000);
 }

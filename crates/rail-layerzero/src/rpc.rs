@@ -144,7 +144,9 @@ impl LiveOftRail {
 
     pub async fn observe_live(&self, tx: &ChainTransaction) -> Result<Vec<RailFact>, String> {
         let base = self.cfg.lz_scan_base_url.trim_end_matches('/');
-        let url = format!("{base}/v1/messages/tx/{}", tx.tx_hash);
+        // LayerZero Scan 404s a Stellar source hash that carries `0x`.
+        let hash = tx.tx_hash.trim_start_matches("0x");
+        let url = format!("{base}/v1/messages/tx/{hash}");
         let body = self.send_with_retry(|| self.http.get(&url).send()).await?;
         let mut scan = parse_lz_scan_fixture_json(&body).map_err(|e| e.to_string())?;
         validate_orblz_request(
@@ -154,6 +156,13 @@ impl LiveOftRail {
             "TRANSFER",
         )
         .map_err(|e| e.to_string())?;
+        let same_source = scan
+            .src_tx_hash
+            .as_deref()
+            .map(|h| h.trim_start_matches("0x").eq_ignore_ascii_case(hash));
+        if same_source == Some(false) {
+            return Err("LZ Scan answered for another source transaction".to_owned());
+        }
         let (recipient, amount_sd) = parse_lz_scan_oft_fields(&body)?;
         let payload_hash = scan
             .payload_hash
@@ -174,7 +183,10 @@ impl LiveOftRail {
         };
         // Destination evidence comes only from Sepolia chain reads, never from the request or the scan.
         let wiring = self.wiring().ok();
-        let credit = if scan.status == LzDeliveryStatus::Delivered && wiring.is_some() {
+        let credit = if scan.status == LzDeliveryStatus::Delivered
+            && wiring.is_some()
+            && same_source == Some(true)
+        {
             match (scan.dst_tx_hash.as_deref(), scan.payload_hash.is_some()) {
                 (Some(dst_tx), true) if !dst_tx.trim().is_empty() => self
                     .read_sepolia_credit(&scan.guid, dst_tx, &tx.observed_at)
@@ -299,7 +311,8 @@ impl LiveOftRail {
             .get("logs")
             .and_then(Value::as_array)
             .ok_or("no logs")?;
-        let t_recv = keccak256(b"OFTReceived(bytes32,uint32,address,uint256)");
+        // Signature of `contracts/external/rail-layerzero/OrbitraTestOFT.sol`: it also logs amountSentLD.
+        let t_recv = keccak256(b"OFTReceived(bytes32,uint32,address,uint256,uint256)");
         let t_pkt = keccak256(b"PacketDelivered((uint32,bytes32,uint64),address)");
         let endpoint = parse_evm_address(SEPOLIA_ENDPOINT).map_err(|e| format!("{e}"))?;
         let topic = |l: &Value, i: usize| -> Option<[u8; 32]> {
@@ -336,7 +349,7 @@ impl LiveOftRail {
             .ok_or("no PacketDelivered log for this guid and the registered OFT")?;
         let to_b32 = topic(recv_log, 2).ok_or("no toAddress topic")?;
         let to = bytes32_to_evm_address(&to_b32).map_err(|e| format!("{e}"))?;
-        let amount_b = word(recv_log, 1).ok_or("no amount word")?;
+        let amount_b = word(recv_log, 2).ok_or("no amount word")?;
         if amount_b[..16] != [0u8; 16] {
             return Err("amount exceeds u128".to_owned());
         }
@@ -862,12 +875,13 @@ mod tests {
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
+        let server = tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut buf = [0u8; 4096];
-            let _ = sock.read(&mut buf).await;
+            let n = sock.read(&mut buf).await.unwrap();
             let _ = sock.write_all(resp.as_bytes()).await;
             let _ = sock.shutdown().await;
+            String::from_utf8_lossy(&buf[..n]).into_owned()
         });
 
         let rail = LiveOftRail::new(LayerZeroRpcConfig {
@@ -895,6 +909,8 @@ mod tests {
             .await
             .expect("live oft observe");
         assert!(facts.len() >= 2);
+        let request = server.await.unwrap();
+        assert!(request.starts_with("GET /v1/messages/tx/aaaa"), "{request}");
     }
 
     #[tokio::test]
@@ -1037,11 +1053,14 @@ mod tests {
             hex_body(&evm_address_to_bytes32(&parse_evm_address(OFT).unwrap()))
         );
         let rcv = format!(
-            "{{\"address\":\"{oft_l}\",\"topics\":[\"{}\",\"{}\",\"{}\"],\"data\":\"0x{}{}\"}}",
-            hex_encode_prefixed(&keccak256(b"OFTReceived(bytes32,uint32,address,uint256)")),
+            "{{\"address\":\"{oft_l}\",\"topics\":[\"{}\",\"{}\",\"{}\"],\"data\":\"0x{}{}{}\"}}",
+            hex_encode_prefixed(&keccak256(
+                b"OFTReceived(bytes32,uint32,address,uint256,uint256)"
+            )),
             hex_encode_prefixed(&guid()),
             hex_encode_prefixed(&evm_address_to_bytes32(&TO)),
             word_u(STELLAR_TESTNET_EID.into()),
+            word_u(amount),
             word_u(amount)
         );
         // Another packet to the same OFT is delivered first in the same transaction.
@@ -1102,7 +1121,26 @@ mod tests {
     async fn observe_delivered(
         rpc: Option<impl Fn(&str) -> String + Send + 'static>,
     ) -> Vec<RailFact> {
-        let scan = scan_body();
+        observe_scan(scan_body(), rpc).await.expect("observe")
+    }
+
+    #[tokio::test]
+    async fn scan_record_must_name_this_source_transaction() {
+        let rpc = || Some(eth_mock(receipt(AMT.into())));
+        let other = scan_body().replace("0xaaaa", "0xbbbb");
+        assert!(matches!(
+            observe_scan(other, rpc()).await,
+            Err(DomainError::Unavailable)
+        ));
+        let unnamed = scan_body().replace(r#""txHash":"0xaaaa","#, "");
+        let f = observe_scan(unnamed, rpc()).await.expect("observe");
+        assert!(!has_credit(&f), "{f:?}");
+    }
+
+    async fn observe_scan(
+        scan: String,
+        rpc: Option<impl Fn(&str) -> String + Send + 'static>,
+    ) -> Result<Vec<RailFact>, DomainError> {
         let scan_url = serve(move |_| scan.clone()).await;
         let sepolia_rpc_url = match rpc {
             Some(h) => serve(h).await,
@@ -1131,7 +1169,6 @@ mod tests {
             observed_at: "2026-12-18T12:00:00Z".to_owned(),
         })
         .await
-        .expect("observe")
     }
 
     fn has_credit(f: &[RailFact]) -> bool {

@@ -11,7 +11,7 @@ import { OutcomeFlow } from "../src/ui/home/outcome-flow";
 import { Card, Feature, RouteTable } from "../src/ui/home/sections";
 
 export const metadata: Metadata = {
-  title: "One treasury. Multiple chains. Verify every outcome. | Orbitra",
+  title: "One treasury. Multiple chains. Verify every outcome. | Tallyrail",
   description: "Know where every payment went, even when a deposit fails.",
   alternates: { canonical: getCanonicalUrl("/") },
 };
@@ -125,7 +125,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <div className="marquee" role="region" aria-label="Infrastructure Orbitra works with">
+      <div className="marquee" role="region" aria-label="Infrastructure Tallyrail works with">
         <div className="marquee-track">
           {[0, 1].map((k) =>
             RAILS.map((r) => (
@@ -146,7 +146,7 @@ export default function HomePage() {
               A transfer can arrive before the job is done.
             </h2>
             <p>
-              Funds landing is only half of a transfer. Orbitra tracks each asset, waits for proof of delivery and tells you clearly what you can still do if something fails.
+              Funds landing is only half of a transfer. Tallyrail tracks each asset, waits for proof of delivery and tells you clearly what you can still do if something fails.
             </p>
           </div>
           <div className="grid g3">
@@ -157,7 +157,7 @@ export default function HomePage() {
           <div className="outcome-story">
             <h3>When a deposit fails.</h3>
             <p>
-              The bridge can succeed and the deposit can still fail. On supported routes, Orbitra keeps the funds set aside for the rightful recipient until they are retried or reclaimed.
+              The bridge can succeed and the deposit can still fail. On supported routes, Tallyrail keeps the funds set aside for the rightful recipient until they are retried or reclaimed.
             </p>
             <OutcomeFlow />
             <Link href="/demo" className="textlink">
@@ -259,7 +259,7 @@ export default function HomePage() {
             <div className="between wraprow" style={{ gap: 28 }}>
               <div>
                 <div className="eyebrow">Get started</div>
-                <h2>Build with Orbitra.</h2>
+                <h2>Build with Tallyrail.</h2>
                 <p style={{ marginTop: 10, fontSize: 16 }}>
                   Start with the versioned SDK. Testnet assets only, and not yet independently audited.
                 </p>

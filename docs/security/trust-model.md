@@ -1,6 +1,6 @@
 # Trust model
 
-Orbitra treats browser requests, server API projections, and unfinalized RPC reads as untrusted until matched against finalized on-chain proofs.
+Tallyrail treats browser requests, server API projections, and unfinalized RPC reads as untrusted until matched against finalized on-chain proofs.
 
 ## Prerequisites
 

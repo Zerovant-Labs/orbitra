@@ -35,7 +35,7 @@ function Logo() {
     <Link href="/" className="brand">
       <span className="mark" aria-hidden="true" />
       <span>
-        orbitra<span className="accent">.</span>
+        tallyrail<span className="accent">.</span>
       </span>
     </Link>
   );
@@ -169,7 +169,7 @@ export function PublicShell({ children, mode, navItems, footerGroups, docLinks }
 
       <dialog ref={dialogRef} id="public-menu" aria-labelledby="public-menu-title">
         <div className="dialog-head between">
-          <h3 id="public-menu-title">Navigate Orbitra</h3>
+          <h3 id="public-menu-title">Navigate Tallyrail</h3>
           <button
             type="button"
             className="btn icon ghost"

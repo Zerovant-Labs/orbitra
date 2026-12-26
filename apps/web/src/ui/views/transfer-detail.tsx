@@ -89,6 +89,15 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
     const poll = window.setInterval(() => void refreshIfIntentChanged(intentId, watchedStatus, watchedRevision), 8_000);
     return () => window.clearInterval(poll);
   }, [intentId, watchedStatus, watchedRevision, refreshIfIntentChanged]);
+  // QuoteClock ticks by itself; re-render the page at expiry too, so the dispatch button closes with it.
+  const quoteExpiresAt = bundle?.quoteExpiresAt;
+  const [, setExpiredQuote] = useState<string>();
+  useEffect(() => {
+    const left = quoteSecondsLeft(quoteExpiresAt, Date.now());
+    if (!left) return;
+    const timer = window.setTimeout(() => setExpiredQuote(quoteExpiresAt), left * 1000);
+    return () => window.clearTimeout(timer);
+  }, [quoteExpiresAt]);
   const title = "Transfer details";
   const description = "Follow source finality, receipt and destination action separately.";
   const back = (
@@ -244,7 +253,7 @@ export function TransferDetailView({ intentId }: { intentId: string }) {
         {routeMeta.requiresSepoliaErc20Approve ? (
           <AlertBox
             title="Inbound CCTP ERC-20 approve pre-step"
-            desc="When preparing DISPATCH on cctp-sepolia-stellar-usdc-v1, if Sepolia USDC allowance for SEPOLIA_MESSENGER is below gross, the first preparation returns Phase::Approve. Sign approve in your Sepolia wallet, then prepare DISPATCH again to run depositForBurnWithHook."
+            desc="If your Sepolia USDC allowance for the CCTP messenger is below the amount, the first preparation asks your Sepolia wallet for an approval. Sign it, then prepare again to send the burn (depositForBurnWithHook)."
             tone="warn"
           />
         ) : null}

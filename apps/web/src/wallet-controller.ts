@@ -636,10 +636,10 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
             const wcInstance = new wc.WalletConnectModule({
               projectId: desiredWcProjectId,
               metadata: {
-                name: "Orbitra",
+                name: "Tallyrail",
                 description: "Policy-controlled cross-chain treasury infrastructure",
                 url: origin,
-                icons: [`${origin}/brand/orbitra-mark.svg`],
+                icons: [`${origin}/brand/tallyrail-mark.svg`],
               },
               allowedChains: [wc.WalletConnectTargetChain.TESTNET],
               signClientOptions: { customStoragePrefix: "orbitra-wc" },

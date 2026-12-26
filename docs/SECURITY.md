@@ -1,6 +1,6 @@
 # Security Model
 
-Orbitra is an **testnet release that is not audited** on Stellar Testnet and Ethereum Sepolia. It handles test assets only. There is no mainnet deployment, no independent audit, and no support for real-value funds. Boundaries and open items are listed in [LIMITATIONS.md](LIMITATIONS.md). To report a vulnerability, follow the root [SECURITY.md](../SECURITY.md).
+Tallyrail is an **testnet release that is not audited** on Stellar Testnet and Ethereum Sepolia. It handles test assets only. There is no mainnet deployment, no independent audit, and no support for real-value funds. Boundaries and open items are listed in [LIMITATIONS.md](LIMITATIONS.md). To report a vulnerability, follow the root [SECURITY.md](../SECURITY.md).
 
 ## Authority model
 
@@ -51,7 +51,7 @@ A projection can be wrong or stale; it can never create spend permission or fabr
 | Stellar and Sepolia RPC providers | Honest read responses used by the indexer and API. The indexer does not make a provider response authoritative over chain state |
 | Operators and admins | Hold signing keys for the testnet deployment |
 
-A failed destination action is not a reversed bridge transfer. Orbitra can only return funds that arrived in its own vault claim. It cannot recover a message stuck inside a provider.
+A failed destination action is not a reversed bridge transfer. Tallyrail can only return funds that arrived in its own vault claim. It cannot recover a message stuck inside a provider.
 
 ## Known security limitations
 
@@ -69,7 +69,7 @@ A failed destination action is not a reversed bridge transfer. Orbitra can only 
 - Harness scripts read keys from environment variables or the `stellar keys` store, and these must never be committed. `.env.example` contains placeholders only.
 - `scripts/scan-secrets.sh` (gitleaks) runs as part of release checks.
 - Logs and API errors must not include secrets. Error envelopes carry a `traceId` instead of internals.
-- Test funds only. Do not send real-value assets to any Orbitra address.
+- Test funds only. Do not send real-value assets to any Tallyrail address.
 
 ## Web and API hardening in the repository
 

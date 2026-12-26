@@ -15,13 +15,12 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { SEPOLIA_RPC_URL, SOROBAN_RPC_URL } from "./submit-xdr.ts";
 
-const RPC_URL = "https://soroban-testnet.stellar.org";
-const SEPOLIA_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
 /** The rail whose USDC token the treasury is funded with. */
 export const CCTP_REFERENCE_RAIL =
   process.env.NEXT_PUBLIC_ORBITRA_CCTP_REFERENCE_RAIL ||
-  "CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T";
+  "CBXZQJMBIZ5XTGURQMESQWF3GAU6J6AB4ESGMVWE45JK4CAEEXDLMYAS";
 
 /** Signs with the wallet and returns the signed envelope. */
 export type SignXdr = (unsignedXdr: string) => Promise<string>;
@@ -45,10 +44,10 @@ export function usdcToAtomic(value: string): bigint {
   return atomic;
 }
 
-const server = () => new rpc.Server(RPC_URL);
+const server = () => new rpc.Server(SOROBAN_RPC_URL);
 
 async function build(source: string, operation: xdr.Operation) {
-  const account = await server().getAccount(source);
+  const account = source === NO_SOURCE ? new Account(source, "0") : await server().getAccount(source);
   return new TransactionBuilder(new Account(account.accountId(), account.sequenceNumber()), {
     fee: BASE_FEE,
     networkPassphrase: Networks.TESTNET,
@@ -91,6 +90,25 @@ export interface RailStatus {
   balance: bigint;
 }
 
+/** The vault sits at rail config bytes 28..48 of `CONFIG_LEN` 196 (rail-cctp). */
+function vaultOf(config: Uint8Array): string {
+  if (config.length !== 196) throw new Error("Unexpected rail config length.");
+  return `0x${Buffer.from(config.subarray(28, 48)).toString("hex")}`;
+}
+
+// Simulation-only source: reads need no funded account or signature.
+const NO_SOURCE = StrKey.encodeEd25519PublicKey(Buffer.alloc(32));
+
+/** The Sepolia vault of the treasury's own CCTP rail, as the API resolves it. null = none; throws when unreadable. */
+export async function treasuryVault(treasury: string): Promise<string | null> {
+  const cctp = (scValToNative(await read(NO_SOURCE, treasury, "rails")) as { cctp?: string | null }).cctp;
+  if (!cctp) return null;
+  const config = scValToNative(await read(NO_SOURCE, cctp, "config")) as Uint8Array;
+  const vault = vaultOf(config);
+  // As `vault_from_config`: a zero vault (28..48) or deposit (48..68) means the rail names none.
+  return config.subarray(28, 48).some(Boolean) && config.subarray(48, 68).some(Boolean) ? vault : null;
+}
+
 /** Whether the vault named in rail config bytes 28..48 answers `sourceTreasury()` with this treasury. */
 export async function vaultServes(
   config: Uint8Array,
@@ -98,7 +116,7 @@ export async function vaultServes(
   url = SEPOLIA_RPC_URL,
   send: typeof fetch = fetch
 ): Promise<boolean> {
-  const vault = `0x${Buffer.from(config.subarray(28, 48)).toString("hex")}`;
+  const vault = vaultOf(config);
   const res = await send(url, {
     method: "POST",
     headers: { "content-type": "application/json" },

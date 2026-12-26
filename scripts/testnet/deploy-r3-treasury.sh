@@ -1,18 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Orbitra R3 Isolated Treasury & Rail Adapter Deployer
+# Tallyrail R3 Isolated Treasury & Rail Adapter Deployer
 # - Dry-run by default (pass --execute to broadcast Soroban transactions and write R3 manifest)
 # - Supports deterministic precomputation (--precompute-only) for cross-chain Sepolia pairing
 # - Deploys isolated TreasuryPolicy + optional isolated rail-cctp / rail-layerzero / rail-axelar
-# - NEVER mutates config/testnet.manifest.json (R2.1) or evidence/lead/
+# - Testnet only: refuses any other network passphrase or RPC host, dry runs included
+# - NEVER writes config/testnet.manifest.json (app), config/testnet.r2.1.manifest.json or evidence/lead/
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd -P)"
 
-FROZEN_R2_1_MANIFEST="${REPO_ROOT}/config/testnet.manifest.json"
+APP_MANIFEST="${REPO_ROOT}/config/testnet.manifest.json"
+FROZEN_R2_1_MANIFEST="${REPO_ROOT}/config/testnet.r2.1.manifest.json"
 FROZEN_R2_1_POLICY="CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ"
 FROZEN_EVIDENCE_DIR="${REPO_ROOT}/evidence/lead"
+TESTNET_PASSPHRASE="Test SDF Network ; September 2015"
+# LayerZero and Axelar sets deployed 2026-12-25 that neither manifest names.
+ISOLATED_DEPLOYED_IDS=(
+  CBUJO53ERDZSNGUIDA6NZ3TCGSEUNE6GMZBKLR3E25HG2DKWVX7MSYCC CC5KYOMARTCLMO3D52LRDZNXOCXGNU6YAMSVSNNO2QOVCDGXBXWLVZDD
+  CBVS44AT2ZSSGX473ZEHP3SOFU6DC7ISWRNP2J7MT3MRY5ZJ7XZXY5KO 0x1607b2D4711bDf78B1A7566FE62d69B2d181Ad96
+  CCWKONMYEMDF7N5TDNHWB6CBUMJRDF3HPG43POOMSBF2DKWA47TOMQOX CD66YZDOIBTGKN3ADUWWTQDH3H3MQ3VENUUJV2F77QEK66QI5T3GMM27
+  CBDEHONV64PFY7NL3E27WNSLVKDGAZ4L7X6E7LZIH3P4TGOIUZBRUL2U 0x2f8019418101851d400B7dF352040E9d65F81D0b
+)
 DEFAULT_XLM_SAC="CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
 DEFAULT_LZ_ENDPOINT="CALTBA5S6GRJEHAXFP45LGGLKWWAF7HTZCPNUBUJF2HWWRRLQNV35AIV"
 DEFAULT_AXELAR_PROVIDER="CC7LAC4S7KAPIM26WKWFSOXWLNLSG7EXTC2EVY2H2UPKSTX3Z2A7M5YP"
@@ -23,7 +33,7 @@ TREASURY_ID=""
 TREASURY_ROLE="isolated-r3-treasury"
 NETWORK="${STELLAR_NETWORK:-testnet}"
 RPC_URL="${ORBITRA_SOROBAN_RPC_URL:-https://soroban-testnet.stellar.org}"
-NETWORK_PASSPHRASE="${STELLAR_NETWORK_PASSPHRASE:-Test SDF Network ; September 2015}"
+NETWORK_PASSPHRASE="${STELLAR_NETWORK_PASSPHRASE:-$TESTNET_PASSPHRASE}"
 SOURCE_ACCOUNT="${ORBITRA_STELLAR_SOURCE_ALIAS:-}"
 
 ADMINS_JSON="${ORBITRA_R3_ADMINS_JSON:-}"
@@ -162,11 +172,15 @@ resolve_abs_path() {
 guard_immutable_paths() {
   local target="$1"
   [[ -z "$target" ]] && return 0
-  local abs_target abs_r21 abs_evidence
+  local abs_target abs_app abs_r21 abs_evidence
   abs_target="$(resolve_abs_path "$target")"
+  abs_app="$(resolve_abs_path "$APP_MANIFEST")"
   abs_r21="$(resolve_abs_path "$FROZEN_R2_1_MANIFEST")"
   abs_evidence="$(resolve_abs_path "$FROZEN_EVIDENCE_DIR")"
 
+  if [[ "$abs_target" == "$abs_app" ]]; then
+    die "Refusing to write to the app manifest: $abs_app"
+  fi
   if [[ "$abs_target" == "$abs_r21" ]]; then
     die "Refusing to write to frozen R2.1 manifest: $abs_r21"
   fi
@@ -228,8 +242,8 @@ validate_json_address_array() {
 }
 
 load_forbidden_ids() {
-  local forbidden=("$FROZEN_R2_1_POLICY")
-  if [[ -f "$FROZEN_R2_1_MANIFEST" ]]; then
+  local forbidden=("$FROZEN_R2_1_POLICY" "${ISOLATED_DEPLOYED_IDS[@]}")
+  if [[ -f "$APP_MANIFEST" ]]; then
     while IFS= read -r line; do
       [[ -n "$line" && "$line" != "null" ]] && forbidden+=("$line")
     done < <(jq -r '[
@@ -243,7 +257,7 @@ load_forbidden_ids() {
       .contracts.sepolia.referenceDeposit,
       .contracts.sepolia.orbitraTestOft,
       .contracts.sepolia.orbaxInterchainAsset
-    ] | .[]? // empty' "$FROZEN_R2_1_MANIFEST" 2>/dev/null || true)
+    ] | .[]? // empty' "$APP_MANIFEST" "$FROZEN_R2_1_MANIFEST" 2>/dev/null || true)
   fi
   if [[ -f "$MANIFEST_OUT" ]]; then
     while IFS= read -r line; do
@@ -375,6 +389,11 @@ done
 
 require_cmd jq
 [[ -n "$TREASURY_ID" ]] || die "--treasury-id is required (e.g., T1 or T2)"
+# Both checks run in every mode, so a dry run shows the refusal. The URL is not echoed: it can hold an API key.
+[[ "$NETWORK_PASSPHRASE" == "$TESTNET_PASSPHRASE" ]] || \
+  die "Refusing to run: network passphrase is not '${TESTNET_PASSPHRASE}'"
+[[ "$RPC_URL" =~ ^https://soroban-testnet\.stellar\.org(:443)?(/.*)?$ ]] || \
+  die "Refusing to run: RPC host is not on the testnet allowlist (soroban-testnet.stellar.org)"
 guard_immutable_paths "$MANIFEST_OUT"
 guard_immutable_paths "$ENTRY_OUT"
 
@@ -407,6 +426,13 @@ if [[ "$DEPLOY_RAIL_AXELAR" -eq 1 ]]; then
 fi
 
 PREDICTED_POLICY_ID="PENDING_DEPLOYMENT"
+# Rails bind the treasury at construction, so its ID must be known before it is deployed.
+if [[ "$EXECUTE" -eq 1 ]]; then
+  PREDICTED_POLICY_ID="$(stellar contract id wasm --salt "$POLICY_SALT" --source-account "$SOURCE_ACCOUNT" \
+    --rpc-url "$RPC_URL" --network-passphrase "$NETWORK_PASSPHRASE")"
+  validate_stellar_contract_id "$PREDICTED_POLICY_ID" "predicted TreasuryPolicy"
+  assert_not_reused "$PREDICTED_POLICY_ID" "predicted TreasuryPolicy"
+fi
 PREDICTED_CCTP_ID="null"
 PREDICTED_LZ_ID="null"
 PREDICTED_AXELAR_ID="null"
@@ -617,6 +643,8 @@ if [[ "$EXECUTE" -eq 1 ]]; then
     --rails "$SLOTS_JSON" | tail -n1 | tr -d '[:space:]')"
   validate_stellar_contract_id "$DEPLOYED_POLICY_ID" "deployed TreasuryPolicy"
   assert_not_reused "$DEPLOYED_POLICY_ID" "deployed TreasuryPolicy"
+  [[ "$DEPLOYED_POLICY_ID" == "$PREDICTED_POLICY_ID" ]] || \
+    die "TreasuryPolicy ${DEPLOYED_POLICY_ID} is not the ${PREDICTED_POLICY_ID} the rails were bound to"
   ENTRY_STATUS="DEPLOYED"
 else
   DEPLOYED_POLICY_ID="PENDING_DEPLOYMENT"
@@ -768,7 +796,7 @@ if [[ "$EXECUTE" -eq 1 ]]; then
           evm: { network: "sepolia", chain_id: 11155111 }
         },
         r2_1_provenance: {
-          source_manifest: "config/testnet.manifest.json",
+          source_manifest: "config/testnet.r2.1.manifest.json",
           evidence_dir: "evidence/lead/",
           status: "FROZEN_DO_NOT_MUTATE",
           treasury_policy: $r21_policy

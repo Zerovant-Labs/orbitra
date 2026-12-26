@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 666" width="800" height="666" role="img" aria-labelledby="t d">
-<title id="t">Orbitra network topology</title>
+<title id="t">Tallyrail network topology</title>
 <desc id="d">Stellar Testnet and Ethereum Sepolia connected by three providers: Circle CCTP V2, LayerZero V2 and Axelar ITS. Outbound routes are dispatched by the TreasuryPolicy contract through rail contracts; inbound CCTP USDC is assisted funding.</desc>
 <style>
   .bg{fill:#f7f7f7}.surface{fill:#fefefe}.t{fill:#2c2c2e}.m{fill:#616165}

@@ -47,7 +47,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-01",
     route: "/",
-    title: "One treasury. Multiple chains. Verify every outcome. | Orbitra",
+    title: "One treasury. Multiple chains. Verify every outcome. | Tallyrail",
     description: "Know where every payment went, even when a deposit fails.",
     h1: "One treasury. Multiple chains. Verify every outcome.",
     lead: "Know where every payment went, even when a deposit fails.",
@@ -57,7 +57,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
       "From intent to verified outcome.",
       "Three protocols, four directed routes.",
       "Inspect the evidence.",
-      "Build with Orbitra.",
+      "Build with Tallyrail.",
     ],
     requiredControls: [
       { label: "Try the demo · No wallet", href: "/judge" },
@@ -68,7 +68,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-02",
     route: "/product",
-    title: "One treasury. Multiple chains. | Orbitra",
+    title: "One treasury. Multiple chains. | Tallyrail",
     description: "See balances, approve proposals and reconcile each outcome.",
     h1: "One treasury. Multiple chains.",
     lead: "See balances, approve proposals and reconcile each outcome.",
@@ -79,7 +79,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-03",
     route: "/how-it-works",
-    title: "Follow a transfer | Orbitra",
+    title: "Follow a transfer | Tallyrail",
     description: "A signature starts a process. Final records show where it ended.",
     h1: "Follow a transfer",
     lead: "A signature starts a process. Final records show where it ended.",
@@ -90,7 +90,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-04",
     route: "/integrations",
-    title: "Supported routes | Orbitra",
+    title: "Supported routes | Tallyrail",
     description: "Check the asset, direction and evidence before you send.",
     h1: "Supported routes",
     lead: "Check the asset, direction and evidence before you send.",
@@ -104,7 +104,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-05",
     route: "/security",
-    title: "Who can move funds? | Orbitra",
+    title: "Who can move funds? | Tallyrail",
     description: "Wallet owners sign. Contracts check treasury permissions. Recovery depends on the route.",
     h1: "Who can move funds?",
     lead: "Wallet owners sign. Contracts check treasury permissions. Recovery depends on the route.",
@@ -115,9 +115,9 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-06",
     route: "/developers",
-    title: "Build with Orbitra | Orbitra",
+    title: "Build with Tallyrail | Tallyrail",
     description: "Request a quote, prepare a transfer and inspect its receipt with the SDK.",
-    h1: "Build with Orbitra",
+    h1: "Build with Tallyrail",
     lead: "Request a quote, prepare a transfer and inspect its receipt with the SDK.",
     orderedRegions: ["Quickstart", "API", "Events", "Examples", "Source"],
     requiredControls: [{ label: "Open API reference", href: "/docs/developers/api-reference" }],
@@ -126,7 +126,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-07",
     route: "/demo",
-    title: "Inspect a testnet settlement | Orbitra",
+    title: "Inspect a testnet settlement | Tallyrail",
     description: "Follow a recorded transaction from approval through final receipt.",
     h1: "Inspect a testnet settlement",
     lead: "Follow a recorded transaction from approval through final receipt.",
@@ -137,7 +137,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-08",
     route: "/status",
-    title: "Service status | Orbitra",
+    title: "Service status | Tallyrail",
     description: "Each result includes its last observation. Unknown means we lack recent evidence.",
     h1: "Service status",
     lead: "Each result includes its last observation. Unknown means we lack recent evidence.",
@@ -148,9 +148,9 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-09",
     route: "/docs",
-    title: "Orbitra documentation | Orbitra",
+    title: "Tallyrail documentation | Tallyrail",
     description: "Learn how authorization, delivery and recovery work on testnet.",
-    h1: "Orbitra documentation",
+    h1: "Tallyrail documentation",
     lead: "Learn how authorization, delivery and recovery work on testnet.",
     orderedRegions: ["Search", "Quickstart", "Concepts", "Integrations", "Operators"],
     requiredControls: [{ label: "Start building", href: "/docs/getting-started/quickstart" }],
@@ -159,10 +159,10 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-10",
     route: "/about",
-    title: "About Orbitra | Orbitra",
-    description: "Orbitra is built by Zerovant Labs, an independent project.",
-    h1: "About Orbitra",
-    lead: "Orbitra is built by Zerovant Labs, an independent project.",
+    title: "About Tallyrail | Tallyrail",
+    description: "Tallyrail is built by Zerovant Labs, an independent project.",
+    h1: "About Tallyrail",
+    lead: "Tallyrail is built by Zerovant Labs, an independent project.",
     orderedRegions: ["Purpose", "Contributors", "Attribution"],
     requiredControls: [{ label: "Explore the product", href: "/product" }],
     expectedStatus: 200,
@@ -170,7 +170,7 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-11",
     route: "/privacy",
-    title: "Privacy | Orbitra",
+    title: "Privacy | Tallyrail",
     description: "We process wallet addresses and transaction references to reconcile testnet activity.",
     h1: "Privacy",
     lead: "We process wallet addresses and transaction references to reconcile testnet activity.",
@@ -181,10 +181,10 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-12",
     route: "/terms",
-    title: "Testnet terms | Orbitra",
-    description: "Use test tokens only. Transfers may be irreversible. Orbitra has not been audited.",
+    title: "Testnet terms | Tallyrail",
+    description: "Use test tokens only. Transfers may be irreversible. Tallyrail has not been audited.",
     h1: "Testnet terms",
-    lead: "Use test tokens only. Transfers may be irreversible. Orbitra has not been audited.",
+    lead: "Use test tokens only. Transfers may be irreversible. Tallyrail has not been audited.",
     orderedRegions: ["Eligibility", "Risks", "Third parties", "Contact"],
     requiredControls: [{ label: "Read limitations", href: "/docs/security/limitations" }],
     expectedStatus: 200,
@@ -192,10 +192,10 @@ const PUBLIC_ROUTE_SPECS: readonly PublicRouteSpec[] = [
   {
     id: "UI-13",
     route: "/nonexistent-orbitra-page",
-    title: "Page unavailable | Orbitra",
-    description: "Check the address or return to Orbitra.",
+    title: "Page unavailable | Tallyrail",
+    description: "Check the address or return to Tallyrail.",
     h1: "Page unavailable",
-    lead: "Check the address or return to Orbitra.",
+    lead: "Check the address or return to Tallyrail.",
     orderedRegions: ["Navigation", "Help"],
     requiredControls: [{ label: "Return home", href: "/" }],
     expectedStatus: 404,
@@ -290,7 +290,7 @@ describe("E08-A design tokens, safety, and shell", () => {
     }
   });
 
-  test("original Orbitra SVG logo, skip link, header order, and footer groups match specification", () => {
+  test("original Tallyrail SVG logo, skip link, header order, and footer groups match specification", () => {
     const layoutSrc = fs.readFileSync(path.join(WEB_DIR, "app/layout.tsx"), "utf8");
     const shellSrc = fs.readFileSync(path.join(WEB_DIR, "src/ui/public-shell.tsx"), "utf8");
     const brandSrc = fs.readFileSync(path.join(WEB_DIR, "src/brand.ts"), "utf8");

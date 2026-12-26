@@ -795,7 +795,7 @@ async fn t025_loopback_http_health_capabilities_routes_and_auth_fail_closed() {
     assert_eq!(authed.status, StatusCode::OK);
     let body_text = String::from_utf8_lossy(&authed.body);
     assert!(
-        body_text.contains("Orbitra Demo Treasury"),
+        body_text.contains("Tallyrail Demo Treasury"),
         "expected seeded demo treasury in /api/v1/treasuries response, got: {body_text}"
     );
 }
@@ -849,6 +849,7 @@ mod a62 {
 
     fn quote() -> Quote {
         Quote {
+            capacity: None,
             id: QUOTE.to_owned(),
             org_id: ORG_A.to_owned(),
             treasury_id: TREASURY_A.to_owned(),

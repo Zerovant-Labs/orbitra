@@ -5,8 +5,8 @@ import { CCTP_VERIFIED_NOTE } from "../src/cctp-proof";
 import { Icon } from "../src/ui/home/icon";
 
 export const metadata: Metadata = {
-  title: "Page unavailable | Orbitra",
-  description: "Check the address or return to Orbitra.",
+  title: "Page unavailable | Tallyrail",
+  description: "Check the address or return to Tallyrail.",
   robots: {
     index: false,
     follow: false,
@@ -22,7 +22,7 @@ export default function NotFound() {
         </div>
         <div className="eyebrow">404 {"\u00b7"} Page unavailable</div>
         <h1>Page unavailable</h1>
-        <p style={{ margin: "15px auto 24px" }}>Check the address or return to Orbitra.</p>
+        <p style={{ margin: "15px auto 24px" }}>Check the address or return to Tallyrail.</p>
         {getOrbitraMode() === "LOCAL" ? <p className="small">{CCTP_VERIFIED_NOTE} This preview runs on sample data.</p> : null}
         <h2 className="nav-label">Navigation</h2>
         <div className="flex wraprow" style={{ justifyContent: "center" }}>

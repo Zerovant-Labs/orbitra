@@ -1,7 +1,7 @@
 "use client";
 
 /*
- * Orbitra authenticated app shell (reference sidebar / topbar / env bar presentation).
+ * Tallyrail authenticated app shell (reference sidebar / topbar / env bar presentation).
  *
  * Stable API for view authors (import from "../app-shell" inside src/ui/views/*):
  *   AppShellProvider            re-export of the real TreasuryProvider wrapper (controls.tsx)
@@ -453,7 +453,7 @@ export function AppFrame({
             <PageSkeleton label={SCREEN_STATES.loading} stats={pathname === "/app"} />
           ) : loadFailed ? (
             <section className="card stack">
-              <FeedbackBanner stateKey="error" nextStep="The Orbitra service did not answer. Retry or check Service status." />
+              <FeedbackBanner stateKey="error" nextStep="The Tallyrail service did not answer. Retry or check Service status." />
               <div>
                 <Button onClick={() => window.location.reload()}>Try again</Button>
               </div>
@@ -644,7 +644,7 @@ export function AppFrame({
         </main>
       </div>
 
-      {state.toast ? <Toast message={state.toast} onDismiss={clearToast} /> : null}
+      {state.toast ? <Toast message={state.toast} tone={toastTone(state.toast)} onDismiss={clearToast} /> : null}
 
       <Dialog open={pickerOpen} onClose={() => setPickerOpen(false)} title="Switch treasury">
         {state.treasuries.length === 0 ? (
@@ -686,3 +686,4 @@ export function AppFrame({
     </div>
   );
 }
+import { toastTone } from "../toast";

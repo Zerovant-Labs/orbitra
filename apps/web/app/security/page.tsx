@@ -13,7 +13,7 @@ import {
 } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "Who can move funds? | Orbitra",
+  title: "Who can move funds? | Tallyrail",
   description: "Wallet owners sign. Contracts check treasury permissions. Recovery depends on the route.",
   alternates: {
     canonical: getCanonicalUrl("/security"),
@@ -71,7 +71,7 @@ export default function SecurityPage() {
         </div>
 
         <AlertBox title="Not audited · test assets only" tone="warn">
-          Orbitra has not been independently audited. Use dedicated test accounts and valueless test assets only
+          Tallyrail has not been independently audited. Use dedicated test accounts and valueless test assets only
           (testnet USDC, ORBLZ, ORBAX, test XLM, Sepolia ETH). Source transfers may be irreversible, and direct-credit
           routes cannot be reclaimed.
         </AlertBox>

@@ -1,6 +1,6 @@
 # Supported Routes
 
-Orbitra currently supports four directional testnet routes between Stellar Testnet and Ethereum Sepolia. All assets are test assets. Nothing here is mainnet or audited.
+Tallyrail currently supports four directional testnet routes between Stellar Testnet and Ethereum Sepolia. All assets are test assets. Nothing here is mainnet or audited.
 
 ## Read this first
 
@@ -8,6 +8,7 @@ Orbitra currently supports four directional testnet routes between Stellar Testn
 - **Only one route is bidirectional in the sense of USDC:** CCTP, as two separate routes (one per direction). LayerZero and Axelar are Stellar -> Sepolia only.
 - **Outbound and inbound are different products.** Outbound routes are policy-controlled by the Soroban `TreasuryPolicy` contract. Inbound CCTP is assisted funding signed by a Sepolia EOA and never consumes source treasury budget counters.
 - **Recovery exists on exactly one route:** outbound CCTP with action `REFERENCE_DEPOSIT`.
+- **A live reference deposit pays only a linked wallet.** The API requires the beneficiary to be a Sepolia wallet the organization linked by SIWE, at quote, intent, approval, reservation and dispatch (`7f512ba`). The contract checks only the policy allow list. No testnet run of this rule is recorded.
 
 ## Route matrix
 
@@ -41,9 +42,15 @@ Each policy governs one source asset, so the `routes` list of a policy only make
 - **LayerZero OFT (`L06`, `0.1000000 ORBLZ` = `1000000` atomic -> `100000` minted):** dispatch [`8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28`](https://stellar.expert/explorer/testnet/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28) ([LayerZero Scan `DELIVERED`](https://testnet.layerzeroscan.com/tx/8b1691b3bbb3aa99b8edd52b83e83873ff1fd6027f62d56c5d1d3de0f2193c28)) -> Executor `lzReceive` [`0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8`](https://sepolia.etherscan.io/tx/0x44782e940f74876b29f610ade3b908cce39aac163831458ae0981f465e504ff8).
 - **Axelar ITS (`L07`, `1.000000 ORBAX` burned -> `1000000` minted):** dispatch [`a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8`](https://stellar.expert/explorer/testnet/tx/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8) ([Axelarscan](https://testnet.axelarscan.io/gmp/a1210f8e1a73623d9de2b91c8e485608d813a58b30037216e6103b974b4f0ff8)) -> Sepolia mint [`0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3`](https://sepolia.etherscan.io/tx/0xbaced0daf83c0b7bc7ee26d6f2645a55c593619cc85d51699d83ed0a6b02bbe3).
 
-## Current revision (R4 and later)
+## Current revision (after R2.1)
 
-Both CCTP routes have a proof from one CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`): [record](../evidence/e01/testnet/cctp-live.md). New contracts were driven by CLI; the API, indexer and web app were not in the run. LayerZero and Axelar have no proof at the current revision. The `LIVE_VERIFIED` status above and `config/testnet.r2.1.manifest.json` still refer to the R2.1 contracts.
+The `LIVE_VERIFIED` status above and `config/testnet.r2.1.manifest.json` refer to the R2.1 contracts, which the public site uses. `config/testnet.manifest.json` names a newer set ([addresses](reference/contract-addresses.md)). Testnet runs recorded after R2.1, none with a browser extension wallet and none of them on the public site:
+
+- **CCTP, both directions, by CLI** (2026-12-23, source `5567fe0`, contracts of that run): [record](../evidence/e01/testnet/cctp-live.md).
+- **CCTP from the web app** (2026-12-23 to 2026-12-25) with the previous `RailCctp`: [record](testing/web-verification.md).
+- **CCTP on the current `RailCctp`:** one 1 USDC outbound transfer by CLI, [dispatch](https://stellar.expert/explorer/testnet/tx/a2c58c55ea74dac9bc862de4889937c3ab618e5b10c1fe0be7bf44188f5db9d1). No web run through this rail is recorded.
+- **LayerZero from the web app** (2026-12-25 and 2026-12-26, local instance): 10 atomic ORBLZ reached `COMPLETED`; [dispatch](https://stellar.expert/explorer/testnet/tx/8cd281aa87be33e20542072b51796839d8c7722480851f0eb4c99d0429a48087), [delivery](https://sepolia.etherscan.io/tx/0x267973ddd34bae2f7b766187f72aae541dbc61011a73c5c65426ac964bb8b82a).
+- **Axelar from the web app** (same run): 1 atomic ORBAX reached `COMPLETED`; [dispatch](https://stellar.expert/explorer/testnet/tx/59248f05d0acddb1214c7f10ac272baad4a5e050bf2e1820ce2765afea156d52), [delivery](https://sepolia.etherscan.io/tx/0x535c79caeaec0a6316e524668b3a1312a6472f46ce8dc951d1656fa0ea0361bc). Another Axelar intent was delivered but stays `RECONCILIATION_REQUIRED` ([record](testing/web-verification.md#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc)).
 
 On `main`, CCTP and OFT outbound minimums are signed in 6-decimal message units and a changed preparation digest is refused (`AUD-29`, `AUD-30`; [dispositions](LIMITATIONS.md#5-audit-finding-dispositions)). The inbound CCTP quote minimum is in 7-decimal Stellar units (`e4b2096`). The CLI run did not exercise this API code; none of it is proven on a deployed instance.
 

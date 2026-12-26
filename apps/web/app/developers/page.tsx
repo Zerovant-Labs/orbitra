@@ -15,7 +15,7 @@ import {
 } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "Build with Orbitra | Orbitra",
+  title: "Build with Tallyrail | Tallyrail",
   description: "Request a quote, prepare a transfer and inspect its receipt with the SDK.",
   alternates: {
     canonical: getCanonicalUrl("/developers"),
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 
 const QUICKSTART_TS = `import { Orbitra } from "@orbitra/sdk";
 
-// Point ORBITRA_API_URL at a running orbitra-api instance (e.g. https://orbitra.zerovant-labs.tech).
+// Point ORBITRA_API_URL at a running orbitra-api instance (e.g. https://tallyrail.zerovant-labs.tech).
 const client = new Orbitra({ baseUrl: process.env.ORBITRA_API_URL });
 
 const capabilities = await client.capabilities();
@@ -51,7 +51,7 @@ export default function DevelopersPage() {
             <LiveBadge mode={mode} />
           </>
         }
-        title="Build with Orbitra"
+        title="Build with Tallyrail"
         desc="Request a quote, prepare a transfer and inspect its receipt with the SDK. The typed API and clients share one schema."
         actions={
           <>

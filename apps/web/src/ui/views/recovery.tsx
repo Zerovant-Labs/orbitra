@@ -19,7 +19,8 @@ import {
 } from "../../client";
 import { AppFrame, GuardedNotice } from "../app-shell";
 import { AlertBox, Asset, Button, Card, Empty, Icon, Kv, Pill, StatusBadge, Table } from "../primitives";
-import { CAPACITY_REJECTED_REASON, fetchChainTimeMs, fetchVaultClaim, recoveryActions, timelockElapsed, recoveryReason } from "./recovery-model";
+import { treasuryVault } from "../../treasury-setup";
+import { RECOVERY_RPC_URL, claimReasons, claimVaults, fetchChainTimeMs, fetchVaultClaim, hasRemaining, recoveryActions, timelockElapsed } from "./recovery-model";
 
 export function RecoveryView() {
   const { state, guard, prepareIntentOperation, clearToast } = useTreasury();
@@ -46,7 +47,7 @@ export function RecoveryView() {
   const eligible = scoped.filter(
     (i) =>
       supportsVaultRecovery(i.route) &&
-      i.recovery.claims.some((c) => c.state === "RECOVERABLE" && BigInt(c.remaining) > 0n)
+      i.recovery.claims.some((c) => c.state === "RECOVERABLE" && hasRemaining(c.remaining))
   );
   const nonVaultExceptions = scoped.filter(
     (i) =>
@@ -75,6 +76,8 @@ export function RecoveryView() {
     .map((i) => `${i.intent.digest}:${i.recovery.claims.find((c) => c.state === "RECOVERABLE")?.beneficiary}`)
     .join(",");
 
+  const treasuryContract = state.treasuries.find((t) => t.id === state.activeTreasuryId)?.contract;
+
   // Block time and vault claims, re-read every 30s; time advances locally in between.
   useEffect(() => {
     if (noClaims) return;
@@ -84,10 +87,11 @@ export function RecoveryView() {
       const chain = await fetchChainTimeMs();
       anchor = chain === null ? null : { chain, at: performance.now() };
       if (live) setChainNowMs(chain);
+      const vaults = await claimVaults(state.mode, treasuryContract, treasuryVault);
       const entries = await Promise.all(
         claimKeys.split(",").map(async (key) => {
           const [digest, beneficiary] = key.split(":");
-          return [digest, await fetchVaultClaim(digest, beneficiary)] as const;
+          return [digest, await fetchVaultClaim(digest, beneficiary, fetch, RECOVERY_RPC_URL, vaults)] as const;
         })
       );
       if (live) setVaultClaims(Object.fromEntries(entries));
@@ -102,7 +106,7 @@ export function RecoveryView() {
       window.clearInterval(poll);
       window.clearInterval(tick);
     };
-  }, [noClaims, claimKeys]);
+  }, [noClaims, claimKeys, treasuryContract, state.mode]);
 
   return (
     <AppFrame
@@ -127,7 +131,7 @@ export function RecoveryView() {
             <div className="metric">{noClaims ? 0 : eligible.length}</div>
             <div className="metric-foot">
               Funded OrbitraVault claims · effective claim{" "}
-              {noClaims ? "0" : effectiveClaim(eligible.flatMap((i) => i.recovery.claims), activeOrgId).toString()}
+              {noClaims ? "0" : effectiveClaim(eligible.flatMap((i) => i.recovery.claims).filter((c) => hasRemaining(c.remaining)), activeOrgId).toString()}
             </div>
           </Card>
           <Card className="app-stat" aria-labelledby="rec-amount-h">
@@ -175,7 +179,7 @@ export function RecoveryView() {
                   : chainNowMs === null
                     ? "Chain time unavailable"
                     : timelock.countdownLabel;
-              const claims = item.recovery.claims.filter((c) => c.state === "RECOVERABLE" && BigInt(c.remaining) > 0n);
+              const claims = item.recovery.claims.filter((c) => c.state === "RECOVERABLE" && hasRemaining(c.remaining));
               const beneficiary = claims[0].beneficiary;
               const isActor = state.activeAddress.toLowerCase() === beneficiary.toLowerCase();
               const can = recoveryActions({
@@ -184,7 +188,8 @@ export function RecoveryView() {
                 retryAllowed: guardFor("retry", beneficiary).allowed,
                 reclaimAllowed: guardFor("reclaim", beneficiary).allowed,
                 busy,
-                timelockElapsed: elapsed,
+                // LOCAL claims are simulated and have no chain state to confirm.
+                timelockElapsed: state.mode === "LOCAL" ? (elapsed ?? true) : elapsed,
                 capacityRejected: vault?.capacityRejected,
               });
 
@@ -202,7 +207,9 @@ export function RecoveryView() {
                       </Pill>
                     </div>
                   </div>
-                  <p style={{ marginTop: 12 }}>{vault?.capacityRejected ? CAPACITY_REJECTED_REASON : recoveryReason(item.recovery.reason)}</p>
+                  {claimReasons(vault?.capacityRejected, item.recovery.reason).map((reason) => (
+                    <p key={reason} style={{ marginTop: 12 }}>{reason}</p>
+                  ))}
                   <div className="grid g2" style={{ marginTop: 12, columnGap: 28 }}>
                     <div>
                       {claims.map((claim) => (
@@ -239,6 +246,9 @@ export function RecoveryView() {
                       </Kv>
                     </div>
                   </div>
+                  {state.mode !== "LOCAL" && elapsed === null ? (
+                    <p className="small" role="status">Retry and Reclaim stay off until the vault claim and chain time are read.</p>
+                  ) : null}
                   <div className="flex wraprow" style={{ marginTop: 16 }}>
                     <Link href={`/app/transfers/${item.intent.id}`} className="btn">View evidence</Link>
                     <Button

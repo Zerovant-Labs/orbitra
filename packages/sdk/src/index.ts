@@ -111,7 +111,7 @@ export class OrbitraUnavailableError extends OrbitraError {
   override readonly code: "DEPENDENCY_UNAVAILABLE" = "DEPENDENCY_UNAVAILABLE";
 
   constructor(
-    message = "Orbitra SDK operations are unavailable.",
+    message = "Tallyrail SDK operations are unavailable.",
     nextStep = "Check status before continuing.",
     traceId = ZERO_TRACE_ID,
     status = 503,
@@ -521,7 +521,7 @@ export class Orbitra {
         throw new OrbitraError(400, {
           code: "INVALID_REQUEST",
           message: `Operation ${spec.op} requires X-Orbitra-CSRF.`,
-          nextStep: "Configure csrf on Orbitra or pass X-Orbitra-CSRF in headers.",
+          nextStep: "Configure csrf on Tallyrail or pass X-Orbitra-CSRF in headers.",
           retryable: false,
           traceId: ZERO_TRACE_ID,
         });
@@ -567,7 +567,7 @@ export class Orbitra {
             continue;
           }
         }
-        const reason = err instanceof Error && err.message.length > 0 ? err.message : "Orbitra transport failed.";
+        const reason = err instanceof Error && err.message.length > 0 ? err.message : "Tallyrail transport failed.";
         throw new OrbitraUnavailableError(reason);
       }
       clearTimeout(timer);
@@ -585,7 +585,7 @@ export class Orbitra {
             continue;
           }
         }
-        throw new OrbitraUnavailableError("Failed to read Orbitra response body.");
+        throw new OrbitraUnavailableError("Failed to read Tallyrail response body.");
       }
 
       let parsed: unknown;
@@ -594,7 +594,7 @@ export class Orbitra {
       } catch {
         if (status === 503) {
           throw new OrbitraUnavailableError(
-            "Orbitra returned malformed 503 response.",
+            "Tallyrail returned malformed 503 response.",
             undefined,
             ZERO_TRACE_ID,
             503,
@@ -603,7 +603,7 @@ export class Orbitra {
         }
         throw new OrbitraError(
           status,
-          fallbackErrorForStatus(status, "Invalid JSON payload received from Orbitra API."),
+          fallbackErrorForStatus(status, "Invalid JSON payload received from Tallyrail API."),
           retryAfterSeconds,
         );
       }
@@ -2271,3 +2271,4 @@ export function assertSandboxRequest(url: string, headers: Record<string, string
 }
 
 export { reserveSigningHash } from "./reserve.ts";
+export * from "./settlement.ts";

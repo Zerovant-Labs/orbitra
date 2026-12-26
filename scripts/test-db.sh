@@ -259,8 +259,8 @@ fi
 
 sql_stdin orbitra_verify <<'SQL' >/dev/null
 INSERT INTO orb_organization (id, name, created_at) VALUES
-  ('11111111-1111-4111-8111-111111111111', 'Orbitra RLS Tenant A', '2026-01-01T00:00:00Z'),
-  ('22222222-2222-4222-8222-222222222222', 'Orbitra RLS Tenant B', '2026-01-01T00:01:00Z');
+  ('11111111-1111-4111-8111-111111111111', 'Tallyrail RLS Tenant A', '2026-01-01T00:00:00Z'),
+  ('22222222-2222-4222-8222-222222222222', 'Tallyrail RLS Tenant B', '2026-01-01T00:01:00Z');
 
 BEGIN;
 SET LOCAL ROLE orbitra_runtime;

@@ -1,26 +1,26 @@
-# Orbitra documentation
+# Tallyrail documentation
 
-Orbitra is policy-controlled, recoverable cross-chain treasury settlement on Stellar Testnet and Ethereum Sepolia. It runs on testnet and is not audited; see [Limitations](LIMITATIONS.md).
+Tallyrail is policy-controlled, recoverable cross-chain treasury settlement on Stellar Testnet and Ethereum Sepolia. It runs on testnet and is not audited; see [Limitations](LIMITATIONS.md).
 
-![Orbitra](assets/hero/orbitra-hero.svg)
+![Tallyrail](assets/hero/tallyrail-hero.svg)
 
 ## Product demo preview
 
-Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), recorded 2026-12-24 from a local build in testnet mode: the policy preview (simulated), the signed-in workspace, then recorded testnet transfers, a reclaim, and the explorers.
+Demo (`2:48`, 1080p, light theme, machine voice, burned-in and `.srt` captions), recorded 2026-12-26 on local testnet instances. Signed-in screens show real testnet records, signed in with a scripted wallet; the policy walkthrough is simulated; the settlement case is a recorded replay.
 
 <p align="center">
-<a href="assets/demo/Orbitra-Product-Demo.mp4" title="Open full 1080p narrated demo video">
-  <img src="assets/demo/orbitra-demo-preview.gif" alt="Orbitra product demo animated preview" width="100%">
+<a href="assets/demo/Tallyrail-Demo.mp4" title="Open the narrated demo video">
+  <img src="assets/demo/tallyrail-demo-preview.gif" alt="Tallyrail demo animated preview" width="100%">
 </a>
 </p>
 
-- **Video file:** [Orbitra-Product-Demo.mp4](assets/demo/Orbitra-Product-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Orbitra-Product-Demo.mp4))
-- **Subtitles:** [Orbitra-Product-Demo.srt](assets/demo/Orbitra-Product-Demo.srt)
+- **Video (MP4):** [assets/demo/Tallyrail-Demo.mp4](assets/demo/Tallyrail-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Tallyrail-Demo.mp4))
+- **Subtitles (`.srt`):** [assets/demo/Tallyrail-Demo.srt](assets/demo/Tallyrail-Demo.srt)
 
 ## Reading order
 
-1. [Interactive demo](https://orbitra.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.
-2. [Product overview](PRODUCT.md) and [use cases](USE_CASES.md) - what Orbitra is, who it is for and what has been validated.
+1. [Interactive demo](https://tallyrail.zerovant-labs.tech/demo) and [demo guide](DEMO.md) - inspect recorded testnet transactions without a funded wallet; fixture replay is labelled separately.
+2. [Product overview](PRODUCT.md) and [use cases](USE_CASES.md) - what Tallyrail is, who it is for and what has been validated.
 3. [Built with Stellar](../README.md#built-with-stellar) - concrete technologies and implementation paths.
 4. [Architecture](ARCHITECTURE.md) - components and trust boundaries.
 5. [Treasury policies](TREASURY_POLICIES.md) and [Agent delegation](AGENT_DELEGATION.md) - how movement is controlled.
@@ -32,7 +32,7 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 
 | Page | Description |
 | :--- | :--- |
-| [Introduction](getting-started/overview.md) | Short overview of Orbitra. |
+| [Introduction](getting-started/overview.md) | Short overview of Tallyrail. |
 | [Quickstart](getting-started/quickstart.md) | First API calls against a local or testnet stack. |
 | [Testnet setup](getting-started/testnet-setup.md) | Accounts, assets and configuration for testnet. |
 | [User guide](USER_GUIDE.md) | Step-by-step workflow and which surface (UI, API, SDK, contract) does what. |
@@ -65,6 +65,8 @@ Walkthrough (`2:45`, 1080p, light theme, machine voice and `.srt` captions), rec
 | [Settlement](SETTLEMENT.md) | State machine, delivery versus settlement, reconciliation. |
 | [Settlement and recovery concepts](concepts/settlement-and-recovery.md) | Vault claim summary. |
 | [Recovery](RECOVERY.md) | Retry, reclaim, timelock and replay protection. |
+| [Public settlement receipt](SETTLEMENT_RECEIPT.md) | Read-only receipt and deposit preflight contract. Checked locally, not on the public site. |
+| [Full Orbit disclosure](FULL_ORBIT_DISCLOSURE.md) | Event facts and what changed since the earlier snapshot. |
 | [Money, fees and finality](concepts/money-fees-and-finality.md) | Atomic units, precision and fee rules. |
 
 ## Developers

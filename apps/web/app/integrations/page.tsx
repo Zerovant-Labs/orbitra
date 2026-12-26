@@ -26,7 +26,7 @@ import {
 } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "Supported routes | Orbitra",
+  title: "Supported routes | Tallyrail",
   description: "Check the asset, direction and evidence before you send.",
   alternates: {
     canonical: getCanonicalUrl("/integrations"),

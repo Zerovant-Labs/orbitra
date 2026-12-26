@@ -4,7 +4,7 @@ import { LegalPage } from "../../src/ui/marketing/legal-page";
 import { LiveBadge, Pill } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "Privacy | Orbitra",
+  title: "Privacy | Tallyrail",
   description: "We process wallet addresses and transaction references to reconcile testnet activity.",
   alternates: {
     canonical: getCanonicalUrl("/privacy"),
@@ -31,7 +31,7 @@ export default function PrivacyPage() {
       sections={[
         [
           "Data",
-          "Orbitra uses connected wallet addresses, account permissions, challenge proofs, and transaction references to show testnet activity. Your wallet keeps your signing credentials. We never store KYC documents, use advertising trackers, or load third-party recording scripts. Authenticated sessions use a required __Host-orbitra HttpOnly session cookie.",
+          "Tallyrail uses connected wallet addresses, account permissions, challenge proofs, and transaction references to show testnet activity. Your wallet keeps your signing credentials. We never store KYC documents, use advertising trackers, or load third-party recording scripts. Authenticated sessions use a required __Host-orbitra HttpOnly session cookie.",
         ],
         [
           "Retention",

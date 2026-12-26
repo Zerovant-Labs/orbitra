@@ -1,12 +1,12 @@
 # EVD-09 payroll privacy: amount, timing and graph linkage
 
-**Verdict: NO-GO.** Orbitra makes no anonymity or privacy promise for payroll. Persistent linkage was measured and no independent privacy review exists. Either reason alone blocks a release.
+**Verdict: NO-GO.** Tallyrail makes no anonymity or privacy promise for payroll. Persistent linkage was measured and no independent privacy review exists. Either reason alone blocks a release.
 
 Scope: a synthetic model with a declared baseline. No real employee, payment, network call or contract was used. The numbers describe this model only, not a real payroll.
 
 ## What is public
 
-Stellar states: "Stellar is a public blockchain: every transaction is recorded onchain and visible to anyone." (1) A normal payment therefore shows payer, recipient, amount and time. Role checks in the API (T-B2B12) protect the names and payslips that Orbitra stores. They do not hide the payment itself.
+Stellar states: "Stellar is a public blockchain: every transaction is recorded onchain and visible to anyone." (1) A normal payment therefore shows payer, recipient, amount and time. Role checks in the API (T-B2B12) protect the names and payslips that Tallyrail stores. They do not hide the payment itself.
 
 ## Method
 
@@ -30,7 +30,7 @@ Stellar states: "Stellar is a public blockchain: every transaction is recorded o
 - **Graph.** One later payment to a fixed own address undoes the other measures for that person.
 - **Revocation.** A reader who saw period 0 with names and then lost access still names 64.31% of payments in period 1 and 70.37% in period 11 by amount alone. Revocation stops further reads. It cannot recall what was read.
 
-The two rows at the blind-guess level need hidden amounts, a new address per period and random order together. Orbitra has none of these. The model leaves out payer address, employee count, join and leave dates, fees, network metadata and exchange records, which all add linkage. A low row is not evidence of anonymity.
+The two rows at the blind-guess level need hidden amounts, a new address per period and random order together. Tallyrail has none of these. The model leaves out payer address, employee count, join and leave dates, fees, network metadata and exchange records, which all add linkage. A low row is not evidence of anonymity.
 
 ## Options seen
 

@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { RoutingView } from "../../../src/ui/views/b09";
 
 export const metadata: Metadata = {
-  title: "Routing and providers | Orbitra",
+  title: "Routing and providers | Tallyrail",
   description: "Route comparisons and provider outcome counts.",
   robots: { index: false, follow: false },
 };

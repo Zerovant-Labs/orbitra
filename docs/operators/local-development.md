@@ -1,6 +1,6 @@
 # Local development
 
-Orbitra runs locally in `ORBITRA_MODE=LOCAL` with isolated slot ports and offline fixtures.
+Tallyrail runs locally in `ORBITRA_MODE=LOCAL` with isolated slot ports and offline fixtures.
 
 ## Prerequisites
 

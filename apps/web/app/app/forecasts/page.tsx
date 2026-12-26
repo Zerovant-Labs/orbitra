@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { ForecastsView } from "../../../src/ui/views/c06";
 
 export const metadata: Metadata = {
-  title: "Forecasts | Orbitra",
+  title: "Forecasts | Tallyrail",
   description: "Advisory forecasts and their backtest.",
   robots: { index: false, follow: false },
 };

@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RECLAIM_EXAMPLE } from "../../cctp-proof";
+import { parseReceipt, type SettlementReceipt } from "../../settlement";
+import { RECORDED_REJECTION } from "../../settlement-cases";
 import type { TxCheck } from "../../verify-tx";
+import { SettlementReceiptView } from "./settlement";
 
 const OUTCOME: Record<TxCheck["outcome"], string> = {
   SUCCESS: "Succeeded on chain.",
@@ -17,7 +20,26 @@ export function TxCheckView() {
   const [state, setState] = useState<{ busy?: boolean; error?: string; result?: TxCheck }>({});
   const [copied, setCopied] = useState("");
 
+  // Only a bare (Stellar) hash can have a settlement receipt. A failed read never shows the recorded case.
+  const [settlement, setSettlement] = useState<{ receipt?: SettlementReceipt; unavailable?: boolean }>({});
+  const latest = useRef("");
+
+  async function settle(value: string) {
+    setSettlement({});
+    if (!/^[0-9a-f]{64}$/.test(value)) return;
+    let receipt: SettlementReceipt | null = null;
+    try {
+      const res = await fetch(`/api/v1/public/settlements/${value}`, { signal: AbortSignal.timeout(30_000) });
+      if (res.ok) receipt = parseReceipt(await res.json());
+    } catch {
+      // unreadable is unavailable
+    }
+    if (latest.current === value) setSettlement(receipt ? { receipt } : { unavailable: true });
+  }
+
   async function check(value: string) {
+    latest.current = value.trim().toLowerCase();
+    void settle(latest.current);
     setState({ busy: true });
     setCopied("");
     try {
@@ -52,7 +74,7 @@ export function TxCheckView() {
   }
   return (
     <div className="stack" style={{ maxWidth: 640, paddingTop: 28 }}>
-      <p>Read a testnet transaction from public Stellar Horizon or a Sepolia RPC. A Sepolia hash starts with 0x; a Stellar hash does not.</p>
+      <p>Read a testnet transaction from public Stellar Horizon or a Sepolia RPC. A Sepolia hash starts with 0x; a Stellar hash does not. A Stellar CCTP burn also gets a settlement receipt: delivery, deposit and who holds the money.</p>
       <form
         className="stack no-print"
         onSubmit={(e) => {
@@ -79,6 +101,19 @@ export function TxCheckView() {
           }}
         >
           Check a real example: 1 USDC reclaim
+        </button>{" "}
+        <button
+          type="button"
+          className="btn s"
+          disabled={state.busy}
+          onClick={() => {
+            latest.current = "";
+            setHash("");
+            setState({});
+            setSettlement({ receipt: RECORDED_REJECTION });
+          }}
+        >
+          Open the recorded case (snapshot of {RECORDED_REJECTION.evidence.observedAt?.slice(0, 10)})
         </button>
         <p className="small">
           A Sepolia reclaim by the beneficiary, made through the web app with a scripted wallet. It used a separate low-capacity vault, not
@@ -86,9 +121,21 @@ export function TxCheckView() {
         </p>
       </div>
       <div role="status">
+        {settlement.unavailable ? (
+          <p>
+            <strong>Settlement receipt unavailable.</strong> Nothing is confirmed about delivery or deposit. Do not resend on this basis.
+          </p>
+        ) : null}
+        {settlement.receipt?.evidence.completeness === "UNSUPPORTED" ? (
+          <p>No settlement receipt for this transaction. The single-transaction check is below.</p>
+        ) : null}
         {state.error ? <p>{state.error}</p> : null}
         {r ? <p><strong>{OUTCOME[r.outcome]}</strong></p> : null}
       </div>
+      {settlement.receipt && settlement.receipt.evidence.completeness !== "UNSUPPORTED" ? (
+        <SettlementReceiptView key={`${settlement.receipt.evidence.mode}:${settlement.receipt.source.txHash}`} receipt={settlement.receipt} />
+      ) : null}
+      {r ? <h2>Single transaction</h2> : null}
       {r ? (
         <dl className="small" style={{ overflowWrap: "anywhere" }}>
           <dt>Network</dt>

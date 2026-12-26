@@ -346,7 +346,7 @@ export function WalletPickerBody({
       </div>
 
       <p className="small">
-        Testnet assets only. Orbitra never asks for a seed phrase or secret key, and validates signer and digest before submission.
+        Testnet assets only. Tallyrail never asks for a seed phrase or secret key, and validates signer and digest before submission.
       </p>
     </div>
   );

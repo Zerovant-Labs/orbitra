@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { RiskScreen } from "../../../src/ui/views/b03";
 
 export const metadata: Metadata = {
-  title: "Risk and exposure | Orbitra",
+  title: "Risk and exposure | Tallyrail",
   description: "Outstanding exposure and risk holds.",
   robots: { index: false, follow: false },
 };

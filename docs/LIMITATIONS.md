@@ -1,11 +1,11 @@
 # Known Limitations and Verification Boundaries
 
-Orbitra is built for cross-chain treasury workflows between Stellar Testnet and Ethereum Sepolia. Test assets only, not audited.
+Tallyrail is built for cross-chain treasury workflows between Stellar Testnet and Ethereum Sepolia. Test assets only, not audited.
 
 ## 1. Live Testnet Deployment and Verification Boundary (`TESTNET` vs `LOCAL`)
 
-- **Live TESTNET instance (`ORBITRA_MODE=TESTNET`, R2.1 contracts below; newer revisions not verified there):** Public deployment is running at [orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`orbitra.79-137-204-191.nip.io` 301-redirects here) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 configured against `config/testnet.r2.1.manifest.json`.
-- **Deployed Testnet Contracts (dated R2.1 set; the repository manifest now names a newer CCTP set, see [current addresses](reference/contract-addresses.md#current-manifest-2026-12-24)):**
+- **Live TESTNET instance (`ORBITRA_MODE=TESTNET`, R2.1 contracts below; newer revisions not verified there):** Public deployment is running at [tallyrail.zerovant-labs.tech](https://tallyrail.zerovant-labs.tech) with `orbitra-api`, `orbitra-web`, `orbitra-indexer`, and PostgreSQL 17 configured against `config/testnet.r2.1.manifest.json`.
+- **Deployed Testnet Contracts (dated R2.1 set; the repository manifest now names newer CCTP, LayerZero and Axelar sets, see [current addresses](reference/contract-addresses.md#current-manifest-2026-12-24)):**
   - Soroban `TreasuryPolicy`: [`CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`](https://stellar.expert/explorer/testnet/contract/CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ) (`pin_wasm` WASM hash `3bfa1d035fdb423c7beae3bd88b54ce5c903a102e8b2b8b06e74669624954a4f`, in-place upgrade [`f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2`](https://stellar.expert/explorer/testnet/tx/f3cd5955113328e746a07da17c4bc906c6a9e923f8dadde0877c7d7be1de67e2), `set_rails` [`e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2`](https://stellar.expert/explorer/testnet/tx/e78ed10bd70f8cc90e0e72dc93ddd599af7a0b661ce499c5620852e958f948b2))
   - Soroban `RailCctp`: [`CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T`](https://stellar.expert/explorer/testnet/contract/CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T)
   - Soroban `RailLayerzero`: [`CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR`](https://stellar.expert/explorer/testnet/contract/CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR) (`ORBLZ` SAC [`CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO`](https://stellar.expert/explorer/testnet/contract/CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO))
@@ -29,6 +29,9 @@ Orbitra is built for cross-chain treasury workflows between Stellar Testnet and 
 ## 2. Route and Recovery Boundaries
 
 - **Conditional recovery only:** Destination reclaim and retry apply exclusively to outbound Circle CCTP transfers with `ACTION = REFERENCE_DEPOSIT` (`TRANSFER_AND_ACTION`, domain `27 -> 0`) executed through `OrbitraVault.sol` and `ReferenceDeposit.sol`.
+- **Linked beneficiary (API rule):** a live `REFERENCE_DEPOSIT` pays only a Sepolia wallet the organization linked by SIWE, checked at quote, intent, approval, reservation and dispatch. A funded claim is never gated. The contract itself checks only the policy allow list.
+- **Approval limits:** the contract's `approve` does not check the per-payment, daily, exposure, rolling 24-hour, weekly or monthly limits; `reserve` does. The API also refuses the approval itself over any of them, or under a policy that is no longer active. For the rolling, weekly and monthly limits the API reads the treasury's ledger entries and applies the same sums, including a recorded two-admin exception for the weekly or monthly limit. An approval holds nothing, so two approvals can each pass and the second `reserve` still be refused.
+- **Rail replay guards:** the newer `RailCctp`, `RailLayerzero` and `RailAxelar` keep their own replay key per intent digest. The refusal is covered by contract tests, not by an on-chain run. The R2.1 rails are unchanged; the R2.1 LayerZero rail relies on its treasury to refuse a second dispatch.
 - **Single-winner recovery:** A downstream `ReferenceDeposit` call that reverts makes the claim `RECOVERABLE` at once. A claim still `FUNDED` becomes eligible at `fundedAt + 86400` seconds. The designated beneficiary can retry, or take one exact `reclaim` from `OrbitraVault`.
 - **Non-recoverable `TRANSFER` routes:** Standard bridge transfers - inbound Circle CCTP (`0 -> 27`), LayerZero V2 OFT (`ORBLZ`, EID `40600 -> 40161`), and Axelar ITS (`ORBAX`, `stellar-2026-q1-2 -> ethereum-sepolia`) - do not support vault reclaim once the source dispatch transaction commits.
 - **Precision rules:** Stellar uses 7 decimal stroops (`10^-7`), whereas EVM USDC and bridge contracts use 6 decimals (`10^-6`). Outbound Stellar -> Sepolia amounts must satisfy `gross % 10 == 0`; sub-unit dust is rejected pre-dispatch.
@@ -46,24 +49,26 @@ R4 code is not released and has no independent review. Testnet records are limit
 - One CCTP round trip between Stellar testnet and Sepolia on 2026-12-23 (source `5567fe0`) with new contracts ([record](../evidence/e01/testnet/cctp-live.md)): 1 USDC executed and withdrawn, 2 USDC rejected for capacity and reclaimed, 2 USDC sent back to Stellar. Refusals were simulations only.
 - Contracts were driven by CLI. The API, indexer and web app were not in that run. That was true on 2026-12-23. The manifest now names the web-run CCTP set.
 - Admin and operator are single local keys (1-of-1).
-- Not proven: LayerZero, Axelar, fast finality, a non-zero CCTP fee, the 24h timeout reclaim, pause during flight.
+- Not proven by that run: LayerZero, Axelar, fast finality, a non-zero CCTP fee, the 24h timeout reclaim, pause during flight.
 - An [upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) used one admin key and an instance with no activated policy, holds or claims.
 
 The web app, API and indexer were then run on testnet on 2026-12-23 to 2026-12-24 ([web verification record](testing/web-verification.md)). Limits of that run:
 
 - A scripted wallet signed with CLI keys. No real browser extension was used.
-- Sepolia to Stellar completed with a CLI mint. The in-app **Mint on Stellar** button has not been run end to end.
-- Recovery retry, web CCTP rail setup, webhook delivery and the double-burn guard were not exercised live.
-- LayerZero and Axelar transfers were blocked (no key holds the test tokens). Intent V2 is not used by the API or web.
+- The first Sepolia to Stellar run (`4399e07c`) needed a CLI mint and a reset in a database copy. A later run (`b6ddb1f8`) completed from the web with neither. Its build SHA is not recorded.
+- Recovery retry ran once (intent `9981df96`) and was refused again by the same capacity. It ran on a second API and indexer built from the fix merged in PR 49. The record does not say whether the web or a direct call submitted it.
+- The web on `main` (`6f08401`) reads the vault claim only from `NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS`, so for a treasury with its own vault it misses a capacity rejection and the timelock. `integration/full-orbit` reads the treasury's own vault and offers no retry or reclaim when that read fails. It infers a capacity rejection from vault state. Seen in a local signed-in browser with a scripted wallet on 2026-12-25; not deployed.
+- Web CCTP rail setup and webhook delivery were not exercised live. The inbound double-burn guard refused a second prepare in a 2026-12-25 run ([record](testing/web-verification.md#capacity-gate-recovery-and-inbound-resubmit-2026-12-25-scripted-wallet)); it is per intent and cannot see other intents or outside signers.
+- LayerZero and Axelar were blocked in that run. On 2026-12-25 and 2026-12-26 one transfer on each completed from the web on new rails, on a local instance with a scripted wallet ([record](testing/web-verification.md#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc)). One Axelar intent stays `RECONCILIATION_REQUIRED` and the app cannot close it. The Axelar `commandId` comes from Axelarscan. Intent V2 is not used by the API or web.
 - A web-created treasury needs its own Sepolia vault pair and CCTP rail ([script](../scripts/testnet/README.md#cctp-rail-for-a-web-created-treasury)).
 - One Sepolia address links to only one organization. Address links made before migration `0034` must be relinked before retry or reclaim.
 
 Per-area gaps are in the [Roadmap](ROADMAP.md). Cross-cutting limits:
 
 - No example has run on a clean host. Sandbox isolation is not verified.
-- The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event moves the intent to `COMPLETED` when the amount matches (`55440ee`); a finalized `Reclaimed` event moves it to `RECLAIMED` (`613e756`). Rejection and web reclaim ran live once; the 24h timeout and retry did not.
+- The indexer opens a recovery claim from the vault's finalized `Rejected` event, or, for the 24h timeout, from `claims(digest)` at the finalized block. A finalized `Applied` event moves the intent to `COMPLETED` when the amount matches (`55440ee`); a finalized `Reclaimed` event moves it to `RECLAIMED` (`613e756`). Rejection, web reclaim and one retry ran live; the 24h timeout did not.
 - The indexer writes balance observations for enabled bound accounts about every 30 seconds, USDC only. Rows are never pruned; the API loads only the newest per account and asset. The Stellar balance is read at the latest ledger.
-- CCTP burn observation cannot see outflows made by signers outside Orbitra preparations. Without a pre-burn snapshot it stays pending.
+- CCTP burn observation cannot see outflows made by signers outside Tallyrail preparations. Without a pre-burn snapshot it stays pending.
 - Webhooks are delivered at least once to verified HTTPS endpoints, one request at a time, only when `ORBITRA_WEBHOOK_SECRET_KEY` is set. Tested against a local test double only; no external endpoint has received one.
 - Migration `0029` erases plaintext webhook secrets and disables those endpoints. Register them again.
 
@@ -77,7 +82,6 @@ Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merg
 | `AUD-03` | Medium | Fixed (`0430f82`) | A refused ledger posting stops the cancel or quarantines the preparation. |
 | `AUD-04`, `AUD-05` | Medium | Fixed (`e8c492d`) | Web follows all ledger and audit pages; CSV and JSONL return all rows. |
 | `AUD-08` | Medium | Fixed (`4213d2d`, `0b85d5c`) | R3 verifier checks transaction hashes on testnet and matches sender, contract, amount and recipient where the record states them. ORBAX Stellar amounts are not checked. |
-| `AUD-09` | Medium | Index added, records missing (`4213d2d`) | `evidence/r3/index.json` has no records, so the R3 verifier fails. |
 | `AUD-19`, `AUD-20` | Medium | Fixed (`e8c492d`) | A never-run indexer is not ready; an unprobed route is unavailable. |
 | `AUD-21` | - | Fixed (`e0f08f7`) | Status page reports only observed health. |
 | `AUD-32` | Medium | Fixed (`0430f82`, `cd4939e`) | Unreadable values error instead of binding zero; a missing reference deposit address fails closed. |

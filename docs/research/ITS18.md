@@ -6,14 +6,14 @@ Status: local, synthetic, TRIAL pending, no live proof. Vectors: `tests/e05/ITS1
 
 1. Source: `RailAxelar.send_its` (treasury + operator auth, digest replay guard) calls Stellar ITS; ORBAX is burned on Stellar.
 2. Hub: Axelar Hub relays; delivery evidence is command ID + token ID.
-3. Destination: Sepolia ITS token manager mints ORBAX **directly to the 20-byte beneficiary**. No Orbitra contract holds the funds.
+3. Destination: Sepolia ITS token manager mints ORBAX **directly to the 20-byte beneficiary**. No Tallyrail contract holds the funds.
 4. Failure: a provider-side stall is same-message operator remediation only (route-matrix `retry`); `recovery: false`.
 
 ## Findings
 
 - GMP-only evidence (message approved/executed) is rejected: it proves neither mint nor token id.
 - Authenticated mint evidence (ITS execute + command id + token id + balance delta == minted) is checkable.
-- Isolated liability does NOT exist: funds go to the beneficiary, not an Orbitra claim. `RailAxelar` has no claim/retry/reclaim entrypoint.
+- Isolated liability does NOT exist: funds go to the beneficiary, not a Tallyrail claim. `RailAxelar` has no claim/retry/reclaim entrypoint.
 - Replay-safe one-time payout is only demonstrable on a hypothetical escrow fixture (model scenario B), not on the real path.
 
 ## Verdict: NO-GO for ITS recovery controls
@@ -74,7 +74,7 @@ out = {"synthetic": True, "note": "owned in-process model; proves the acceptance
  "scenarios": {"current_its_direct_mint": A, "hypothetical_claim_escrow": B},
  "allModelChecksPass": all(c["pass"] for c in A[:4]) and all(c["pass"] for c in B),
  "noGo": {"verdict":"NO-GO",
-  "reasons":["current ITS path mints directly to the beneficiary: authenticated mint holds (TOK/command id) but no isolated Orbitra liability exists, so case 'authenticated mint into isolated claim' yields NO_ISOLATED_LIABILITY",
+  "reasons":["current ITS path mints directly to the beneficiary: authenticated mint holds (TOK/command id) but no isolated Tallyrail liability exists, so case 'authenticated mint into isolated claim' yields NO_ISOLATED_LIABILITY",
    "RailAxelar.send_its has no claim, retry or reclaim entrypoint; spec/route-matrix.yaml its route has recovery:false",
    "an escrow variant needs a destination-side receiver contract on Sepolia ITS executeWithInterchainToken; not built, not reviewed, not live-tested"]}}
 assert A[4]["actual"] == "NO_ISOLATED_LIABILITY"

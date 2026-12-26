@@ -6,7 +6,7 @@ Repository-native SVGs and screenshots used by the root [README](../../README.md
 
 | Path | Purpose |
 | :--- | :--- |
-| `hero/orbitra-hero.svg` | Product hero banner (1200x420). |
+| `hero/tallyrail-hero.svg` | Product hero banner (1200x420). |
 | `diagrams/network-topology.svg` | Stellar-centric cross-chain topology. |
 | `diagrams/provider-routes.svg` | Providers, assets and directional routes. |
 | `diagrams/policy-engine.svg` | Policy rules and enforcement. |
@@ -16,9 +16,9 @@ Repository-native SVGs and screenshots used by the root [README](../../README.md
 | `diagrams/architecture.svg` | System components and trust boundaries. |
 | `diagrams/security-boundaries.svg` | Authorization and security boundaries. |
 | `diagrams/use-cases.svg` | Treasury management use cases. |
-| `demo/Orbitra-Product-Demo.mp4` | Narrated 1080p walkthrough (`2:45`, light theme). |
-| `demo/Orbitra-Product-Demo.srt` | English subtitles synchronized to the demo video. |
-| `demo/orbitra-demo-preview.gif` | Animated GitHub preview linking to the full MP4 walkthrough. |
+| `demo/Tallyrail-Demo.mp4` | Narrated 1080p demo (`2:48`, light theme), built by `scripts/demo/full-orbit.mjs`. |
+| `demo/Tallyrail-Demo.srt` | English subtitles for the demo. |
+| `demo/tallyrail-demo-preview.gif` | Animated GitHub preview linking to the full video. |
 | `screenshots/` | Application screenshots, light theme. See [MANIFEST](screenshots/MANIFEST.md). |
 
 ## Editing

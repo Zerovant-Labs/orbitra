@@ -1,6 +1,6 @@
 # Events and webhooks
 
-Orbitra records state changes using canonical transition events validated by `transition.schema.json`.
+Tallyrail records state changes using canonical transition events validated by `transition.schema.json`.
 
 ## Prerequisites
 

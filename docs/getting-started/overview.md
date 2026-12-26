@@ -1,6 +1,6 @@
 # Architecture overview
 
-Orbitra separates source policy control, provider delivery, destination claim custody, and durable PostgreSQL reconciliation.
+Tallyrail separates source policy control, provider delivery, destination claim custody, and durable PostgreSQL reconciliation.
 
 ## Prerequisites
 

@@ -1,6 +1,6 @@
 # Security
 
-Orbitra is a **public testnet release** (`stellar:testnet` and Ethereum Sepolia `eip155:11155111`). It is **unaudited** and restricted to **test assets only**. Do not use mainnet keys, real customer funds, or production credentials.
+Tallyrail is a **public testnet release** (`stellar:testnet` and Ethereum Sepolia `eip155:11155111`). It is **unaudited** and restricted to **test assets only**. Do not use mainnet keys, real customer funds, or production credentials.
 
 ## Reporting Vulnerabilities
 

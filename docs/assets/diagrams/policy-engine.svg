@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 620" width="800" height="620" role="img" aria-labelledby="ti de"><title id="ti">Orbitra policy engine</title><desc id="de">An outbound intent is checked against an immutable policy version inside the Soroban TreasuryPolicy contract. Each failed check reverts with a named error; success holds budget and allows dispatch.</desc><style>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 620" width="800" height="620" role="img" aria-labelledby="ti de"><title id="ti">Tallyrail policy engine</title><desc id="de">An outbound intent is checked against an immutable policy version inside the Soroban TreasuryPolicy contract. Each failed check reverts with a named error; success holds budget and allows dispatch.</desc><style>
   .bg{fill:#f7f7f7}.surface{fill:#fefefe}.line{stroke:#c6c6c8}.t{fill:#2c2c2e}.m{fill:#616165}
   .acc{stroke:#1769aa}.accfill{fill:#1769aa}.okc{fill:#1f7a52}.warnc{fill:#8a5a00}.errc{fill:#b4393f}
   .errs{stroke:#b4393f}

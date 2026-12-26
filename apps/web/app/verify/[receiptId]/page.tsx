@@ -4,8 +4,8 @@ import { PublicVerifyView } from "../../../src/ui/views/audit";
 import "../../../src/ui/verify/print.css";
 
 export const metadata: Metadata = {
-  title: "Receipt verification | Orbitra",
-  description: "Verify a shared Orbitra receipt with the service.",
+  title: "Receipt verification | Tallyrail",
+  description: "Verify a shared Tallyrail receipt with the service.",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

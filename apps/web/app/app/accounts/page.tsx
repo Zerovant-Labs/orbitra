@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/ui/app-shell";
 import { AccountsView } from "../../../src/ui/views/accounts";
 
 export const metadata: Metadata = {
-  title: "Accounts | Orbitra",
+  title: "Accounts | Tallyrail",
   description: "Check account control and the age of each balance.",
   robots: { index: false, follow: false },
 };

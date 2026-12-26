@@ -162,7 +162,7 @@ export function validateSessionBaseUrl(baseUrl: string, expectedOrigin?: string)
   } catch {
     throw new SessionError(400, {
       code: "INVALID_REQUEST",
-      message: "Invalid Orbitra service base URL.",
+      message: "Invalid Tallyrail service base URL.",
       nextStep: "Configure an HTTPS or loopback URL matching the web origin.",
       retryable: false,
       traceId: ZERO_TRACE,
@@ -420,7 +420,7 @@ export class OrbitraSessionClient {
     } catch {
       throw new SessionError(503, {
         code: "DEPENDENCY_UNAVAILABLE",
-        message: "Orbitra service unreachable.",
+        message: "Tallyrail service unreachable.",
         nextStep: "Check /status or preserve unresolved reference before retrying.",
         retryable: true,
         traceId: ZERO_TRACE,
@@ -434,7 +434,7 @@ export class OrbitraSessionClient {
     } catch {
       throw new SessionError(response.status, {
         code: response.status === 503 ? "DEPENDENCY_UNAVAILABLE" : "INTERNAL",
-        message: "Invalid JSON payload received from Orbitra.",
+        message: "Invalid JSON payload received from Tallyrail.",
         nextStep: "Inspect /status before repeating.",
         retryable: response.status >= 500,
         traceId: ZERO_TRACE,
@@ -813,7 +813,7 @@ export class OrbitraSessionClient {
     treasuryId: string,
     accountId: string,
     idempotencyKey?: string,
-    reason = "Unlinked from Orbitra workspace"
+    reason = "Unlinked from Tallyrail workspace"
   ): Promise<Ack> {
     const { data } = await this.requestJson<Ack>(
       "DELETE",

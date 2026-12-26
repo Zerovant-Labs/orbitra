@@ -217,7 +217,7 @@ export function RefTimeline({ transitions, mode }: { transitions: readonly Trans
               <p>
                 {mode === "LOCAL"
                   ? "Local fixture evidence · External explorer proof link omitted until testnet verification."
-                  : "Recorded by the Orbitra service. Compare the evidence hash with the chain before relying on it."}
+                  : "Recorded by the Tallyrail service. Compare the evidence hash with the chain before relying on it."}
               </p>
             </div>
             <time>{item.observedAt}</time>
@@ -248,7 +248,7 @@ export function QuoteClock({ expiresAt }: { expiresAt: string | undefined }) {
     return <AlertBox title="Quote time unknown" desc="Dispatch must happen within 120 seconds of the quote." />;
   }
   return left > 0 ? (
-    <AlertBox title={`Quote expires in ${left} s`} desc="Approve, reserve and dispatch before it expires." />
+    <AlertBox title={`Quote expires in ${left} s`} desc="Complete approval and dispatch before it expires." />
   ) : (
     <AlertBox title="Quote expired" desc="Dispatch will be refused. Cancel this intent and create a new one with a fresh quote." tone="warn" />
   );

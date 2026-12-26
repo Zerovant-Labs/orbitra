@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import type { components } from "@orbitra/generated-types";
+import { failureText } from "./toast.ts";
 import {
   rememberQuote,
   storedQuote,
@@ -635,7 +636,7 @@ export const FIXTURE_IDS = {
 } as const;
 
 export const ORBAX_STELLAR_ASSET =
-  "stellar:testnet/credit/ORBAX:CAI6IJKNKWFTPRIRSPVFN4XSF3UNBAJPBJ7EN4LKFYIS56HD5NBJQJY4";
+  "stellar:testnet/credit/ORBAX:CCQNIZ7CJRSAJV4TC6YTFS3HPUPJI2N6RGLDGA46S22FRDWAQI457OJQ";
 
 export interface RoutePrecisionMeta {
   route: RouteId;
@@ -1407,7 +1408,7 @@ export function createInitialWorkspaceState(): WorkspaceState {
     activeNetwork: "stellar:testnet",
     activeAddress: isTestnetEnv ? "" : FIXTURE_IDS.stellarAdmin,
     simulatedState: "normal",
-    theme: "ember",
+    theme: "light",
     activeTreasuryId: isTestnetEnv ? "" : FIXTURE_IDS.primaryTreasuryId,
     treasuries: isTestnetEnv ? [] : [
       {
@@ -1661,10 +1662,10 @@ function destAssetForRoute(route: RouteId): string {
     return FIXTURE_IDS.usdcStellarAsset;
   }
   if (route === "oft-stellar-sepolia-orblz-v1") {
-    return "eip155:11155111/erc20/0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342";
+    return "eip155:11155111/erc20/0x50B497Eb474bF1989DF9bd0f0EBA6208B8E2D350";
   }
   if (route === "its-stellar-sepolia-orbax-v1") {
-    return "eip155:11155111/erc20/0xd1b6312217c8ce503be60a067a3b70a663941d8a";
+    return "eip155:11155111/erc20/0x11E2d9C7f2f50D03688D3BC0D10A524C7a694300";
   }
   return FIXTURE_IDS.usdcSepoliaAsset;
 }
@@ -1790,7 +1791,7 @@ const API_UNREACHABLE: ActionGuardResult = {
   allowed: false,
   stateKey: "error",
   errorCode: "DEPENDENCY_UNAVAILABLE",
-  reason: "The Orbitra service could not be reached. You are not signed in.",
+  reason: "The Tallyrail service could not be reached. You are not signed in.",
   nextStep: "Check Service status, then reload this page and try again.",
 };
 
@@ -1892,7 +1893,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
           parsed.mode === "LOCAL" &&
           Array.isArray(parsed.treasuries)
         ) {
-          const normalizedTheme = parsed.theme === "light" ? "light" : "ember";
+          const normalizedTheme = parsed.theme === "ember" ? "ember" : "light";
           setState((prev) => ({
             ...prev,
             ...parsed,
@@ -2220,7 +2221,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
     try {
       const saved = window.localStorage.getItem("orbitra-hero-light");
-      const next = saved === "light" ? "light" : "ember";
+      const next = saved === "ember" ? "ember" : "light";
       setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
       document.documentElement.setAttribute("data-theme", next);
     } catch {
@@ -2228,7 +2229,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     }
     const onThemeChange = (event: Event) => {
       const detail = (event as CustomEvent<string>).detail;
-      const next = detail === "light" ? "light" : "ember";
+      const next = detail === "ember" ? "ember" : "light";
       setState((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
     };
     window.addEventListener("orbitra-theme-change", onThemeChange);
@@ -2239,7 +2240,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
     if (typeof document === "undefined" || !hydrated) {
       return;
     }
-    const next = state.theme === "light" ? "light" : "ember";
+    const next = state.theme === "ember" ? "ember" : "light";
     document.documentElement.setAttribute("data-theme", next);
   }, [state.theme, hydrated]);
 
@@ -2323,8 +2324,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
                 }));
                 return;
               }
-              const msg =
-                err instanceof WalletError ? err.displayMessage : SCREEN_STATES.disconnected;
+              const msg = failureText(err, SCREEN_STATES.disconnected);
               setState((prev) => ({
                 ...prev,
                 walletConnected: false,
@@ -2368,7 +2368,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setTheme = useCallback((theme: "ember" | "light") => {
-    const next = theme === "light" ? "light" : "ember";
+    const next = theme === "ember" ? "ember" : "light";
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-theme", next);
     }
@@ -2496,7 +2496,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: "CREATE_TREASURY", targetId: name.trim() },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to create treasury preparation.";
+            const msg = failureText(err, "Failed to create treasury preparation.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -2558,7 +2558,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
         } catch (err) {
           const msg = err instanceof SessionError ? err.message : "Failed to create treasury preparation.";
           const next = err instanceof SessionError ? err.nextStep : "Review admin/operator addresses and retry.";
-          setState((prev) => ({ ...prev, toast: msg }));
+          setState((prev) => ({ ...prev, toast: failureText(err, msg) }));
           return {
             allowed: false,
             errorCode: "INVALID_REQUEST",
@@ -2697,7 +2697,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               : err instanceof WalletError
               ? err.nextStep
               : "Check network and signer.";
-          setState((prev) => ({ ...prev, toast: msg }));
+          setState((prev) => ({ ...prev, toast: `${msg} ${nextStep}` }));
           return {
             allowed: false,
             errorCode,
@@ -2781,7 +2781,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to unlink account.";
+            const msg = failureText(err, "Failed to unlink account.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -2824,7 +2824,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to create policy draft.";
+            const msg = failureText(err, "Failed to create policy draft.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -2892,7 +2892,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             allowed: false,
             errorCode: "INVALID_REQUEST",
             reason: msg,
-            nextStep: "Review policy limits, approvers, and UTC window, then retry.",
+            nextStep: err instanceof SessionError ? err.nextStep : "Review policy limits, approvers, and UTC window, then retry.",
           };
         }
       }
@@ -2953,7 +2953,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               });
               setState((prev) => ({ ...prev, lastSimulationDecision: decision }));
             } catch (err) {
-              const msg = err instanceof SessionError ? err.message : "Policy simulation failed.";
+              const msg = failureText(err, "Policy simulation failed.");
               setState((prev) => ({ ...prev, toast: msg }));
             }
           })();
@@ -3014,7 +3014,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: phase, targetId: policyId },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to prepare policy phase.";
+            const msg = failureText(err, "Failed to prepare policy phase.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3079,7 +3079,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: "DELEGATE", targetId: prep.id },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to prepare delegation.";
+            const msg = failureText(err, "Failed to prepare delegation.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3142,7 +3142,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: "REMOVE", targetId: delegationId },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to prepare revocation.";
+            const msg = failureText(err, "Failed to prepare revocation.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3207,7 +3207,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to submit agent proposal.";
+            const msg = failureText(err, "Failed to submit agent proposal.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3291,7 +3291,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Quote request failed.";
+            const msg = failureText(err, "Quote request failed.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3396,7 +3396,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to create intent.";
+            const msg = failureText(err, "Failed to create intent.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3490,7 +3490,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               toast: TOAST_COPY.recorded,
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Intent evaluation failed.";
+            const msg = failureText(err, "Intent evaluation failed.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3632,10 +3632,9 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Failed to prepare intent phase.";
+            const msg = failureText(err, "Failed to prepare intent phase.");
             // The toast fades; a refusal such as an exhausted budget stays on the transfer page.
-            const next = err instanceof SessionError ? err.nextStep : "";
-            setState((prev) => ({ ...prev, toast: msg, prepareError: { intentId, message: `${msg} ${next}`.trim() } }));
+            setState((prev) => ({ ...prev, toast: msg, prepareError: { intentId, message: msg } }));
           }
         })();
         return g;
@@ -3692,7 +3691,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
             await client.cancelIntent(intentId, { reason: reason.trim() });
             await hydrateWorkspaceFromApi(client, state.activeTreasuryId);
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Cancellation failed.";
+            const msg = failureText(err, "Cancellation failed.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -3753,7 +3752,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
               pendingGovernanceContext: { kind: pause ? "PAUSE" : "RESUME", targetId: treasuryId },
             }));
           } catch (err) {
-            const msg = err instanceof SessionError ? err.message : "Pause/resume preparation failed.";
+            const msg = failureText(err, "Pause/resume preparation failed.");
             setState((prev) => ({ ...prev, toast: msg }));
           }
         })();
@@ -4052,7 +4051,7 @@ export function TreasuryProvider({ children }: { children: ReactNode }) {
       return {
         guard: { allowed: true, reason: "", nextStep: "" },
         challengeId: "local-challenge",
-        payload: "Orbitra LOCAL SEP-10 challenge",
+        payload: "Tallyrail LOCAL SEP-10 challenge",
       };
     },
     [getSessionClient, state.backendReachable, state.mode]
@@ -4670,7 +4669,7 @@ export function validateInvoiceInput(
     return deny("ATTACHMENT_REQUIRED", "Attach the invoice file before creating the payable.", "Upload the private attachment, then retry.");
   }
   if (!isValidHash(input.attachmentDigest) || input.attachmentDigest !== attachment.digest) {
-    return deny("DIGEST_MISMATCH", "Attachment digest does not match the uploaded file.", "Re-upload the file and use the digest returned by Orbitra.");
+    return deny("DIGEST_MISMATCH", "Attachment digest does not match the uploaded file.", "Re-upload the file and use the digest returned by Tallyrail.");
   }
   if (!isPositiveCanonicalAmount(input.amount)) {
     return deny("INVALID_AMOUNT", "Amount must be a positive canonical integer in smallest units.", "Remove leading zeros, signs and decimals.");

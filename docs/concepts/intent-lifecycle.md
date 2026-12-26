@@ -1,6 +1,6 @@
 # Intent lifecycle
 
-Orbitra tracks 8 coupled sub-machines (`proposal`, `reservation`, `source`, `delivery`, `receipt`, `action`, `recovery`, `policy`) into a deterministic public status.
+Tallyrail tracks 8 coupled sub-machines (`proposal`, `reservation`, `source`, `delivery`, `receipt`, `action`, `recovery`, `policy`) into a deterministic public status.
 
 ## Prerequisites
 

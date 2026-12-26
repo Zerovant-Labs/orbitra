@@ -2734,7 +2734,7 @@ pub async fn link_account_challenge(
                 crate::identity_r3::format_siwe_message(&crate::identity_r3::SiweMessageParams {
                     domain: &domain,
                     address: &wallet,
-                    statement: "Link this Ethereum Sepolia EOA to your Orbitra treasury.",
+                    statement: "Link this Ethereum Sepolia EOA to your Tallyrail treasury.",
                     uri: &auth.allowed_origin,
                     chain_id: crate::identity_r3::SEPOLIA_CHAIN_ID,
                     nonce: &nonce,
@@ -4905,6 +4905,53 @@ pub fn compute_policy_digest(
     Ok(hex_prefixed(&sha256(&pre)))
 }
 
+/// The amount limits `reserve` enforces on chain, as reason codes. Daily and exposure count every
+/// held reservation. The second value is `held|usedToday|lifetime`, for the decision snapshot.
+pub fn limit_reasons(
+    s: &BackendStore,
+    t_row: &TreasuryRow,
+    rules: &Rules,
+    asset: &str,
+    gross: u128,
+    now_secs: u64,
+) -> (Vec<&'static str>, String) {
+    let limit = |v: &str| parse_canonical_amount(v).unwrap_or(0);
+    let held_sum: u128 = s
+        .intents
+        .values()
+        .filter(|agg| {
+            agg.intent.org_id == t_row.treasury.org_id
+                && agg.intent.treasury_id == t_row.treasury.id
+                && agg.bound.source_asset == asset
+        })
+        .filter_map(|agg| agg.reservation.as_ref())
+        .filter(|r| r.state == ReservationState::Held)
+        .filter_map(|r| parse_canonical_amount(&r.gross).ok())
+        .sum();
+    let day = now_secs / SECONDS_PER_DAY;
+    let used_today = t_row
+        .daily_used_by_asset_day
+        .get(&(asset.to_owned(), day))
+        .copied()
+        .unwrap_or(0);
+    let lifetime = t_row
+        .lifetime_dispatched_by_asset
+        .get(asset)
+        .copied()
+        .unwrap_or(0);
+    let mut reasons = Vec::new();
+    if gross == 0 || gross > limit(&rules.per_intent) {
+        reasons.push("EXCEEDS_PER_INTENT_LIMIT");
+    }
+    if used_today.saturating_add(held_sum).saturating_add(gross) > limit(&rules.daily) {
+        reasons.push("EXCEEDS_DAILY_LIMIT");
+    }
+    if lifetime.saturating_add(held_sum).saturating_add(gross) > limit(&rules.exposure) {
+        reasons.push("EXCEEDS_EXPOSURE_LIMIT");
+    }
+    (reasons, format!("{held_sum}|{used_today}|{lifetime}"))
+}
+
 pub fn evaluate_policy_predicates(
     s: &BackendStore,
     t_row: &TreasuryRow,
@@ -4947,41 +4994,8 @@ pub fn evaluate_policy_predicates(
         reasons.push("ACTION_NOT_ALLOWED".to_owned());
     }
     let gross = parse_canonical_amount(&req.gross).unwrap_or(0);
-    let per_intent = parse_canonical_amount(&policy.rules.per_intent).unwrap_or(0);
-    let daily = parse_canonical_amount(&policy.rules.daily).unwrap_or(0);
-    let exposure = parse_canonical_amount(&policy.rules.exposure).unwrap_or(0);
-    if gross == 0 || gross > per_intent {
-        reasons.push("EXCEEDS_PER_INTENT_LIMIT".to_owned());
-    }
-    let held_sum: u128 = s
-        .intents
-        .values()
-        .filter(|agg| {
-            agg.intent.org_id == t_row.treasury.org_id
-                && agg.intent.treasury_id == t_row.treasury.id
-                && agg.bound.source_asset == req.asset
-        })
-        .filter_map(|agg| agg.reservation.as_ref())
-        .filter(|r| r.state == ReservationState::Held)
-        .filter_map(|r| parse_canonical_amount(&r.gross).ok())
-        .sum();
-    let day = now_secs / SECONDS_PER_DAY;
-    let used_today = t_row
-        .daily_used_by_asset_day
-        .get(&(req.asset.clone(), day))
-        .copied()
-        .unwrap_or(0);
-    let lifetime = t_row
-        .lifetime_dispatched_by_asset
-        .get(&req.asset)
-        .copied()
-        .unwrap_or(0);
-    if used_today.saturating_add(held_sum).saturating_add(gross) > daily {
-        reasons.push("EXCEEDS_DAILY_LIMIT".to_owned());
-    }
-    if lifetime.saturating_add(held_sum).saturating_add(gross) > exposure {
-        reasons.push("EXCEEDS_EXPOSURE_LIMIT".to_owned());
-    }
+    let (limits, totals) = limit_reasons(s, t_row, &policy.rules, &req.asset, gross, now_secs);
+    reasons.extend(limits.into_iter().map(str::to_owned));
     let mut observation = String::new();
     // shortcut: only registered USDC is observed; other assets still pass without an observation.
     let row = s.balances.get(&(
@@ -5037,7 +5051,7 @@ pub fn evaluate_policy_predicates(
             &req.asset,
             &action_code(&req.action).to_string(),
             &observation,
-            &format!("{held_sum}|{used_today}|{lifetime}"),
+            &totals,
             &reasons.join(","),
         ],
     );

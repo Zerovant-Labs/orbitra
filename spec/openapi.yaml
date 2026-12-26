@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Orbitra testnet
+  title: Tallyrail testnet
   version: 1.0.0
 paths:
   /healthz:
@@ -4697,7 +4697,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -4738,7 +4738,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -5407,7 +5407,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -5448,7 +5448,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -5565,7 +5565,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '409':
-          description: The operation changed.
+          description: "The operation changed. SUBMISSION_UNKNOWN: a transaction may already have been sent; do not sign again."
           content:
             application/json:
               schema:
@@ -5589,7 +5589,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -5630,7 +5630,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -6640,7 +6640,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -6681,7 +6681,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -10768,7 +10768,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '422':
-          description: Policy prevents this transfer.
+          description: "Policy prevents this transfer. DEPOSIT_OVER_CAPACITY: the deposit exceeds the contract's limit."
           content:
             application/json:
               schema:
@@ -10804,7 +10804,7 @@ paths:
                 retryable: false
                 traceId: 00000000-0000-4000-8000-000000000001
         '503':
-          description: A required service is unavailable.
+          description: "A required service is unavailable. DEPOSIT_CAPACITY_UNKNOWN: the limit could not be checked."
           content:
             application/json:
               schema:
@@ -30889,6 +30889,124 @@ paths:
                 retryable: true
                 traceId: 00000000-0000-4000-8000-000000000001
       description: Advisory backtest; predicted is null when the evidence is weak.
+  /api/v1/public/settlements/{sourceHash}:
+    get:
+      operationId: publicSettlement
+      summary: public settlement receipt for a Stellar testnet burn
+      parameters:
+      - name: sourceHash
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+      security: []
+      x-actor: PUBLIC
+      x-tier: H
+      x-boundary: snapshot
+      x-test: API-03
+      x-authority: public chain and attestation reads
+      x-consumers:
+      - web
+      - examples/typescript/settlement.ts
+      responses:
+        '200':
+          description: Receipt, including when evidence is incomplete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSettlement'
+              example:
+                version: 1
+                route:
+                  protocol: CCTP_V2
+                  sourceNetwork: stellar-testnet
+                  destinationChainId: 11155111
+                  sourceDomain: 27
+                  destinationDomain: 0
+                  action: REFERENCE_DEPOSIT
+                evidence:
+                  mode: RECORDED
+                  completeness: COMPLETE
+                  observedAt: '2026-12-25T17:05:08Z'
+                  finalizedBlock: 12410865
+                  missing: []
+                source:
+                  txHash: 4b79d7f91dd1eb18b3b10a351fb918367eed4052d22665c457f3984704920981
+                  status: BURNED
+                  ledger: 6421570
+                  asset: USDC
+                  decimals: 7
+                  amount: '15000000'
+                delivery:
+                  state: FUNDED
+                  nonce: '0xa6305fb8ee05b8ad0d8350c93c15694c57d01e55228dc42503111d570cec329e'
+                  txHash: '0x75a77f1dfab7e58e3fff6f927b6690d6a8cf7092c11c7c46311a79b357697b95'
+                application:
+                  result: REJECTED
+                  attempts:
+                  - attempt: 1
+                    outcome: REJECTED
+                    reasonCode: 15
+                    txHash: '0x7f8cae3246b5562038d6789443c438148198efac31d58c30e248e4dce040d227'
+                    block: 12404320
+                    logIndex: 721
+                  - attempt: 2
+                    outcome: REJECTED
+                    reasonCode: 15
+                    txHash: '0x596e6d954cb7d69ed088572070f72cc11498a7534e2bd51945189493ea30db52'
+                    block: 12404553
+                    logIndex: 387
+                disposition:
+                  holder: BENEFICIARY
+                  claimState: 4
+                  chainId: 11155111
+                  address: '0x06408059f448f2d12ad66e95e17d1411c34be296'
+                  amount: '1500000'
+                  txHash: '0x449d3aea298e47d91962b01b94da51a15f2a1c5d70b1e10cbc878f577164e9fb'
+                amounts:
+                  asset: USDC
+                  decimals: 6
+                  gross: '1500000'
+                  fee: '0'
+                  net: '1500000'
+                  deposited: '0'
+                  reclaimed: '1500000'
+                binding:
+                  digest: '0x69a3d3935b70b74c5c32f94a7b8d304998d9c3d22d91ea246199489558b21bae'
+                  vault: '0xf5d94c706482e18f17580542d98cd9714f6fe180'
+                  target: '0xc16f91ed3dd566e11e79d4e4b4c324d7f20c58c5'
+                  token: '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238'
+                  beneficiary: '0x06408059f448f2d12ad66e95e17d1411c34be296'
+                  depositCap: '1000000'
+                eligibility:
+                  reclaimAt: null
+                nextAction: DO_NOT_PAY_AGAIN_REVIEW
+                explanation: 1.50 USDC arrived. Both deposits were rejected by the 1.00 cap. The beneficiary reclaimed 1.50 on Sepolia. A return to Stellar is a separate transfer.
+        '400':
+          description: Check the highlighted fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_REQUEST
+                message: Check the highlighted fields.
+                nextStep: Edit the request.
+                retryable: false
+                traceId: 00000000-0000-4000-8000-000000000001
+        '429':
+          description: Too many requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: RATE_LIMITED
+                message: Too many requests.
+                nextStep: Wait and retry.
+                retryable: true
+                traceId: 00000000-0000-4000-8000-000000000001
 components:
   schemas:
     ProposerAuthorizationRequest:
@@ -31332,6 +31450,8 @@ components:
           $ref: '#/components/schemas/Time'
         snapshot:
           $ref: '#/components/schemas/Hash'
+        capacity:
+          $ref: '#/components/schemas/DepositCapacity'
       required:
       - id
       - orgId
@@ -32617,6 +32737,33 @@ components:
       - AMOUNT_UNREPRESENTABLE
       - IDEMPOTENCY_CONFLICT
       - SIMULATION_UNAVAILABLE
+      - DEPOSIT_OVER_CAPACITY
+      - DEPOSIT_CAPACITY_UNKNOWN
+    CapacityStatus:
+      type: string
+      enum:
+      - FITS
+      - EXCEEDS
+      - UNCERTAIN
+    DepositCapacity:
+      type: object
+      additionalProperties: false
+      required:
+      - netMin
+      - netMax
+      - status
+      - observedAt
+      properties:
+        cap:
+          $ref: '#/components/schemas/Amount'
+        netMin:
+          $ref: '#/components/schemas/Amount'
+        netMax:
+          $ref: '#/components/schemas/Amount'
+        status:
+          $ref: '#/components/schemas/CapacityStatus'
+        observedAt:
+          $ref: '#/components/schemas/Time'
     Error:
       type: object
       properties:
@@ -37792,6 +37939,261 @@ components:
                 type:
                 - string
                 - 'null'
+    PublicSettlement:
+      type: object
+      additionalProperties: false
+      required:
+      - version
+      - route
+      - evidence
+      - source
+      - delivery
+      - application
+      - disposition
+      - amounts
+      - binding
+      - eligibility
+      - nextAction
+      - explanation
+      properties:
+        version:
+          type: integer
+          const: 1
+        route:
+          type:
+          - object
+          - 'null'
+          additionalProperties: false
+          required:
+          - protocol
+          - sourceNetwork
+          - destinationChainId
+          - sourceDomain
+          - destinationDomain
+          - action
+          properties:
+            protocol:
+              type: string
+              enum:
+              - CCTP_V2
+            sourceNetwork:
+              type: string
+              enum:
+              - stellar-testnet
+            destinationChainId:
+              type: integer
+            sourceDomain:
+              type: integer
+            destinationDomain:
+              type: integer
+            action:
+              type: string
+              enum:
+              - REFERENCE_DEPOSIT
+        evidence:
+          type: object
+          additionalProperties: false
+          required:
+          - mode
+          - completeness
+          - observedAt
+          - finalizedBlock
+          - missing
+          properties:
+            mode:
+              type: string
+              enum:
+              - LIVE
+              - RECORDED
+            completeness:
+              type: string
+              enum:
+              - COMPLETE
+              - PENDING
+              - UNAVAILABLE
+              - AMBIGUOUS
+              - CONTRADICTORY
+              - UNSUPPORTED
+            observedAt:
+              type: string
+              format: date-time
+            finalizedBlock: &id001
+              type:
+              - integer
+              - 'null'
+            missing:
+              type: array
+              items:
+                type: string
+        source:
+          type: object
+          additionalProperties: false
+          required:
+          - txHash
+          - status
+          - ledger
+          - asset
+          - decimals
+          - amount
+          properties:
+            txHash:
+              type: string
+              pattern: ^[0-9a-f]{64}$
+            status:
+              type: string
+              enum:
+              - BURNED
+              - FAILED
+              - UNKNOWN
+            ledger: *id001
+            asset: &id002
+              type:
+              - string
+              - 'null'
+            decimals: *id001
+            amount: &id003
+              type:
+              - string
+              - 'null'
+              pattern: ^[0-9]+$
+        delivery:
+          type: object
+          additionalProperties: false
+          required:
+          - state
+          - nonce
+          - txHash
+          properties:
+            state:
+              type: string
+              enum:
+              - PENDING
+              - ATTESTED
+              - FUNDED
+              - UNKNOWN
+            nonce: *id002
+            txHash: *id002
+        application:
+          type: object
+          additionalProperties: false
+          required:
+          - result
+          - attempts
+          properties:
+            result:
+              type: string
+              enum:
+              - NOT_ATTEMPTED
+              - DEPOSITED
+              - REJECTED
+              - UNKNOWN
+            attempts:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                - attempt
+                - outcome
+                - reasonCode
+                - txHash
+                - block
+                - logIndex
+                properties:
+                  attempt:
+                    type: integer
+                  outcome:
+                    type: string
+                    enum:
+                    - DEPOSITED
+                    - REJECTED
+                  reasonCode: *id001
+                  txHash:
+                    type: string
+                  block: *id001
+                  logIndex: *id001
+        disposition:
+          type: object
+          additionalProperties: false
+          required:
+          - holder
+          - claimState
+          - chainId
+          - address
+          - amount
+          - txHash
+          properties:
+            holder:
+              type: string
+              enum:
+              - IN_TRANSIT
+              - VAULT
+              - APPLICATION
+              - BENEFICIARY
+              - UNKNOWN
+            claimState: *id001
+            chainId: *id001
+            address: *id002
+            amount: *id003
+            txHash: *id002
+        amounts:
+          type: object
+          additionalProperties: false
+          required:
+          - asset
+          - decimals
+          - gross
+          - fee
+          - net
+          - deposited
+          - reclaimed
+          properties:
+            asset: *id002
+            decimals: *id001
+            gross: *id003
+            fee: *id003
+            net: *id003
+            deposited: *id003
+            reclaimed: *id003
+        binding:
+          type: object
+          additionalProperties: false
+          required:
+          - digest
+          - vault
+          - target
+          - token
+          - beneficiary
+          - depositCap
+          properties:
+            digest: *id002
+            vault: *id002
+            target: *id002
+            token: *id002
+            beneficiary: *id002
+            depositCap: *id003
+        eligibility:
+          type: object
+          additionalProperties: false
+          required:
+          - reclaimAt
+          properties:
+            reclaimAt:
+              type:
+              - string
+              - 'null'
+              format: date-time
+        nextAction:
+          type: string
+          enum:
+          - NONE
+          - WAIT
+          - BENEFICIARY_MAY_RETRY_OR_RECLAIM
+          - DO_NOT_PAY_AGAIN_REVIEW
+          - REVIEW_EVIDENCE
+        explanation:
+          type: string
+      description: Version 1 public settlement receipt. Amounts are base-unit integer strings; unknown values are null, never zero.
   securitySchemes:
     session:
       type: apiKey

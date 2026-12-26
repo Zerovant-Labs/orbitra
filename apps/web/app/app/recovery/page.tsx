@@ -3,7 +3,7 @@ import { AppShellProvider } from "../../../src/controls";
 import { RecoveryView } from "../../../src/ui/views/recovery";
 
 export const metadata: Metadata = {
-  title: "Recovery | Orbitra",
+  title: "Recovery | Tallyrail",
   description: "Only a funded claim can be reclaimed. The original bridge transfer stays final.",
   robots: { index: false, follow: false },
 };

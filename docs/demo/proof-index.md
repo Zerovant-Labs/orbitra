@@ -25,7 +25,7 @@ Every deployed address and transaction hash below comes directly from [config/te
 - `configDigest`: `a9c250ca46b956b353fd8f6f9f1b8a12be839a6547a95a9fa9185428bd69441c`
 - `operatorApproval`: `TESTNET_FOUNDER_AUTHORIZED`
 
-## Deployed Orbitra Contracts (`R2.1`)
+## Deployed Tallyrail Contracts (`R2.1`)
 
 | Component | Network | Address | WASM Hash (Soroban only) |
 |---|---|---|---|
@@ -103,7 +103,7 @@ These prove nothing about any route.
 
 ## Fresh R3 Live Proofs (`L-R3-01`..`L-R3-13`)
 
-Overall status: **`PENDING`**. The tracked [`evidence/r3/index.json`](../../evidence/r3/index.json) has no records, so `scripts/verify-evidence-r3.mjs` fails. Partial live runs recorded locally in untracked `evidence/r3/` files on `https://orbitra.zerovant-labs.tech` (`2026-12-20`) are listed below; the complete `13/13` matrix awaits final partner execution and timelock elapsed verification.
+Overall status: **`PENDING`**. The tracked [`evidence/r3/index.json`](../../evidence/r3/index.json) has no records. Partial live runs recorded locally in untracked `evidence/r3/` files on the public testnet host (`2026-12-20`) are listed below; the complete `13/13` matrix awaits final partner execution and timelock elapsed verification.
 
 | Case ID | Status | Scope Recorded in R3 Runs | Evidence File |
 |---|---|---|---|

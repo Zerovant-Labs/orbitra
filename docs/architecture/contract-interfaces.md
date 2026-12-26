@@ -2,7 +2,7 @@
 
 > **Environment and status:** Testnet-only (`stellar:testnet` and Sepolia `eip155:11155111`). Unaudited. Test assets only (`USDC` testnet, `ORBLZ`, `ORBAX`). Contract IDs below are historical R2.1 `L01..L08` testnet deployments from [testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json). Local R3 source updates (such as `UsedDigest(BytesN<32>)` on Stellar rail contracts) are not yet deployed to those addresses.
 
-## Deployed R2.1 Testnet Contracts (Orbitra)
+## Deployed R2.1 Testnet Contracts (Tallyrail)
 
 Manifest revision `R2.1`, epoch `0x1111111111111111111111111111111111111111111111111111111111111111`, spec digest `e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`:
 

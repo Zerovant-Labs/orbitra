@@ -1,0 +1,119 @@
+1
+00:00:00,000 --> 00:00:05,433
+Five successful transactions. Zero deposited. Should finance pay again?
+
+2
+00:00:05,433 --> 00:00:11,500
+Tallyrail is a treasury that pays across chains under policy, and then proves where the money ended up.
+
+3
+00:00:11,500 --> 00:00:17,905
+It starts with control. An operator or an agent proposes a payment. The agent can never approve it.
+
+4
+00:00:17,905 --> 00:00:23,357
+Ask for more than the single payment cap, and policy refuses before anything is signed.
+
+5
+00:00:23,357 --> 00:00:28,033
+Within limits, two approvers must approve that exact amount and recipient.
+
+6
+00:00:28,033 --> 00:00:32,996
+Now a recorded testnet run. One and a half USDC is burned on Stellar.
+
+7
+00:00:32,996 --> 00:00:35,911
+Circle delivers it to a vault on Sepolia.
+
+8
+00:00:35,911 --> 00:00:42,110
+The deposit is rejected. Retried, it is rejected again: the deposit cap is only one.
+
+9
+00:00:42,110 --> 00:00:45,467
+The beneficiary reclaims the funds on Sepolia.
+
+10
+00:00:45,467 --> 00:00:53,776
+A block explorer only says the transactions succeeded. Finance needs to know what arrived, what was deposited, and who holds the money.
+
+11
+00:00:53,776 --> 00:00:58,494
+Delivered one and a half. Deposited nothing. Reclaimed one and a half.
+
+12
+00:00:58,494 --> 00:01:01,700
+So do not pay again. Review the invoice.
+
+13
+00:01:01,700 --> 00:01:09,366
+Better: the same input is now stopped before the burn. Tallyrail reads the deposit cap first, and asks for no signature.
+
+14
+00:01:09,366 --> 00:01:16,299
+A payment that fits goes through: one test USDC burned on Stellar, and credited to the deposit contract.
+
+15
+00:01:16,299 --> 00:01:23,132
+Inside the app, on real testnet records: balances per asset, and the exceptions that need a person.
+
+16
+00:01:23,132 --> 00:01:30,398
+A rejected deposit of one and a half USDC is still a funded claim, which only its beneficiary can reclaim.
+
+17
+00:01:30,398 --> 00:01:35,098
+Approvals bind to the exact payment, and a proposer cannot approve their own.
+
+18
+00:01:35,098 --> 00:01:42,832
+A completed payment keeps every step: approval, hold, dispatch, delivery and deposit, each with its evidence.
+
+19
+00:01:42,832 --> 00:01:47,798
+Per payment, daily and exposure limits are enforced by the treasury contract.
+
+20
+00:01:47,798 --> 00:01:52,398
+Agents can propose within a grant they are given, and hold no signing key.
+
+21
+00:01:52,398 --> 00:01:55,298
+The ledger reconciles each asset separately,
+
+22
+00:01:55,298 --> 00:01:57,932
+and the audit history records who did what.
+
+23
+00:01:57,932 --> 00:02:03,032
+Three rails, and each has now completed a transfer through this web app on testnet.
+
+24
+00:02:03,032 --> 00:02:07,898
+LayerZero: a test token sent from Stellar, and delivered on Sepolia.
+
+25
+00:02:07,898 --> 00:02:15,098
+Axelar: the same, through its token service. Test tokens only, with no deposit step and no recovery.
+
+26
+00:02:15,098 --> 00:02:18,998
+The same receipt is plain JSON, for any system to read.
+
+27
+00:02:18,998 --> 00:02:26,298
+A small SDK example reads it with no wallet and no chain access, and says: do not pay again, review.
+
+28
+00:02:26,298 --> 00:02:34,932
+All tests passed: 719 Rust, 43 Solidity, 195 web and 25 SDK tests.
+
+29
+00:02:34,932 --> 00:02:41,956
+The limits: testnet only, not audited, not released, and no browser wallet extension has been tested.
+
+30
+00:02:41,956 --> 00:02:48,098
+Tallyrail. Policy before payment, proof after it, and a way back when a deposit fails.

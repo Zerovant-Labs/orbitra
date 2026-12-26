@@ -15,7 +15,7 @@ import {
 } from "../../src/ui/marketing/kit";
 
 export const metadata: Metadata = {
-  title: "Follow a transfer | Orbitra",
+  title: "Follow a transfer | Tallyrail",
   description: "A signature starts a process. Final records show where it ended.",
   alternates: {
     canonical: getCanonicalUrl("/how-it-works"),
@@ -31,7 +31,7 @@ const STAGES: [string, string, string][] = [
   [
     "Send",
     "transfer",
-    "The operator reserves capacity and prepares the dispatch transaction. Before wallet broadcast, Orbitra acquires a broadcast lease so interrupted responses enter SUBMISSION_UNKNOWN rather than risking a duplicate burn.",
+    "The operator reserves capacity and prepares the dispatch transaction. Before wallet broadcast, Tallyrail acquires a broadcast lease so interrupted responses enter SUBMISSION_UNKNOWN rather than risking a duplicate burn.",
   ],
   [
     "Receive",

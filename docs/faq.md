@@ -1,6 +1,6 @@
 # Frequently asked questions
 
-Answers to common operational and security questions about Orbitra.
+Answers to common operational and security questions about Tallyrail.
 
 ## Prerequisites
 
@@ -8,7 +8,7 @@ Answers to common operational and security questions about Orbitra.
 
 ## Worked example
 
-- **Can Orbitra reverse a bridge transfer?** No. Once a source burn executes, the bridge transfer is final. Only an eligible funded `OrbitraVault` claim from outbound CCTP `REFERENCE_DEPOSIT` can be retried or reclaimed by its beneficiary.
+- **Can Tallyrail reverse a bridge transfer?** No. Once a source burn executes, the bridge transfer is final. Only an eligible funded `OrbitraVault` claim from outbound CCTP `REFERENCE_DEPOSIT` can be retried or reclaimed by its beneficiary.
 - **Can an AI agent spend treasury funds autonomously?** No. Delegated agents only propose bounded operations within active grants; human administrators must approve and operators must sign dispatch.
 - **Why do routes show Unavailable?** In `ORBITRA_MODE=LOCAL`, no live testnet proof has been published yet.
 

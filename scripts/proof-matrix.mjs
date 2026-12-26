@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Binds build, code, schema, contract, config, manifest and proof digests (REL-16, RISK-10, EVD-01).
 // Local, offline, read-only except `generate`. Independent finality fetch is a separate integration step.
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -41,6 +42,17 @@ function walk(root, rel, topLevelOnly, out) {
   }
 }
 
+// Untracked files that the repo's own .gitignore excludes (test snapshots, caches, a Next-written agent file) are not part
+// of a candidate, and hashing them made a matrix fail on a clean clone. Env files stay bound: they change a build.
+// Only committed .gitignore files count, never a user's global excludes. Outside git nothing is excluded.
+function ignoredFiles(root, paths) {
+  try {
+    const out = execFileSync("git", ["-C", root, "ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--", ...paths],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 });
+    return new Set(out.split("\0").filter((f) => f && !/(^|\/)\.env(\.|$)/.test(f)));
+  } catch { return new Set(); }
+}
+
 function wasmFiles(root) {
   const out = [];
   for (const dir of ["artifacts/wasm", "target/wasm32v1-none/release", "target/wasm32-unknown-unknown/release"]) {
@@ -55,7 +67,8 @@ export function listFiles(root, comp) {
   if (comp.wasm) return wasmFiles(root);
   const out = [];
   for (const p of comp.paths) walk(root, p, !!comp.topLevelOnly, out);
-  return [...new Set(out)].sort();
+  const ignored = ignoredFiles(root, comp.paths);
+  return [...new Set(out)].filter((f) => !ignored.has(f)).sort();
 }
 
 function digestFiles(root, files) {

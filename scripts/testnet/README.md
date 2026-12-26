@@ -1,4 +1,4 @@
-# Orbitra Live Testnet Verification Harnesses
+# Tallyrail Live Testnet Verification Harnesses
 
 Use these scripts to execute real `TESTNET` deployments, `pin_wasm`/`upgrade`/`rollback` lifecycle checks, and L1 `FAILED` adversarial proofs once funded testnet accounts and RPC endpoints are configured.
 

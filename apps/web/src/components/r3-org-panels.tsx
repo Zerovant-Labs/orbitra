@@ -84,7 +84,7 @@ export function R3OnboardingAccessPanel({
     }
     const client = getSessionClient();
     if (!client || !state.backendReachable) {
-      setErrorMsg("Backend API is unreachable. Start the Orbitra API before registering.");
+      setErrorMsg("Backend API is unreachable. Start the Tallyrail API before registering.");
       return;
     }
     setRegBusy(true);
@@ -127,7 +127,7 @@ export function R3OnboardingAccessPanel({
     }
     const client = getSessionClient();
     if (!client || !state.backendReachable) {
-      setErrorMsg("Backend API is unreachable. Start the Orbitra API before accepting an invite.");
+      setErrorMsg("Backend API is unreachable. Start the Tallyrail API before accepting an invite.");
       return;
     }
     setInvBusy(true);
@@ -369,7 +369,7 @@ export function R3OrgSettingsPanel() {
     }
     const client = getSessionClient();
     if (!client || !state.backendReachable || !state.sessionAuthenticated) {
-      setErrorMsg("Authenticate against the Orbitra API before switching organizations.");
+      setErrorMsg("Authenticate against the Tallyrail API before switching organizations.");
       return;
     }
     setBusy(true);

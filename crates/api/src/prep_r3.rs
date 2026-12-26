@@ -233,6 +233,30 @@ pub async fn broadcast_preparation(
         .as_deref()
         .ok_or_else(|| ApiError::invalid_request(trace_id))?;
 
+    // The deposit cap is read again right before a burn leaves. A preparation that was already
+    // broadcast skips this, so its replay is unchanged; `submit` only records and is never gated.
+    let unsent_dispatch = {
+        let s = backend.store.read().expect("backend read lock");
+        s.preparations
+            .get(preparation_id)
+            .filter(|p| {
+                p.org_id == ctx.session.user.org_id
+                    && p.phase == Phase::Dispatch
+                    && p.tx_hash.is_none()
+            })
+            .map(|p| p.subject_id.clone())
+            .filter(|id| s.intents.contains_key(id))
+    };
+    if let Some(intent_id) = unsent_dispatch {
+        crate::intents::require_intent_capacity(
+            backend,
+            &ctx.session.user.org_id,
+            &intent_id,
+            trace_id,
+        )
+        .await?;
+    }
+
     // AUD-002: When PostgreSQL is attached, run 3-step durable transactional dispatch:
     // Step 1: atomic claim + outbox + idempotency COMMIT before RPC.
     // Step 2: unlocked single RPC call (0 retries).
@@ -1740,7 +1764,9 @@ mod tests {
         });
         auth.seed_intent(org_id, tr_id, intent_id);
 
-        let backend = BackendState::empty();
+        let mut backend = BackendState::empty();
+        // Unreachable: the default is the public testnet RPC, and `contract` is a real treasury there.
+        backend.config.rails.soroban_rpc_url = "http://127.0.0.1:1".to_owned();
         backend.seed_org(org_id, "Org", &format_utc_rfc3339(now));
         backend.seed_treasury(
             Treasury {
@@ -1795,6 +1821,7 @@ mod tests {
                 crate::treasury::QuoteRow {
                     row_no: q_row_no,
                     quote: orbitra_rail_common::Quote {
+                        capacity: None,
                         id: q_id.to_owned(),
                         org_id: org_id.to_owned(),
                         treasury_id: tr_id.to_owned(),

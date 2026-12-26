@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 810" width="800" height="810" role="img" aria-labelledby="t d">
-<title id="t">Orbitra architecture</title>
+<title id="t">Tallyrail architecture</title>
 <desc id="d">Off-chain web app, API, planner, indexer and PostgreSQL projections prepare and display state. Humans sign in wallets. On-chain Stellar TreasuryPolicy and rail contracts are authoritative, delivering through Circle CCTP, LayerZero and Axelar to Ethereum Sepolia contracts.</desc>
 <style>
   .bg{fill:#f7f7f7} .surface{fill:#fefefe} .t{fill:#2c2c2e} .m{fill:#616165}
@@ -23,7 +23,7 @@
   <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 L10 5 L0 9 z" class="arrowacchead"/></marker>
 </defs>
 <rect class="bg" width="800" height="810" rx="22"/><rect class="wash" width="800" height="810" rx="22" fill="url(#w1)"/><rect class="wash" width="800" height="810" rx="22" fill="url(#w2)"/><rect class="wash" width="800" height="810" rx="22" fill="url(#w3)"/><rect width="800" height="810" rx="22" fill="url(#dots)"/>
-<text x="24" y="34" class="t sans" font-size="24" font-weight="700">Orbitra architecture</text>
+<text x="24" y="34" class="t sans" font-size="24" font-weight="700">Tallyrail architecture</text>
 <text x="24" y="54" class="m sans" font-size="14">Off-chain services derive state. On-chain contracts are authoritative.</text>
 <rect x="16" y="68" width="768" height="206" rx="14" class="line" stroke-width="1" stroke-dasharray="6 5" fill="none"/>
 <text x="32" y="90" class="m sans" font-size="13" font-weight="700" letter-spacing="1">OFF-CHAIN  -  DERIVED, NON-AUTHORITATIVE</text>

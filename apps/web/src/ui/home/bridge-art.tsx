@@ -78,7 +78,7 @@ function Crystals() {
   );
 }
 
-/** A small satellite cluster for a Layer 2 that Orbitra does not route to. */
+/** A small satellite cluster for a Layer 2 that Tallyrail does not route to. */
 function Cluster({ x }: { x: number }) {
   return (
     <g className="ledger l2" transform={`translate(${x} ${L2_Y})`}>

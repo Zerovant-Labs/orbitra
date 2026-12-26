@@ -482,7 +482,7 @@ impl std::fmt::Debug for Disclosure {
 // ---- EVD-12: scoped, expiring auditor access with log and revocation ----------------------------
 
 pub const COPY_NOTICE: &str =
-    "Revocation stops further reads. Copies already downloaded cannot be recalled or deleted by Orbitra.";
+    "Revocation stops further reads. Copies already downloaded cannot be recalled or deleted by Tallyrail.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccessOutcome {

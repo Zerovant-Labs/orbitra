@@ -1,6 +1,8 @@
 /** Pure rules for /app/recovery. The API flags are the authority; these only narrow them. */
 
-export const RECOVERY_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
+import { SEPOLIA_RPC_URL } from "../../submit-xdr.ts";
+
+export const RECOVERY_RPC_URL = SEPOLIA_RPC_URL;
 
 const REASONS: Record<string, string> = {
   ELIGIBLE_FOR_RETRY: "Deposit failed. The funded claim can be retried. Reclaim is not open yet.",
@@ -18,7 +20,13 @@ export function recoveryReason(code: string): string {
 
 // The deposit contract's capacity is immutable, so a rejected amount is rejected on every retry.
 export const CAPACITY_REJECTED_REASON =
-  "The deposit contract rejected this amount as above its fixed capacity, so a retry cannot succeed. Reclaim the funds to the beneficiary.";
+  "A deposit attempt left this claim unspent. That points to the deposit contract's fixed capacity (inferred from vault state; no reason code was read), so a retry is not offered. Reclaim the funds to the beneficiary.";
+
+/** The capacity note never replaces the reason a caller cannot act, or a disabled Reclaim looks unexplained. */
+export function claimReasons(capacityRejected: boolean | undefined, code: string): string[] {
+  if (!capacityRejected) return [recoveryReason(code)];
+  return code === "CLAIM_RECOVERABLE" ? [CAPACITY_REJECTED_REASON] : [CAPACITY_REJECTED_REASON, recoveryReason(code)];
+}
 
 export function recoveryActions(input: {
   mayRetry: boolean;
@@ -27,14 +35,14 @@ export function recoveryActions(input: {
   reclaimAllowed: boolean;
   /** A retry or reclaim is already being prepared or awaits signature. */
   busy: boolean;
-  /** null when chain time is unknown: the API flag and the contract then decide. */
+  /** null when the vault claim or chain time is unread: nothing is offered. */
   timelockElapsed: boolean | null;
   /** The vault recorded a capacity rejection for this claim. */
   capacityRejected?: boolean;
 }): { retry: boolean; reclaim: boolean } {
   return {
-    retry: !input.busy && !input.capacityRejected && input.retryAllowed && input.mayRetry,
-    reclaim: !input.busy && input.reclaimAllowed && input.mayReclaim && input.timelockElapsed !== false,
+    retry: !input.busy && input.timelockElapsed !== null && !input.capacityRejected && input.retryAllowed && input.mayRetry,
+    reclaim: !input.busy && input.reclaimAllowed && input.mayReclaim && input.timelockElapsed === true,
   };
 }
 
@@ -69,16 +77,51 @@ export async function fetchChainTimeMs(
   }
 }
 
-// shortcut: R2.1 manifest vault; if the API runs another vault the beneficiary check yields unknown. Expose the address from the API when that happens.
+/** R2.1 manifest vault: where claims of a treasury without its own CCTP rail vault live. */
 export const ORBITRA_VAULT_ADDRESS = process.env.NEXT_PUBLIC_ORBITRA_VAULT_ADDRESS || "0x6d2f3Df176f810D52Da3771F5C391616e79e3bCe";
 
-/** Read-only `claims(bytes32)` on the vault. null = unknown: failed read, no claim, spent, or another beneficiary. */
+/** A claim amount from the API that is a whole number above zero. */
+export const hasRemaining = (amount: string | undefined): boolean => /^[0-9]*[1-9][0-9]*$/.test(amount ?? "");
+
+/**
+ * The vaults that can hold this treasury's claims. The shared vault only when the treasury is known to
+ * have none of its own; an unread treasury on testnet means no vault, so the claim stays unknown.
+ */
+export async function claimVaults(
+  mode: "LOCAL" | "TESTNET",
+  treasury: string | undefined,
+  readOwn: (treasury: string) => Promise<string | null>
+): Promise<string[]> {
+  if (mode === "LOCAL") return [ORBITRA_VAULT_ADDRESS];
+  if (!treasury) return [];
+  try {
+    return [(await readOwn(treasury)) ?? ORBITRA_VAULT_ADDRESS];
+  } catch {
+    return [];
+  }
+}
+
+type VaultClaim = { fundedAtMs: number; recoverable: boolean; capacityRejected: boolean };
+
+/**
+ * Read-only `claims(bytes32)`. Pass the treasury's own vault first: a claim exists in one vault only.
+ * null = unknown: failed read, no claim, spent, or another beneficiary.
+ */
 export async function fetchVaultClaim(
   digest: string,
   beneficiary: string,
   fetcher: typeof fetch = fetch,
-  url: string = RECOVERY_RPC_URL
-): Promise<{ fundedAtMs: number; recoverable: boolean; capacityRejected: boolean } | null> {
+  url: string = RECOVERY_RPC_URL,
+  vaults: readonly string[] = [ORBITRA_VAULT_ADDRESS]
+): Promise<VaultClaim | null> {
+  for (const vault of vaults) {
+    const claim = await claimIn(vault, digest, beneficiary, fetcher, url);
+    if (claim) return claim;
+  }
+  return null;
+}
+
+async function claimIn(vault: string, digest: string, beneficiary: string, fetcher: typeof fetch, url: string): Promise<VaultClaim | null> {
   const hex = digest.replace(/^0x/, "");
   if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
   try {
@@ -89,7 +132,7 @@ export async function fetchVaultClaim(
         jsonrpc: "2.0",
         id: 1,
         method: "eth_call",
-        params: [{ to: ORBITRA_VAULT_ADDRESS, data: `0xeff0f592${hex}` }, "latest"],
+        params: [{ to: vault, data: `0xeff0f592${hex}` }, "latest"],
       }),
       signal: AbortSignal.timeout(10_000),
     });

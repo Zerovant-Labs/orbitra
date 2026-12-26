@@ -1,6 +1,6 @@
 # Integrations overview
 
-Orbitra supports four explicitly pinned directed routes between `stellar:testnet` and `eip155:11155111`.
+Tallyrail supports four explicitly pinned directed routes between `stellar:testnet` and `eip155:11155111`.
 
 ## Prerequisites
 

@@ -1,3 +1,16 @@
 evidence/r3/L-R3-08.json:generic-api-key:38
 0823d360501a9525f786cb78638099c36d3dda8f:.env.example:generic-api-key:16
-.env.example:generic-api-key:29
+.env.example:generic-api-key:32
+# The public Sepolia USDC contract address in "token" fields of historical fixtures and spec examples, not a secret.
+a39e96b29869f7c1c3c8f3aec290bd908db12fc4:spec/fixtures/http.json:generic-api-key:4772
+a39e96b29869f7c1c3c8f3aec290bd908db12fc4:packages/generated-types/src/index.ts:generic-api-key:44467
+a39e96b29869f7c1c3c8f3aec290bd908db12fc4:spec/openapi.yaml:generic-api-key:30979
+33dcbd529989a5678c073a4db40e3931029c3b30:spec/fixtures/public-settlement/applied.json:generic-api-key:12
+da075acf5d48dbbb43b591bc261bd13f6461f749:spec/fixtures/public-settlement/recovered-rejection.json:generic-api-key:13
+spec/fixtures/public-settlement/applied.json:generic-api-key:12
+spec/fixtures/public-settlement/recovered-rejection.json:generic-api-key:13
+spec/fixtures/http.json:generic-api-key:4772
+packages/generated-types/src/index.ts:generic-api-key:44477
+spec/openapi.yaml:generic-api-key:30979
+# Public Axelar interchain token ID, listed in docs/reference/contract-addresses.md.
+706f4ba6d2a00b4f73e07982d7ee8e37f12b3d3d:tests/e08/docs-compose-consistency.test.mjs:generic-api-key:61
