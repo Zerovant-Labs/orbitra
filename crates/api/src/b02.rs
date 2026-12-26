@@ -20,10 +20,10 @@ use crate::b01::{
     org_tx, reader, repeated, sc_addresses, sc_i128, sc_map, sc_vec, unobserved, Begun, Call, Core,
     Seen,
 };
-use crate::rails::{encode_sc_bytes, encode_sc_u32};
+use crate::rails::{encode_sc_bytes, encode_sc_u32, strkey_to_sc_address};
 use crate::treasury::{
-    json_private_response, parse_evm_bytes, parse_rfc3339_utc_seconds, route_code, state_conflict,
-    AppState, BackendState, SECONDS_PER_DAY,
+    api_error, json_private_response, parse_evm_bytes, parse_rfc3339_utc_seconds, route_code,
+    state_conflict, AppState, BackendState, SECONDS_PER_DAY,
 };
 use crate::{check_authenticated_mutation, check_treasury_scope, is_valid_uuid_v4};
 use axum::extract::{FromRequestParts, Path, Query, RawPathParams, Request, State};
@@ -31,12 +31,16 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
-use orbitra_rail_common::{Role, RouteId, Rules, User};
+use orbitra_rail_common::{ErrorCode, Role, RouteId, Rules, User};
 use serde::Deserialize;
 use serde_json::{json as j, Value};
 use sqlx::{Postgres, Row, Transaction};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{OnceLock, RwLock};
+use stellar_xdr::curr::{
+    ContractDataDurability, LedgerEntryData, LedgerKey, LedgerKeyContractData, Limits as XdrLimits,
+    ReadXdr, ScAddress, ScMap, ScMapEntry, ScSymbol, ScVal, ScVec, WriteXdr,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Denial {
@@ -494,6 +498,245 @@ fn usage(phases: &[Phase], asset: &str, skip_intent: &str, now: u64) -> Option<U
         }
     }
     Some(u)
+}
+
+/// Contract values `reserve` reads, keyed by the contract's own storage keys.
+struct Ledger(Vec<(ScVal, ScVal)>);
+
+fn sym(name: &str) -> Option<ScVal> {
+    Some(ScVal::Symbol(ScSymbol(name.try_into().ok()?)))
+}
+
+/// A contracttype enum key: `[variant, payload]`.
+fn data_key(name: &str, payload: Option<ScVal>) -> Option<ScVal> {
+    let items: Vec<_> = std::iter::once(sym(name)?).chain(payload).collect();
+    Some(ScVal::Vec(Some(ScVec(items.try_into().ok()?))))
+}
+
+fn sc_bytes32(bytes: &[u8]) -> Option<ScVal> {
+    Some(ScVal::Bytes(bytes.to_vec().try_into().ok()?))
+}
+
+fn field<'a>(map: &'a ScMap, name: &str) -> Option<&'a ScVal> {
+    let key = sym(name)?;
+    map.0.iter().find(|e| e.key == key).map(|e| &e.val)
+}
+
+fn as_i128(v: &ScVal) -> Option<i128> {
+    match v {
+        ScVal::I128(p) => Some((i128::from(p.hi) << 64) | i128::from(p.lo)),
+        _ => None,
+    }
+}
+
+impl Ledger {
+    fn get(&self, key: &ScVal) -> Option<&ScVal> {
+        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    /// Absent is zero, as in the contract; a value of another type is unreadable.
+    fn amount(&self, key: &ScVal) -> Option<i128> {
+        self.get(key).map_or(Some(0), as_i128)
+    }
+}
+
+/// One `getLedgerEntries` call, so every value comes from the same ledger.
+async fn read_ledger(rpc_url: &str, contract: &ScAddress, keys: &[ScVal]) -> Option<Ledger> {
+    let limits = || XdrLimits::len(128 * 1024);
+    let keys = keys
+        .iter()
+        .map(|key| {
+            LedgerKey::ContractData(LedgerKeyContractData {
+                contract: contract.clone(),
+                key: key.clone(),
+                durability: ContractDataDurability::Persistent,
+            })
+            .to_xdr_base64(limits())
+            .ok()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let resp: Value = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .ok()?
+        .post(rpc_url.trim())
+        .json(&j!({"jsonrpc": "2.0", "id": 1, "method": "getLedgerEntries", "params": {"keys": keys}}))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let entries = resp.get("result")?.get("entries")?.as_array()?;
+    entries
+        .iter()
+        .map(
+            |e| match LedgerEntryData::from_xdr_base64(e.get("xdr")?.as_str()?, limits()) {
+                Ok(LedgerEntryData::ContractData(d)) => Some((d.key, d.val)),
+                _ => None,
+            },
+        )
+        .collect::<Option<Vec<_>>>()
+        .map(Ledger)
+}
+
+/// What `reserve` will see of one intent.
+pub(crate) struct PeriodCheck<'a> {
+    pub contract: &'a str,
+    pub asset: &'a str,
+    pub digest: [u8; 32],
+    pub proposer: &'a str,
+    pub daily: &'a str,
+    pub gross: i128,
+}
+
+/// The first period limit `reserve` would refuse on. `None` overall: the contract could not be read.
+async fn period_refusal(
+    rpc_url: &str,
+    p: &PeriodCheck<'_>,
+    now: u64,
+) -> Option<Option<&'static str>> {
+    let contract = strkey_to_sc_address(p.contract)?;
+    let proposer = ScVal::Address(strkey_to_sc_address(p.proposer)?);
+    let asset = sc_bytes32(p.asset.as_bytes())?;
+    let (today, week, month) = window_starts(now)?;
+    let (today, week, month) = (
+        today / SECONDS_PER_DAY,
+        week / SECONDS_PER_DAY,
+        month / SECONDS_PER_DAY,
+    );
+    let yesterday = today.checked_sub(1)?;
+    let used_key = |day: u64| {
+        let entry = |name: &str, val: ScVal| {
+            Some(ScMapEntry {
+                key: sym(name)?,
+                val,
+            })
+        };
+        let map = vec![
+            entry("asset", asset.clone())?,
+            entry("day", ScVal::U64(day))?,
+        ];
+        data_key("Used", Some(ScVal::Map(Some(ScMap(map.try_into().ok()?)))))
+    };
+    let held_key = data_key("Held", Some(asset.clone()))?;
+    let exception_key = data_key("Exception", Some(sc_bytes32(&p.digest)?))?;
+    let mut keys = vec![
+        ScVal::LedgerKeyContractInstance,
+        held_key.clone(),
+        exception_key.clone(),
+    ];
+    for day in week.min(month).min(yesterday)..=today {
+        keys.push(used_key(day)?);
+    }
+    let ledger = read_ledger(rpc_url, &contract, &keys).await?;
+
+    // The instance always exists on a deployed treasury; without it nothing below can be trusted.
+    let ScVal::ContractInstance(instance) = ledger.get(&ScVal::LedgerKeyContractInstance)? else {
+        return None;
+    };
+    let storage = Ledger(
+        instance
+            .storage
+            .iter()
+            .flat_map(|m| m.0.iter())
+            .map(|e| (e.key.clone(), e.val.clone()))
+            .collect(),
+    );
+    let held = ledger.amount(&held_key)?;
+    let used = |day: u64| ledger.amount(&used_key(day)?);
+    let committed = held.saturating_add(p.gross);
+
+    // GOV-12: on unless switched off. An absent log is seeded from the UTC-day counters.
+    if storage.get(&data_key("RollOn", None)?) != Some(&ScVal::Bool(false)) {
+        let spent = match storage.get(&data_key("RollLog", None)?) {
+            Some(ScVal::Vec(Some(log))) => log.0.iter().try_fold(0i128, |sum, entry| {
+                let ScVal::Map(Some(entry)) = entry else {
+                    return None;
+                };
+                let ScVal::U64(ts) = field(entry, "ts")? else {
+                    return None;
+                };
+                let inside = *ts <= now && ts.saturating_add(SECONDS_PER_DAY) > now;
+                let amount = as_i128(field(entry, "amount")?)?;
+                Some(sum.saturating_add(if inside { amount } else { 0 }))
+            })?,
+            Some(_) => return None,
+            // Yesterday is dated to its last second, so it leaves the window a second early.
+            None if now < (today + 1) * SECONDS_PER_DAY - 1 => {
+                used(yesterday)?.saturating_add(used(today)?)
+            }
+            None => used(today)?,
+        };
+        let daily = i128::try_from(p.daily.parse::<u128>().ok()?).ok()?;
+        if spent.saturating_add(committed) > daily {
+            return Some(Some("rolling 24-hour"));
+        }
+    }
+
+    // GOV-13 weekly and monthly: 0 or no limits record means off.
+    let Some(ScVal::Map(Some(limits))) = storage.get(&data_key("Limits", None)?) else {
+        return Some(None);
+    };
+    // GOV-18: a live exception reviewed by two admins, neither the proposer, waives one rule.
+    let waived = |rule: u32| -> Option<bool> {
+        let Some(ScVal::Map(Some(e))) = ledger.get(&exception_key) else {
+            return Some(false);
+        };
+        let Some(ScVal::Vec(Some(admins))) = storage.get(&data_key("Admins", None)?) else {
+            return None;
+        };
+        let ScVal::Vec(Some(reviewers)) = field(e, "reviewers")? else {
+            return None;
+        };
+        let valid = reviewers
+            .0
+            .iter()
+            .filter(|r| **r != proposer && admins.0.contains(r))
+            .count();
+        let live = matches!(field(e, "until")?, ScVal::U64(until) if now < *until);
+        Some(*field(e, "rule")? == ScVal::U32(rule) && live && valid >= 2)
+    };
+    for (rule, window, start) in [(1, "weekly", week), (2, "monthly", month)] {
+        let cap = as_i128(field(limits, window)?)?;
+        if cap == 0 {
+            continue;
+        }
+        let total =
+            (start..=today).try_fold(committed, |sum, day| Some(sum.saturating_add(used(day)?)))?;
+        if total > cap && !waived(rule)? {
+            return Some(Some(window));
+        }
+    }
+    Some(None)
+}
+
+/// `reserve` also enforces a rolling 24h window and weekly and monthly limits, which live only in
+/// contract storage. Apply the same sums before an approval is signed. A check, not a hold:
+/// `reserve` still decides.
+pub(crate) async fn require_period_limits(
+    rpc_url: &str,
+    check: &PeriodCheck<'_>,
+    now: u64,
+    trace: &str,
+) -> Result<(), ApiError> {
+    let refused = period_refusal(rpc_url, check, now)
+        .await
+        .ok_or_else(|| ApiError::dependency_unavailable(trace))?;
+    let Some(window) = refused else {
+        return Ok(());
+    };
+    Err(api_error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorCode::PolicyDenied,
+        &format!("This payment would exceed the {window} limit."),
+        if window == "rolling 24-hour" {
+            "Approve again after earlier payments are more than 24 hours old."
+        } else {
+            "Approve again in the next period, or after two admins record an exception for this intent."
+        },
+        trace.to_owned(),
+    ))
 }
 
 /// A sum that may miss on-chain spend: never current, the floor is kept apart. Nothing seen stays null.

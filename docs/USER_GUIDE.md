@@ -35,7 +35,7 @@ Canonical operation list: [spec/openapi.yaml](../spec/openapi.yaml).
 3. Create a policy (`/app/policies/new`): asset, routes, beneficiary, action, caps, fee ceilings, minimum, threshold, approvers, start and end (UTC). Simulate, then activate. Activation is a contract call by an admin; the policy is not active until the chain confirms.
 4. Optionally grant an agent (`/app/agents`).
 5. Create a transfer (`/app/transfers/new`): pick route, amount, quote, review policy evaluation. For a live reference deposit the beneficiary must be a Sepolia wallet your organization linked by signing in with it.
-6. Approvers approve the exact digest (`/app/approvals`). The proposer cannot approve its own intent. The API refuses an approval over the per-payment, daily or exposure limit, or under a policy that is no longer active.
+6. Approvers approve the exact digest (`/app/approvals`). The proposer cannot approve its own intent. The API refuses an approval over the per-payment, daily, exposure, rolling 24-hour, weekly or monthly limit, or under a policy that is no longer active. To pay over a weekly or monthly limit, have two admins record an exception for the intent before approving.
 7. An operator reserves and dispatches. On the transfer page, then send the offered `Mint on Sepolia` and deposit steps, or `Mint on Stellar` for inbound funding. Signing and submission are not settlement; wait for the timeline. Sepolia finality takes about 13 to 19 minutes.
 8. Track at `/app/transfers/[intentId]`. Final states: `COMPLETED`, `RECLAIMED`, `DENIED`, `CANCELLED`, `EXPIRED`, `FAILED_SOURCE`, `RECONCILIATION_REQUIRED`.
 9. If the status is `RECOVERABLE`, the named beneficiary retries or reclaims at `/app/recovery`.

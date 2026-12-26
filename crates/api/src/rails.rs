@@ -1602,7 +1602,7 @@ pub fn derive_create_contract_id(
     Some(stellar_strkey::Contract(id).to_string())
 }
 
-fn strkey_to_sc_address(raw: &str) -> Option<stellar_xdr::curr::ScAddress> {
+pub(crate) fn strkey_to_sc_address(raw: &str) -> Option<stellar_xdr::curr::ScAddress> {
     use stellar_xdr::curr::{AccountId, ContractId, Hash, PublicKey, ScAddress, Uint256};
     if let Ok(pk) = decode_stellar_strkey(raw, Some(StellarAddressKind::Account)) {
         return Some(ScAddress::Account(AccountId(
