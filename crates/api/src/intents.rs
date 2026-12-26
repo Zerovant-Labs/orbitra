@@ -1201,61 +1201,77 @@ pub async fn approve_intent(
             agg.bound.clone(),
             deadline_secs,
             agg.assisted_funding,
+            pol_row.policy.rules.daily.clone(),
         ))
     } else {
         None
     };
-    let testnet_unsigned_xdr =
-        if let Some((contract, signer, bound, until_secs, assisted)) = testnet_approve_snap {
-            let admin_sc = crate::rails::encode_sc_address(&signer)
-                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-            let xdr = if body.approve && assisted {
-                // The treasury's outbound checks refuse an inbound intent; it takes a
-                // single-use funding approval over the intent digest instead.
-                let digest32 =
-                    parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
-                crate::rails::try_prepare_soroban_invoke_xdr(
-                    &backend.config.rails.soroban_rpc_url,
-                    &signer,
-                    &contract,
-                    "approve_funding",
-                    &[
-                        admin_sc,
-                        crate::rails::encode_sc_bytes(&digest32),
-                        crate::rails::encode_sc_u64(until_secs),
-                    ],
-                )
-                .await
-            } else if body.approve {
-                let intent_sc = crate::rails::encode_bound_intent_scval(&bound)
-                    .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-                let until_sc = crate::rails::encode_sc_u64(until_secs);
-                crate::rails::try_prepare_soroban_invoke_xdr(
-                    &backend.config.rails.soroban_rpc_url,
-                    &signer,
-                    &contract,
-                    "approve",
-                    &[admin_sc, intent_sc, until_sc],
-                )
-                .await
-            } else {
-                let digest32 =
-                    parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
-                let digest_sc = crate::rails::encode_sc_bytes(&digest32);
-                crate::rails::try_prepare_soroban_invoke_xdr(
-                    &backend.config.rails.soroban_rpc_url,
-                    &signer,
-                    &contract,
-                    "void",
-                    &[admin_sc, digest_sc],
-                )
-                .await
-            }
+    let testnet_unsigned_xdr = if let Some((contract, signer, bound, until_secs, assisted, daily)) =
+        testnet_approve_snap
+    {
+        // Assisted funding is never reserved, so no period limit applies to it.
+        if body.approve && !assisted {
+            let check = crate::b02::PeriodCheck {
+                contract: &contract,
+                asset: &bound.source_asset,
+                digest: parse_hex32(&body.digest)
+                    .ok_or_else(|| ApiError::invalid_request(trace_id))?,
+                proposer: &bound.proposer,
+                daily: &daily,
+                gross: bound.gross,
+            };
+            let url = &backend.config.rails.soroban_rpc_url;
+            crate::b02::require_period_limits(url, &check, now, trace_id).await?;
+        }
+        let admin_sc = crate::rails::encode_sc_address(&signer)
             .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
-            Some(xdr)
+        let xdr = if body.approve && assisted {
+            // The treasury's outbound checks refuse an inbound intent; it takes a
+            // single-use funding approval over the intent digest instead.
+            let digest32 =
+                parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
+            crate::rails::try_prepare_soroban_invoke_xdr(
+                &backend.config.rails.soroban_rpc_url,
+                &signer,
+                &contract,
+                "approve_funding",
+                &[
+                    admin_sc,
+                    crate::rails::encode_sc_bytes(&digest32),
+                    crate::rails::encode_sc_u64(until_secs),
+                ],
+            )
+            .await
+        } else if body.approve {
+            let intent_sc = crate::rails::encode_bound_intent_scval(&bound)
+                .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+            let until_sc = crate::rails::encode_sc_u64(until_secs);
+            crate::rails::try_prepare_soroban_invoke_xdr(
+                &backend.config.rails.soroban_rpc_url,
+                &signer,
+                &contract,
+                "approve",
+                &[admin_sc, intent_sc, until_sc],
+            )
+            .await
         } else {
-            None
-        };
+            let digest32 =
+                parse_hex32(&body.digest).ok_or_else(|| ApiError::invalid_request(trace_id))?;
+            let digest_sc = crate::rails::encode_sc_bytes(&digest32);
+            crate::rails::try_prepare_soroban_invoke_xdr(
+                &backend.config.rails.soroban_rpc_url,
+                &signer,
+                &contract,
+                "void",
+                &[admin_sc, digest_sc],
+            )
+            .await
+        }
+        .ok_or_else(|| ApiError::dependency_unavailable(trace_id))?;
+        Some(xdr)
+    } else {
+        None
+    };
     let prepared = {
         let mut s = backend.store.write().expect("backend write lock");
         let (treasury_id, policy_id, intent_digest, intent_status, deadline, already_approved) = {

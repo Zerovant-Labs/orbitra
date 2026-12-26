@@ -1764,7 +1764,9 @@ mod tests {
         });
         auth.seed_intent(org_id, tr_id, intent_id);
 
-        let backend = BackendState::empty();
+        let mut backend = BackendState::empty();
+        // Unreachable: the default is the public testnet RPC, and `contract` is a real treasury there.
+        backend.config.rails.soroban_rpc_url = "http://127.0.0.1:1".to_owned();
         backend.seed_org(org_id, "Org", &format_utc_rfc3339(now));
         backend.seed_treasury(
             Treasury {
