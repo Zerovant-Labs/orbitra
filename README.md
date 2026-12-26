@@ -223,7 +223,7 @@ Demo (`2:48`, 1080p, light theme, machine voice, burned-in and `.srt` captions),
 </a>
 </p>
 
-- **Video (MP4):** [docs/assets/demo/Tallyrail-Demo.mp4](docs/assets/demo/Tallyrail-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Tallyrail-Demo.mp4))
+- **Video (MP4):** [docs/assets/demo/Tallyrail-Demo.mp4](docs/assets/demo/Tallyrail-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/tallyrail/raw/main/docs/assets/demo/Tallyrail-Demo.mp4))
 - **Subtitles (`.srt`):** [docs/assets/demo/Tallyrail-Demo.srt](docs/assets/demo/Tallyrail-Demo.srt)
 
 ### Web app
@@ -399,7 +399,7 @@ Deployed on 2026-12-25 UTC and tested with the Stellar CLI only, not configured 
 Local web app, no API, database, wallet or testnet funds. Needs Node `22.22.0` and `pnpm` `10.32.1`.
 
 ```bash
-git clone https://github.com/Zerovant-Labs/orbitra.git && cd orbitra
+git clone https://github.com/Zerovant-Labs/tallyrail.git && cd tallyrail
 pnpm install --frozen-lockfile
 pnpm --filter @orbitra/web build
 pnpm --filter @orbitra/web start      # http://localhost:3000, ORBITRA_MODE defaults to LOCAL

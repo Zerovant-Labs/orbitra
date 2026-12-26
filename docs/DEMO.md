@@ -33,7 +33,7 @@ Demo (`2:48`, 1080p, light theme, machine voice, burned-in and `.srt` captions),
 </a>
 </p>
 
-- **Video (MP4):** [assets/demo/Tallyrail-Demo.mp4](assets/demo/Tallyrail-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/orbitra/raw/main/docs/assets/demo/Tallyrail-Demo.mp4))
+- **Video (MP4):** [assets/demo/Tallyrail-Demo.mp4](assets/demo/Tallyrail-Demo.mp4) ([direct raw download](https://github.com/Zerovant-Labs/tallyrail/raw/main/docs/assets/demo/Tallyrail-Demo.mp4))
 - **Subtitles (`.srt`):** [assets/demo/Tallyrail-Demo.srt](assets/demo/Tallyrail-Demo.srt)
 
 For the short click-by-click version see the [walkthrough](demo/demo-script.md).

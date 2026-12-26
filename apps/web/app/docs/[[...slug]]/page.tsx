@@ -317,7 +317,7 @@ export default async function DocsPage({
               className="small textlink"
               target="_blank"
               rel="noopener noreferrer"
-              href={`https://github.com/Zerovant-Labs/orbitra/blob/main/${loaded.spec.sourceFile}`}
+              href={`https://github.com/Zerovant-Labs/tallyrail/blob/main/${loaded.spec.sourceFile}`}
             >
               View source <Icon name="external" size={13} />
             </a>

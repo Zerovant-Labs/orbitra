@@ -129,11 +129,11 @@ export default function DevelopersPage() {
               <code>spec/openapi.yaml</code>
             </Kv>
             <Kv label="Monorepo">
-              <code>Zerovant-Labs/orbitra</code> (apps/web, packages/sdk, crates/*, contracts/*)
+              <code>Zerovant-Labs/tallyrail</code> (apps/web, packages/sdk, crates/*, contracts/*)
             </Kv>
             {isTestnet ? (
               <Kv label="Source">
-                <ExtLink href="https://github.com/Zerovant-Labs/orbitra/tree/main/spec">spec/</ExtLink>
+                <ExtLink href="https://github.com/Zerovant-Labs/tallyrail/tree/main/spec">spec/</ExtLink>
               </Kv>
             ) : null}
             <p className="small" style={{ margin: "12px 0" }}>
