@@ -16,7 +16,7 @@ Repository-native SVGs and screenshots used by the root [README](../../README.md
 | `diagrams/architecture.svg` | System components and trust boundaries. |
 | `diagrams/security-boundaries.svg` | Authorization and security boundaries. |
 | `diagrams/use-cases.svg` | Treasury management use cases. |
-| `demo/Tallyrail-Demo.mp4` | Narrated 1080p demo (`2:47`, light theme), built by `scripts/demo/full-orbit.mjs`. |
+| `demo/Tallyrail-Demo.mp4` | Narrated 1080p demo (`2:48`, light theme), built by `scripts/demo/full-orbit.mjs`. |
 | `demo/Tallyrail-Demo.srt` | English subtitles for the demo. |
 | `demo/tallyrail-demo-preview.gif` | Animated GitHub preview linking to the full video. |
 | `screenshots/` | Application screenshots, light theme. See [MANIFEST](screenshots/MANIFEST.md). |

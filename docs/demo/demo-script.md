@@ -55,7 +55,7 @@ node --experimental-strip-types examples/typescript/settlement.ts 4b79d7f91dd1eb
 ## Longer walkthrough (about 3 minutes)
 
 Public pages need no wallet; the app section needs a signed-in testnet workspace. Testnet only, not audited. The recorded version is
-[Tallyrail-Demo.mp4](../assets/demo/Tallyrail-Demo.mp4) (`2:47`, machine voice, light theme).
+[Tallyrail-Demo.mp4](../assets/demo/Tallyrail-Demo.mp4) (`2:48`, machine voice, light theme).
 
 Site: `http://localhost:3000` or your deployment of `main`. The public site must be redeployed before
 `/judge` and `/verify` work there.
