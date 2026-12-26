@@ -12,3 +12,5 @@ spec/fixtures/public-settlement/recovered-rejection.json:generic-api-key:13
 spec/fixtures/http.json:generic-api-key:4772
 packages/generated-types/src/index.ts:generic-api-key:44477
 spec/openapi.yaml:generic-api-key:30979
+# Public Axelar interchain token ID, listed in docs/reference/contract-addresses.md.
+706f4ba6d2a00b4f73e07982d7ee8e37f12b3d3d:tests/e08/docs-compose-consistency.test.mjs:generic-api-key:61
