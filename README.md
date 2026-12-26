@@ -399,7 +399,7 @@ Deployed on 2026-12-25 UTC and tested with the Stellar CLI only, not configured 
 Local web app, no API, database, wallet or testnet funds. Needs Node `22.22.0` and `pnpm` `10.32.1`.
 
 ```bash
-git clone https://github.com/Zerovant-Labs/tallyrail.git && cd orbitra
+git clone https://github.com/Zerovant-Labs/tallyrail.git && cd tallyrail
 pnpm install --frozen-lockfile
 pnpm --filter @orbitra/web build
 pnpm --filter @orbitra/web start      # http://localhost:3000, ORBITRA_MODE defaults to LOCAL
