@@ -82,7 +82,7 @@ Source: a static read of `AUD-01` to `AUD-42` on 2026-12-23, plus the fixes merg
 | `AUD-03` | Medium | Fixed (`0430f82`) | A refused ledger posting stops the cancel or quarantines the preparation. |
 | `AUD-04`, `AUD-05` | Medium | Fixed (`e8c492d`) | Web follows all ledger and audit pages; CSV and JSONL return all rows. |
 | `AUD-08` | Medium | Fixed (`4213d2d`, `0b85d5c`) | R3 verifier checks transaction hashes on testnet and matches sender, contract, amount and recipient where the record states them. ORBAX Stellar amounts are not checked. |
-| `AUD-09` | Medium | Index added, records missing (`4213d2d`) | `evidence/r3/index.json` has no records, so the R3 verifier fails. |
+| `AUD-09` | Medium | Index added, records missing (`4213d2d`) | `evidence/r3/index.json` has no records. |
 | `AUD-19`, `AUD-20` | Medium | Fixed (`e8c492d`) | A never-run indexer is not ready; an unprobed route is unavailable. |
 | `AUD-21` | - | Fixed (`e0f08f7`) | Status page reports only observed health. |
 | `AUD-32` | Medium | Fixed (`0430f82`, `cd4939e`) | Unreadable values error instead of binding zero; a missing reference deposit address fails closed. |
