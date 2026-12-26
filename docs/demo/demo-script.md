@@ -85,7 +85,7 @@ Site: `http://localhost:3000` or your deployment of `main`. The public site must
 | 2:12 | Stellar tab: [dispatch](https://stellar.expert/explorer/testnet/tx/d468fe5fa5da2a665350b41d75d605b0fa50fa6f6c743e426c5d81300b17e4a9) | 1 USDC left the treasury contract. |
 | 2:22 | `/verify?hash=0xb2224a8b49e40e1d4f5cde13a4314e29058ddfbd2a630ab1431fa2540fa9b951`, then the [explorer](https://sepolia.etherscan.io/tx/0xb2224a8b49e40e1d4f5cde13a4314e29058ddfbd2a630ab1431fa2540fa9b951) | Read live from the chain, and listed in our published evidence. |
 | 2:35 | `/verify?hash=0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785` | A real reclaim after a rejected deposit. |
-| 2:45 | `/integrations` | CCTP ran both ways; the first reverse run needed one manual step, a later one did not. LayerZero and Axelar proofs are from earlier harness runs, not this web app. No mainnet, no audit, real browser wallets not tested. |
+| 2:45 | `/integrations` | CCTP ran both ways; the first reverse run needed one manual step, a later one did not. LayerZero and Axelar each completed once from a local web instance on 2026-12-25 and 2026-12-26. No mainnet, no audit, real browser wallets not tested. |
 
 All transaction hashes: [cctp-web.md](../../evidence/e01/testnet/cctp-web.md). What was tested:
 [web-verification.md](../testing/web-verification.md).

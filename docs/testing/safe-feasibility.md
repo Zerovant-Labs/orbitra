@@ -28,7 +28,8 @@ require only `msg.sender == beneficiary` (`contracts/external/settlement/Orbitra
 A contract that cannot make that call would strand the claim.
 
 Now refused: for live CCTP reference deposits the API rejects a contract beneficiary (422
-`UNSUPPORTED_ROUTE`; 503 if the code read fails). An address that gains code after dispatch still passes.
+`UNSUPPORTED_ROUTE`; 503 if the code read fails). Since `7f512ba` it also requires the beneficiary to be a
+SIWE-linked wallet of the organization, so a Safe cannot be quoted. Both are API rules, not contract rules.
 
 ## Contract-level result
 

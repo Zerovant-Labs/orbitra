@@ -17,8 +17,10 @@ As of 2026-12-25. Each column is a separate claim. "Merged" means on `main` (PR 
 | `TreasuryPolicy` R4, run 2 | `CAMUPS6...`, same WASM | Yes | n/a | Yes, policy only | `pin_wasm`, admin pause and unpause, outsider refused at simulation ([record](../evidence/e01/testnet/deployment.md)) | No |
 | R4 CCTP round trip | policy `CAW3EVJ...`, rail `CAOD6X2...`, vault `0x9187...` | Source `5567fe0` | n/a | Yes, contracts only | Both CCTP directions, capacity rejection and reclaim, by CLI ([record](../evidence/e01/testnet/cctp-live.md)) | No |
 
-R4 has no LayerZero or Axelar proof. A run through the web app, API and indexer on testnet is in the [web verification record](testing/web-verification.md); it is not release evidence. There is one [policy upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) with one admin key and no holds or claims.
+R4 had no LayerZero or Axelar proof on 2026-12-25. A run through the web app, API and indexer on testnet is in the [web verification record](testing/web-verification.md); it is not release evidence. There is one [policy upgrade and rollback rehearsal](../evidence/e01/testnet/upgrade-rehearsal.md) with one admin key and no holds or claims.
 
 The web runs include one recovery retry and one Sepolia to Stellar transfer with no manual step, both on 2026-12-24 with a scripted wallet. The retry used a second API and indexer. The signed [`web-release.json`](../evidence/e01/testnet/web-release.json) predates both and does not cover them.
+
+Added 2026-12-26, not on `main`: the `integration/full-orbit` work completed one LayerZero and one Axelar transfer from a local web instance on new rails ([record](testing/web-verification.md#layerzero-and-axelar-in-the-web-app-2026-12-25-and-2026-12-26-utc)). It is not release evidence.
 
 PR 42 and PR 43 merged the `/judge` preview, `/verify`, status page health reporting and the audit fixes listed in [LIMITATIONS](LIMITATIONS.md#5-audit-finding-dispositions). Their deployment to the public host is not recorded.

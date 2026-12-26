@@ -9,6 +9,8 @@ All four directed routes in `spec/route-matrix.yaml` start disabled (`available:
 
 ## Worked example
 
+The addresses below are the R2.1 set. The set the app is configured with now is in [contract addresses](contract-addresses.md).
+
 - `cctp-stellar-sepolia-usdc-v1`: `TRANSFER_AND_ACTION`, `7 -> 6`, min `10`, max `20000000`, `LIVE_VERIFIED` (`TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` + `RailCctp` `CBZVATUBYBWSRUPBHWLKQL3YTVOER3WXQG4UHR4DUS5YVFVQV2YWTA4T` -> Sepolia `OrbitraVault` `0x1324eE360C5e0B18fc793DE9712F3266447Da7BA` and `ReferenceDeposit` `0x2A4951dec50691aCe423b828eDeA7bb190838F7d`).
 - `cctp-sepolia-stellar-usdc-v1`: `TRANSFER`, `6 -> 7`, min `1`, max `3000000`, `LIVE_VERIFIED` (Sepolia CCTP V2 -> Stellar Testnet `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ`).
 - `oft-stellar-sepolia-orblz-v1`: `TRANSFER`, `7 -> 6`, min `10`, max `10000000`, `LIVE_VERIFIED` (shared `TreasuryPolicy` `CBLCHDITM32KKPBKKKJ226VYNT5UW6X7IHNGYDVWF4FNED42TURGE4AZ` + `RailLayerzero` `CAERXR7A245GWVDNFLGTYMVEGTV3M7AEMCQUY75OISKXKOOLMNJBTAQR` + `ORBLZ` SAC `CBLUMDB4HSDCA7H72VA7ISSFSTWDNLZIJZQD4V4IKBFFTYXLNJXHHHKO` -> Sepolia `OrbitraTestOFT` `0x48b4f43a1f98dcc12a81dda7b2883f5d4dba8342`; live proof `L06` sent `1000000` atomic = `0.1000000 ORBLZ` and minted `100000` atomic on Sepolia with `DEFAULT_LZ_RECEIVE_GAS=800_000`).

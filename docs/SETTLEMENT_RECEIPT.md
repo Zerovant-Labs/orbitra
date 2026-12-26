@@ -36,6 +36,7 @@ A payout to the beneficiary happens on Sepolia. A return to Stellar is a separat
 
 `COMPLETE` means as reported by the configured Horizon, Sepolia RPC and Circle Iris hosts. It is not an independent proof of chain state.
 
+- The API reads only RPC hosts that report Sepolia (`7f512ba`).
 - No quorum. Each Sepolia read comes from one RPC host. A second host is asked only when the first has no data. Answers are not cross-checked.
 - No attestation signature check. The API matches the attestation to the message hash and nonce, then relies on the vault's funding event. It does not verify Circle attester signatures itself.
 
@@ -45,7 +46,11 @@ Any other completeness carries only source and route facts. Destination fields a
 
 Quotes for `REFERENCE_DEPOSIT` carry `capacity: { cap, netMin, netMax, status, observedAt }` with 6-decimal amounts. `status` is `FITS`, `EXCEEDS` (`netMin > cap`) or `UNCERTAIN` (`netMax > cap >= netMin`). Intent creation, approval, reservation and dispatch refuse with `DEPOSIT_OVER_CAPACITY` (422, not retryable) or `DEPOSIT_CAPACITY_UNKNOWN` (503, retryable).
 
+For a live `REFERENCE_DEPOSIT` the beneficiary must also be a wallet the organization linked by SIWE; otherwise the API answers 422 `UNSUPPORTED_ROUTE` (`7f512ba`).
+
 ## What was checked
+
+### Receipt
 
 2026-12-25, commit `ba611a4`: a local API (`ORBITRA_MODE=LOCAL`, no database) and a local production web build, reading public testnet hosts. No signing or transaction.
 
@@ -65,6 +70,15 @@ Quotes for `REFERENCE_DEPOSIT` carry `capacity: { cap, netMin, netMax, status, o
 
 Against mock providers only (`tests/e06/public_settlement.rs`): the 429 limits, a throttled provider, a reorganized receipt block and Circle Iris unreachable.
 
-Not checked: the public site, the API in `TESTNET` mode, a live chain reorganization, live `PENDING`, `AMBIGUOUS` or `CONTRADICTORY` cases, a real wallet, and the deposit preflight against the deployed contract.
+Later commits changed the endpoint (`ba53368`, `7f512ba`, `5775a88`); the live reads above were not repeated.
+
+### Deposit preflight
+
+2026-12-25, a local API, web and indexer on testnet data, built from `4ece048` plus web fixes, with a scripted wallet ([record](testing/web-verification.md#capacity-gate-recovery-and-inbound-resubmit-2026-12-25-scripted-wallet)). The quote read the deployed Sepolia deposit contract (cap 1 USDC):
+
+- 1.5 USDC: `EXCEEDS`, Create intent disabled, a direct intent request got 422 `DEPOSIT_OVER_CAPACITY`, and no signature was requested.
+- 1 USDC: `FITS`, and the transfer (`6e78f4e4`) completed.
+
+Not checked: the public site, the receipt with the API in `TESTNET` mode, a live chain reorganization, live `PENDING`, `AMBIGUOUS` or `CONTRADICTORY` cases, a real wallet extension, and the preflight on a deployed instance.
 
 See also: [Recovery](RECOVERY.md), [Limitations](LIMITATIONS.md).

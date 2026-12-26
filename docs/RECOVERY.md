@@ -51,7 +51,7 @@ A later run on new contracts (2026-12-23, CLI) also rejected a 2 USDC deposit an
 
 ## API and app surface
 
-`GET /api/v1/intents/{intentId}/recovery` lists eligible claims and supported actions; `POST .../retry` and `POST .../reclaim` prepare the beneficiary-signed Sepolia transactions. The app exposes these on `/app/recovery`. Signing is by the beneficiary's own Sepolia wallet; Orbitra does not hold that key. The API allows these calls for the signed-in member whose wallet proof linked the beneficiary `0x` address (migration `0034`, `linked_by`); others get `403`. Relink an address added before that migration. Actions unavailable for a route are not offered.
+`GET /api/v1/intents/{intentId}/recovery` lists eligible claims and supported actions; `POST .../retry` and `POST .../reclaim` prepare the beneficiary-signed Sepolia transactions. The app exposes these on `/app/recovery`. Signing is by the beneficiary's own Sepolia wallet; Orbitra does not hold that key. The API allows these calls for the signed-in member whose wallet proof linked the beneficiary `0x` address (migration `0034`, `linked_by`); others get `403`. Relink an address added before that migration. Actions unavailable for a route are not offered. So that a claim can be acted on, the API pays a live `REFERENCE_DEPOSIT` only to a wallet the organization linked this way (`7f512ba`).
 
 ## Related
 
