@@ -33,6 +33,6 @@ for name in ("review.yml", "gates.yml"):
     source = Path(".github/workflows", name).read_text(encoding="utf-8")
     assert "\n  push:" not in source and "\n  pull_request_target:" not in source, name
 
-assert "orbitra-accept" in Path(".github/workflows/review.yml").read_text(encoding="utf-8")
+assert "tallyrail-accept" in Path(".github/workflows/review.yml").read_text(encoding="utf-8")
 print(f"Classifier verification passed: {len(cases)}/{len(cases)} cases")
 PY

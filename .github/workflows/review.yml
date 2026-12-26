@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   classify:
-    name: orbitra-classify
+    name: tallyrail-classify
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
@@ -36,9 +36,9 @@ jobs:
           ACTOR: ${{ github.event.sender.login }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head:refs/orbitra/pr-head" "refs/pull/$PR_NUMBER/merge:refs/orbitra/pr-merge"
-          test "$(git rev-parse refs/orbitra/pr-head)" = "$HEAD"
-          test "$(git rev-parse refs/orbitra/pr-merge)" = "$MERGE"
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head:refs/tallyrail/pr-head" "refs/pull/$PR_NUMBER/merge:refs/tallyrail/pr-merge"
+          test "$(git rev-parse refs/tallyrail/pr-head)" = "$HEAD"
+          test "$(git rev-parse refs/tallyrail/pr-merge)" = "$MERGE"
           git cat-file -e "$MERGE^{commit}"
           packet=$(python3 scripts/classify.py --base "$BASE" --head "$HEAD" --merge "$MERGE")
           printf '%s\n' "$packet"
@@ -75,7 +75,7 @@ jobs:
         run: bash scripts/ci-suite.sh "$SUITE"
 
   accept:
-    name: orbitra-accept
+    name: tallyrail-accept
     if: always()
     needs: [classify, verify]
     runs-on: ubuntu-24.04
