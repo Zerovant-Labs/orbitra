@@ -24,14 +24,14 @@ export function getCanonicalOrigin(): string {
     process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
     process.env.ORBITRA_ORIGIN?.trim() ||
     (getOrbitraMode() === "TESTNET"
-      ? "https://orbitra.zerovant-labs.tech"
+      ? "https://tallyrail.zerovant-labs.tech"
       : "http://localhost:3000");
   try {
     const parsed = new URL(raw);
     return parsed.origin;
   } catch {
     return getOrbitraMode() === "TESTNET"
-      ? "https://orbitra.zerovant-labs.tech"
+      ? "https://tallyrail.zerovant-labs.tech"
       : "http://localhost:3000";
   }
 }

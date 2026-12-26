@@ -4,8 +4,8 @@ This guide walks through the ten workflows Tallyrail demonstrates on Stellar Tes
 
 ## Start here (no wallet required)
 
-- [Open the interactive demo](https://orbitra.zerovant-labs.tech/demo): inspect the recorded transaction hashes, then use the settlement replay to see success and recovery. Replay scenarios are synthetic fixtures; only the separately labelled historical records are testnet evidence.
-- [Explore the public testnet app](https://orbitra.zerovant-labs.tech/app) and [service status](https://orbitra.zerovant-labs.tech/status). Wallet-gated writes require authorized, funded testnet identities.
+- [Open the interactive demo](https://tallyrail.zerovant-labs.tech/demo): inspect the recorded transaction hashes, then use the settlement replay to see success and recovery. Replay scenarios are synthetic fixtures; only the separately labelled historical records are testnet evidence.
+- [Explore the public testnet app](https://tallyrail.zerovant-labs.tech/app) and [service status](https://tallyrail.zerovant-labs.tech/status). Wallet-gated writes require authorized, funded testnet identities.
 - For a short review, compare [L03](#5-successful-outbound-usdc-settlement-l03) with [L04](#7-recoverable-destination-action-and-authorized-reclaim-l04), then inspect the [policy example](TREASURY_POLICIES.md#example-configuration) and [route matrix](SUPPORTED_ROUTES.md).
 
 Merged into `main` (PR 42); not verified on the public app. A newer CLI-driven CCTP round trip is recorded in [cctp-live.md](../evidence/e01/testnet/cctp-live.md).
@@ -44,7 +44,7 @@ For the short click-by-click version see the [walkthrough](demo/demo-script.md).
 - Results are recorded in `evidence/lead/live/L01.json` through `L08.json` (each has `result`, `commit`, `specDigest`, `txHashes`, and `limitations`).
 - Readers can **inspect** the evidence and explorer links. Re-executing a flow needs funded Stellar Testnet and Sepolia identities plus `CONFIRM_LIVE_TESTNET=1`; see `scripts/testnet/README.md`.
 - Everything is testnet only, with test assets. Tallyrail is not audited (see [LIMITATIONS.md](LIMITATIONS.md)).
-- The public app is at https://orbitra.zerovant-labs.tech (`ORBITRA_MODE=TESTNET`).
+- The public app is at https://tallyrail.zerovant-labs.tech (`ORBITRA_MODE=TESTNET`).
 
 Legend for the "Surface" lines: **UI** = a page exists in `apps/web`; **API** = an `/api/v1` operation exists in `spec/openapi.yaml`; **Script** = operator harness or direct contract call (`stellar` CLI, `forge`, scripts under `scripts/testnet/`).
 
@@ -56,8 +56,8 @@ ls evidence/lead/live/
 python3 -c "import json;d=json.load(open('evidence/lead/live/L03.json'));print(d['result'],d['txHashes'])"
 
 # Read-only public API checks
-curl -s https://orbitra.zerovant-labs.tech/healthz
-curl -s https://orbitra.zerovant-labs.tech/api/v1/routes
+curl -s https://tallyrail.zerovant-labs.tech/healthz
+curl -s https://tallyrail.zerovant-labs.tech/api/v1/routes
 ```
 
 Offline structural checks that exist in the repo: `bash scripts/verify-handoff.sh`, `ORBITRA_MODE=TESTNET bash scripts/release-check.sh` (see [TESTING.md](TESTING.md)). Run them only if you have the toolchain installed; they are not required to follow this guide.

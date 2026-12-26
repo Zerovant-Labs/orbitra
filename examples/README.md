@@ -73,7 +73,7 @@ Runtime mode behavior:
 
 | Variable | Purpose |
 |---|---|
-| `ORBITRA_API_URL` | Base API URL, e.g. `https://orbitra.79-137-204-191.nip.io` or `http://127.0.0.1:8086`. |
+| `ORBITRA_API_URL` | Base API URL, e.g. `https://tallyrail.zerovant-labs.tech` or `http://127.0.0.1:8086`. |
 | `ORBITRA_ORIGIN` | Request `Origin` header expected by the API. |
 | `ORBITRA_SESSION_COOKIE` | Authenticated session cookie. Required only for mutating or authenticated endpoints. |
 | `ORBITRA_CSRF_TOKEN` | CSRF token associated with the authenticated session (`X-Orbitra-CSRF`). |

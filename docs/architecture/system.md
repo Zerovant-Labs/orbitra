@@ -91,7 +91,7 @@ flowchart LR
 
 - `crates/api/src/main.rs` registers 48 H-tier endpoints across 43 `.route(` declarations (5 paths chain `get` and `post`).
 - 3 P-tier webhook endpoints are intentionally absent (returning HTTP `404`), matching the ungranted `orb_webhook_subscription` and `orb_delivery_attempt` tables in [data-model.md](./data-model.md).
-- VPS deployment (`https://orbitra.zerovant-labs.tech`, TLS/SSL) runs non-root `orbitra` systemd units, PostgreSQL role `orbitra_app` (`NOSUPERUSER`, `NOBYPASSRLS`), and daily backup cron with dump checksum verification.
+- VPS deployment (`https://tallyrail.zerovant-labs.tech`, TLS/SSL) runs non-root `orbitra` systemd units, PostgreSQL role `orbitra_app` (`NOSUPERUSER`, `NOBYPASSRLS`), and daily backup cron with dump checksum verification.
 
 ## Testnet Runtime Endpoints
 

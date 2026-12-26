@@ -51,7 +51,7 @@ Illustrative customer types (no committed customers are claimed): DAOs, fintech 
 
 ## R3 integration status (`main`)
 
-R3 work has merged into `main` and runs on `https://orbitra.zerovant-labs.tech`: SEP-10/SIWE auth, organization registration and single-use invitations, Soroban `CreateContractV2` isolated deployment builder, and top-left `/app` wallet selection (narrowed `SE-R3-01`). Partial live evidence (`L-R3-01`, `L-R3-02`, `L-R3-08`) is recorded while full `L-R3-01..L-R3-13` verification remains `PENDING`; see [proof-index.md](demo/proof-index.md) and [ROADMAP](ROADMAP.md).
+R3 work has merged into `main` and runs on `https://tallyrail.zerovant-labs.tech`: SEP-10/SIWE auth, organization registration and single-use invitations, Soroban `CreateContractV2` isolated deployment builder, and top-left `/app` wallet selection (narrowed `SE-R3-01`). Partial live evidence (`L-R3-01`, `L-R3-02`, `L-R3-08`) is recorded while full `L-R3-01..L-R3-13` verification remains `PENDING`; see [proof-index.md](demo/proof-index.md) and [ROADMAP](ROADMAP.md).
 
 ## Where to go next
 

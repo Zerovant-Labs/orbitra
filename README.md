@@ -11,7 +11,7 @@ One treasury. Multiple chains. Verify every outcome.
 
 <br>
 
-[**Launch testnet app**](https://orbitra.zerovant-labs.tech/app) &nbsp;|&nbsp;
+[**Launch testnet app**](https://tallyrail.zerovant-labs.tech/app) &nbsp;|&nbsp;
 [**Documentation**](docs/README.md) &nbsp;|&nbsp;
 [**Demo guide**](docs/DEMO.md) &nbsp;|&nbsp;
 [**Demo video**](docs/assets/demo/Tallyrail-Demo.mp4) &nbsp;|&nbsp;
@@ -25,7 +25,7 @@ One treasury. Multiple chains. Verify every outcome.
 
 **The transfer arrived, but the deposit failed. Who controls the funds now?** The beneficiary of the claim in `OrbitraVault` on Sepolia: they can retry the deposit or reclaim the exact net amount. A deposit rejected for capacity can only be reclaimed, because the capacity is immutable.
 
-- **No wallet:** open [the simulated walkthrough](https://orbitra.zerovant-labs.tech/judge).
+- **No wallet:** open [the simulated walkthrough](https://tallyrail.zerovant-labs.tech/judge).
 - **A recorded reclaim:** [`0x2dc8dca3…5785`](https://sepolia.etherscan.io/tx/0x2dc8dca36b22a668eeb139bfb44d0335772a4f22f4d826977143ae13ad835785), from a low-capacity test vault, signed by a scripted wallet ([record](evidence/e01/testnet/cctp-web.md)).
 - **Not deployed yet:** a [public settlement receipt and deposit preflight](docs/SETTLEMENT_RECEIPT.md), which states what was checked. Prior work is listed in the [disclosure](docs/FULL_ORBIT_DISCLOSURE.md).
 - **Stellar tools used:** Soroban contracts, Stellar CLI, `@stellar/stellar-sdk`, SEP-10 sign-in, Stellar Asset Contracts and Circle CCTP V2 on Stellar.
@@ -228,7 +228,7 @@ Demo (`2:47`, 1080p, light theme, machine voice, burned-in and `.srt` captions),
 
 ### Web app
 
-- **Live deployment:** [https://orbitra.zerovant-labs.tech](https://orbitra.zerovant-labs.tech) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`).
+- **Live deployment:** [https://tallyrail.zerovant-labs.tech](https://tallyrail.zerovant-labs.tech) (`/`, `/app`, `/status`, `/integrations`, `/demo`, `/docs`).
 - **Landing page:** the headline "One treasury. Multiple chains. Verify every outcome." beside a clickable settlement trace with a tab per rail (CCTP V2, LayerZero OFT V2, Axelar ITS), from Stellar Testnet to Ethereum Sepolia. Base, Arbitrum and Optimism appear dimmed and labelled **not supported**.
 - **Navigation and themes:** the flat, neutral Porcelain design with one blue accent, a top testnet notice bar, search (`Cmd/Ctrl+K`), and one button that switches between light (default) and dark. The app sidebar groups pages by task.
 - **Wallet setup inside `/app`:** a top-bar button opens one popup to choose a wallet, check the network, sign and link the account. It lists only detected wallets: Stellar (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, Stellar WalletConnect when configured) and EVM via EIP-6963 (`MetaMask`, `Rabby`, `Coinbase Wallet`).

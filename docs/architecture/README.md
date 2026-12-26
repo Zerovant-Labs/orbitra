@@ -41,7 +41,7 @@ flowchart LR
 ## Snapshot: Historical R2.1 and Merged R3 Status
 
 - **Historical R2.1 baseline (`L01..L08`):** Deployed testnet contracts listed in [testnet.r2.1.manifest.json](../../config/testnet.r2.1.manifest.json) under epoch `0x1111111111111111111111111111111111111111111111111111111111111111` (revision `R2.1`, spec digest `e031886a57b05f289cb1cb14c5596d9c3ff36b16d4f267c2b48fc416806cd691`).
-- **Completed R3 integration items (live on `https://orbitra.zerovant-labs.tech`):**
+- **Completed R3 integration items (live on `https://tallyrail.zerovant-labs.tech`):**
   - Per-treasury contract isolation via user-signed `CreateContractV2` + indexer auto-discovery (`ADR-R3-02`, partial `L-R3-02` `CDSJ2VM6...` tx `946e0b47...`).
   - Real SEP-10 XDR Ed25519 verification (`Keypair.verify` + `ed25519-dalek`), EIP-4361 SIWE EIP-191 secp256k1 recovery, and OS CSPRNG token generation in `crates/api` (`ADR-R3-01`).
   - `/app` top-left wallet picker pinned to `@creit.tech/stellar-wallets-kit` `2.8.0` (`Varial` formerly Freighter, `xBull`, `Hana`, `Albedo`, `LOBSTR`, lazy-loaded Stellar WalletConnect QR) and EIP-6963 discovery (`ADR-R3-04` / narrowed `SE-R3-01`).

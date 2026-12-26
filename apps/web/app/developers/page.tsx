@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 
 const QUICKSTART_TS = `import { Orbitra } from "@orbitra/sdk";
 
-// Point ORBITRA_API_URL at a running orbitra-api instance (e.g. https://orbitra.zerovant-labs.tech).
+// Point ORBITRA_API_URL at a running orbitra-api instance (e.g. https://tallyrail.zerovant-labs.tech).
 const client = new Orbitra({ baseUrl: process.env.ORBITRA_API_URL });
 
 const capabilities = await client.capabilities();
