@@ -31,7 +31,7 @@
       "action": "RELEASE_STOP",
       "reason": "CODE_DIGEST_MISMATCH",
       "present": true,
-      "digest": "45f881d670bc30164d0151fc46a3c5ab65f3a1d09938e55c7906817d018f0bb0",
+      "digest": "2bb256ace45b9c294646a3642a11e16a72dbbd1811ba38278457c6b281ccae50",
       "files": [
         {
           "path": "apps/web/app/about/page.tsx",
@@ -195,11 +195,11 @@
         },
         {
           "path": "apps/web/app/developers/page.tsx",
-          "sha256": "821e86348175c2f84404eb70bb60e9c41019c1b14ea271b27cf27b949fe86d5b"
+          "sha256": "6c2dc537ea6a86cdac7bd0ead5f6147c53e29fd523dcb21c8731fe53bfad1c28"
         },
         {
           "path": "apps/web/app/docs/[[...slug]]/page.tsx",
-          "sha256": "e32d6e590336c95841c56b11cc467a6fa3eff35992d38465ce4bf16693fb8b4b"
+          "sha256": "b95545ba83fd6ed28208e7128cfeb07fff10f87bcb1ef9340bc99e13ab330d54"
         },
         {
           "path": "apps/web/app/error.tsx",
@@ -623,7 +623,7 @@
         },
         {
           "path": "apps/web/src/ui/public-shell.tsx",
-          "sha256": "0c5f1ee4d7c12efe63ae4ca2c947141f629131741d208724273de5d71a243367"
+          "sha256": "fff9f117ee9bf90c7ae5abd5d0fe88a6db459647bbb4a676e9a23edc35d617d0"
         },
         {
           "path": "apps/web/src/ui/public.css",
@@ -2042,5 +2042,5 @@
       "files": []
     }
   },
-  "matrixDigest": "fdc46383ce2f0f52a74347bf8611bd51b5321bd352be1f23872d16dc06c36689"
+  "matrixDigest": "746ae6c1dcd6d2c1aca62acf0c5c2750c5c1e0f48752f726b0c8af11212026c0"
 }
