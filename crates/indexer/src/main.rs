@@ -208,6 +208,29 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 .map_err(|e| format!("failed to build tokio runtime: {e}"))?;
             rt.block_on(daemon::run_daemon(&cfg))
         }
+        "resolve" => {
+            let org_id = arg_val(args, "--org")?;
+            let intent_id = arg_val(args, "--intent")?;
+            let actor = arg_val(args, "--actor")?;
+            let cfg =
+                daemon::DaemonConfig::from_env_and_args(&["--org".to_owned(), org_id.clone()])?;
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio runtime: {e}"))?;
+            rt.block_on(async {
+                let pg = pg::PgIndexerStore::connect(&cfg.database_url).await?;
+                match daemon::resolve::resolve_intent(pg.pool(), &cfg, &org_id, &intent_id, &actor)
+                    .await
+                    .map_err(|e| format!("{intent_id} left unresolved: {e}"))?
+                {
+                    daemon::resolve::Resolution::Resolved(status) => {
+                        println!("{intent_id} resolved: {status}")
+                    }
+                    daemon::resolve::Resolution::AlreadyResolved => {
+                        println!("{intent_id} was already resolved; nothing written")
+                    }
+                }
+                Ok(())
+            })
+        }
         "poll-once" => {
             let db_url = std::env::var("DATABASE_URL")
                 .map_err(|_| "DATABASE_URL is required for poll-once".to_owned())?;
