@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     siteName: "Orbitra",
     images: [
       {
-        url: "/brand/orbitra-og.png",
+        url: "/brand/tallyrail-og.png",
         width: 1200,
         height: 630,
         alt: "Orbitra cross-chain treasury settlement lockup",
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Orbitra | One treasury. Multiple chains.",
     description: "One treasury. Multiple chains. Verify every outcome.",
-    images: ["/brand/orbitra-og.png"],
+    images: ["/brand/tallyrail-og.png"],
   },
   robots: {
     index: true,

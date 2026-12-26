@@ -639,7 +639,7 @@ export function createBrowserStellarKitAdapter(): StellarKitAdapter {
                 name: "Orbitra",
                 description: "Policy-controlled cross-chain treasury infrastructure",
                 url: origin,
-                icons: [`${origin}/brand/orbitra-mark.svg`],
+                icons: [`${origin}/brand/tallyrail-mark.svg`],
               },
               allowedChains: [wc.WalletConnectTargetChain.TESTNET],
               signClientOptions: { customStoragePrefix: "orbitra-wc" },

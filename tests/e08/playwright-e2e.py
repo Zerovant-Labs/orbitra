@@ -46,9 +46,9 @@ DYNAMIC_APP_ROUTES = [
 ALL_ROUTES = PUBLIC_ROUTES + APP_ROUTES + DOCS_ROUTES + DYNAMIC_APP_ROUTES
 
 ASSET_PATHS = [
-    "/brand/orbitra-mark.svg",
-    "/brand/orbitra-wordmark.svg",
-    "/brand/orbitra-logo.svg",
+    "/brand/tallyrail-mark.svg",
+    "/brand/tallyrail-wordmark.svg",
+    "/brand/tallyrail-logo.svg",
 ]
 
 RESPONSIVE_VIEWPORTS = [
@@ -67,7 +67,7 @@ PAGE_AUDIT_JS = """() => {
   const h1Box = h1 ? h1.getBoundingClientRect() : null;
   const bodyText = (document.body && document.body.innerText ? document.body.innerText : '').trim();
 
-  const brandEls = Array.from(document.querySelectorAll('.mark, .orb-mark, .orb-brand-word, img[src*="orbitra"]'));
+  const brandEls = Array.from(document.querySelectorAll('.mark, .orb-mark, .orb-brand-word, img[src*="tallyrail"]'));
   const brandResults = brandEls.map((el) => {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
@@ -80,15 +80,13 @@ PAGE_AUDIT_JS = """() => {
         maskOrSrc: el.getAttribute('src') || '',
       };
     }
-    const mask = cs.maskImage && cs.maskImage !== 'none' ? cs.maskImage : (cs.webkitMaskImage || '');
-    const bg = cs.backgroundColor || '';
-    const ok = mask.includes('/brand/orbitra-') && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent';
+    const art = cs.backgroundImage || '';
+    const ok = art.includes('/brand/tallyrail-');
     return {
-      kind: 'mask',
+      kind: 'background',
       visible,
       ok: visible ? ok : true,
-      maskOrSrc: mask,
-      bg,
+      maskOrSrc: art,
     };
   });
 

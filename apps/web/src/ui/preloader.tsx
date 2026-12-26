@@ -194,7 +194,7 @@ setTimeout(tick,60+Math.random()*180)
 export function Preloader() {
   return (
     <div className="preloader" aria-hidden="true" suppressHydrationWarning>
-      <link rel="preload" as="image" href="/brand/orbitra-mark.svg" crossOrigin="anonymous" />
+      <link rel="preload" as="image" href="/brand/tallyrail-mark.svg" crossOrigin="anonymous" />
       <Network w={1440} h={900} turn={0} className="pre-wide" />
       <Network w={600} h={1100} turn={90} className="pre-tall" />
       <span className="pre-logo" />
