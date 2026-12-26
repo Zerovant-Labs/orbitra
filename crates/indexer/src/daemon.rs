@@ -292,13 +292,62 @@ impl DaemonConfig {
             }
             RouteId::OftStellarSepoliaOrblzV1 => {
                 let rail = LiveOftRail::new(self.lz_rpc_config(&tx.org_id))?;
-                rail.observe_live(tx).await
+                let facts = rail.observe_live(tx).await?;
+                self.check_dispatched_guid(tx, &facts).await?;
+                Ok(facts)
             }
             RouteId::ItsStellarSepoliaOrbaxV1 => {
                 let rail = LiveItsRail::new(self.axelar_rpc_config(&tx.org_id))?;
                 rail.observe_live(tx).await
             }
         }
+    }
+
+    /// A LayerZero message must carry the GUID the rail emitted in the source transaction: Scan's
+    /// word for which message a transaction sent is not enough.
+    /// shortcut: past the RPC's retention (about 7 days) the event is gone and Scan's link is
+    /// accepted; store the GUID with the source proof if a first observation can be that late.
+    async fn check_dispatched_guid(
+        &self,
+        tx: &ChainTransaction,
+        facts: &[RailFact],
+    ) -> Result<(), String> {
+        let Some(claimed) = facts.iter().find_map(|f| match f {
+            RailFact::Message(m, _) => Some(m.message_key.as_str()),
+            _ => None,
+        }) else {
+            return Ok(());
+        };
+        let res = soroban_result(
+            &reqwest::Client::new(),
+            self,
+            "getTransaction",
+            json!({"hash": tx.tx_hash.trim_start_matches("0x")}),
+        )
+        .await?;
+        match res.get("status").and_then(Value::as_str) {
+            Some("NOT_FOUND") => return Ok(()),
+            Some("SUCCESS") => {}
+            other => return Err(format!("source transaction status {other:?}")),
+        }
+        use stellar_xdr::curr::ScVal;
+        let meta = result_meta(&res)?;
+        let rail = decode_stellar_contract_id(&self.lz_oft_contract)
+            .ok_or("LayerZero rail contract is not an address")?;
+        let guid = match orb1_events(&meta, &rail, "OftDispatched")?.as_slice() {
+            [ScVal::Map(Some(map))] => map.iter().find_map(|e| match (&e.key, &e.val) {
+                (ScVal::Symbol(k), ScVal::Bytes(b)) if k.0.as_slice() == b"guid" => {
+                    <[u8; 32]>::try_from(b.as_slice()).ok()
+                }
+                _ => None,
+            }),
+            _ => None,
+        }
+        .ok_or("source transaction has no single OftDispatched from the LayerZero rail")?;
+        if !claimed.eq_ignore_ascii_case(&hex_encode_prefixed(&guid)) {
+            return Err("LayerZero message is not the one this transaction dispatched".to_owned());
+        }
+        Ok(())
     }
 
     pub async fn poll_chain_tips_with_status(
@@ -6331,10 +6380,7 @@ async fn prove_dispatch(
         .and_then(Value::as_u64)
         .filter(|l| *l > 0)
         .ok_or("source ledger missing")?;
-    let meta = b64_decode(text("resultMetaXdr"))
-        .ok()
-        .and_then(|raw| TransactionMeta::from_xdr(&raw, Limits::none()).ok())
-        .ok_or("source transaction meta missing or invalid")?;
+    let meta = result_meta(&res)?;
     let contract =
         decode_stellar_contract_id(&job.contract).ok_or("treasury contract is not an address")?;
     let digest = axelar_parse_hex32(&job.digest).map_err(|e| format!("intent digest: {e}"))?;
@@ -6361,11 +6407,20 @@ async fn prove_dispatch(
     Ok(Some((ledger, block)))
 }
 
-/// `(digest, gross)` of every `orb1/Dispatched` event emitted by `contract`.
-fn dispatched_events(
-    meta: &TransactionMeta,
+fn result_meta(res: &Value) -> Result<TransactionMeta, String> {
+    res.get("resultMetaXdr")
+        .and_then(Value::as_str)
+        .and_then(|x| b64_decode(x).ok())
+        .and_then(|raw| TransactionMeta::from_xdr(&raw, Limits::none()).ok())
+        .ok_or_else(|| "source transaction meta missing or invalid".to_owned())
+}
+
+/// Data of every `orb1/<name>` event emitted by `contract`.
+fn orb1_events<'a>(
+    meta: &'a TransactionMeta,
     contract: &[u8; 32],
-) -> Result<Vec<([u8; 32], i128)>, String> {
+    name: &str,
+) -> Result<Vec<&'a stellar_xdr::curr::ScVal>, String> {
     use stellar_xdr::curr::{ContractEvent, ContractEventBody, ScVal};
     let events: Vec<&ContractEvent> = match meta {
         TransactionMeta::V3(v3) => v3
@@ -6377,16 +6432,28 @@ fn dispatched_events(
         _ => return Err("unsupported transaction meta version".to_owned()),
     };
     let is_symbol = |v: Option<&ScVal>, want: &str| matches!(v, Some(ScVal::Symbol(s)) if s.0.as_slice() == want.as_bytes());
+    Ok(events
+        .into_iter()
+        .filter_map(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            (ev.contract_id.as_ref().and_then(xdr_fixed_32_bytes) == Some(*contract)
+                && is_symbol(body.topics.first(), "orb1")
+                && is_symbol(body.topics.get(1), name))
+            .then_some(&body.data)
+        })
+        .collect())
+}
+
+/// `(digest, gross)` of every `orb1/Dispatched` event emitted by `contract`.
+fn dispatched_events(
+    meta: &TransactionMeta,
+    contract: &[u8; 32],
+) -> Result<Vec<([u8; 32], i128)>, String> {
+    use stellar_xdr::curr::ScVal;
+    let is_symbol = |v: Option<&ScVal>, want: &str| matches!(v, Some(ScVal::Symbol(s)) if s.0.as_slice() == want.as_bytes());
     let mut out = Vec::new();
-    for ev in events {
-        let ContractEventBody::V0(body) = &ev.body;
-        if ev.contract_id.as_ref().and_then(xdr_fixed_32_bytes) != Some(*contract)
-            || !is_symbol(body.topics.first(), "orb1")
-            || !is_symbol(body.topics.get(1), "Dispatched")
-        {
-            continue;
-        }
-        let ScVal::Map(Some(map)) = &body.data else {
+    for data in orb1_events(meta, contract, "Dispatched")? {
+        let ScVal::Map(Some(map)) = data else {
             return Err("Dispatched event data is not a map".to_owned());
         };
         let field = |k: &str| {
@@ -7235,13 +7302,15 @@ mod tests {
                         json!({
                             "sourceChain": "stellar-2026-q1-2",
                             "destinationChain": "ethereum-sepolia",
-                            "messageId": "msg-axl-1",
+                            "messageId": format!("0x{}-6", "aa".repeat(32)),
                             "status": "source_gateway_called",
                             "payloadHash": format!("0x{}", "aa".repeat(32)),
                             "tokenId": format!("0x{}", "11".repeat(32)),
                             "recipient": "0x3333333333333333333333333333333333333333",
                             "amount": "1000000"
                         })
+                    } else if req.contains("\"getTransaction\"") {
+                        json!({"jsonrpc": "2.0", "id": 1, "result": {"status": "NOT_FOUND"}})
                     } else if req.contains("getLatestLedger") {
                         json!({
                             "jsonrpc": "2.0",
@@ -8969,6 +9038,93 @@ mod tests {
         )));
         soroban.events = vec![ev].try_into().unwrap();
         meta
+    }
+
+    #[tokio::test]
+    async fn layerzero_message_must_carry_the_guid_the_rail_dispatched() {
+        use stellar_xdr::curr::{ContractEventBody, ScMap, ScMapEntry, ScSymbol, ScVal};
+        let rail = [0x55u8; 32];
+        let guid = [0x22u8; 32];
+        let sym = |s: &str| ScVal::Symbol(ScSymbol(s.try_into().unwrap()));
+        let mut meta = build_test_meta_with_event(rail);
+        let TransactionMeta::V3(v3) = &mut meta else {
+            unreachable!()
+        };
+        let soroban = v3.soroban_meta.as_mut().unwrap();
+        let mut ev = soroban.events[0].clone();
+        let ContractEventBody::V0(body) = &mut ev.body;
+        body.topics = vec![sym("orb1"), sym("OftDispatched")].try_into().unwrap();
+        body.data = ScVal::Map(Some(ScMap(
+            vec![ScMapEntry {
+                key: sym("guid"),
+                val: ScVal::Bytes(guid.to_vec().try_into().unwrap()),
+            }]
+            .try_into()
+            .unwrap(),
+        )));
+        soroban.events = vec![ev].try_into().unwrap();
+        let xdr = meta.to_xdr_base64(Limits::none()).unwrap();
+        let url = obs_serve(move |_| {
+            json!({"jsonrpc": "2.0", "id": 1, "result": {"status": "SUCCESS", "resultMetaXdr": xdr}})
+        })
+        .await;
+        let mut cfg = DaemonConfig::from_env_and_args(&[
+            "--org".to_owned(),
+            "00000000-0000-4000-8000-000000000001".to_owned(),
+        ])
+        .or_else(|_| {
+            std::env::set_var("ORBITRA_DATABASE_URL", "postgres://unused");
+            DaemonConfig::from_env_and_args(&[
+                "--org".to_owned(),
+                "00000000-0000-4000-8000-000000000001".to_owned(),
+            ])
+        })
+        .unwrap();
+        cfg.soroban_rpc_url = url;
+        cfg.lz_oft_contract =
+            orbitra_rail_cctp::message::encode_stellar_strkey(StellarAddressKind::Contract, &rail);
+        let tx = ChainTransaction {
+            id: "00000000-0000-4000-8000-000000000021".to_owned(),
+            org_id: cfg.org_ids[0].clone(),
+            network: NetworkId::StellarTestnet,
+            tx_hash: format!("0x{}", "aa".repeat(32)),
+            height: "1".to_owned(),
+            block_hash: ZERO_HASH64.to_owned(),
+            result: Outcome::Confirmed,
+            fee_asset: STELLAR_NATIVE_ASSET_ID.to_owned(),
+            fee: "1".to_owned(),
+            observed_at: "2026-12-18T00:00:00Z".to_owned(),
+        };
+        let claim = |key: [u8; 32]| {
+            [RailFact::Message(
+                ProviderMessage {
+                    id: "lz-msg".to_owned(),
+                    org_id: tx.org_id.clone(),
+                    intent_id: tx.id.clone(),
+                    route: RouteId::OftStellarSepoliaOrblzV1,
+                    source_tx_id: "lz-src".to_owned(),
+                    message_key: hex_encode_prefixed(&key),
+                    payload_hash: ZERO_HASH64.to_owned(),
+                    outcome: Outcome::Pending,
+                },
+                orbitra_rail_common::Metadata::OftV2 {
+                    guid: key,
+                    src_eid: 40600,
+                    dst_eid: SEPOLIA_EID,
+                },
+            )]
+        };
+        cfg.check_dispatched_guid(&tx, &claim(guid))
+            .await
+            .expect("own message");
+        let err = cfg
+            .check_dispatched_guid(&tx, &claim([0x23; 32]))
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("not the one this transaction dispatched"),
+            "{err}"
+        );
     }
 
     /// Chain and provider state for a genuine CCTP dispatch of `c`, minted by an unknown relayer.
